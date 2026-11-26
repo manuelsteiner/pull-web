@@ -35,6 +35,11 @@ enum Cmd {
         /// Session cookie without `Secure`, for testing over plain HTTP on the LAN.
         #[arg(long, env = "PULL_INSECURE_COOKIES")]
         insecure_cookies: bool,
+        /// The external base URL, like https://pull.example.org (OAuth
+        /// metadata and the MCP resource use it). Without it, the request's
+        /// Host over plain http.
+        #[arg(long, env = "PULL_PUBLIC_URL")]
+        public_url: Option<String>,
     },
     /// Register a hub and print its token (shown once): hub-add <name> [tz_offset_s] [tz].
     HubAdd { name: String, tz_offset_s: Option<i64>, tz: Option<String> },
@@ -54,7 +59,10 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let pull = Pull::open(&cli.data).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     match cli.cmd {
-        Cmd::Serve { listen, insecure_cookies } => serve(pull, listen, !insecure_cookies).await?,
+        Cmd::Serve { listen, insecure_cookies, public_url } => {
+            pull.set_public_url(public_url);
+            serve(pull, listen, !insecure_cookies).await?
+        }
         Cmd::HubAdd { name, tz_offset_s, tz } => {
             let (d, token) = pull.create_hub(&name, tz_offset_s.unwrap_or(0), tz.as_deref().unwrap_or("")).await.map_err(|e| anyhow::anyhow!("{e}"))?;
             // Same line as `pocketbase hub-add`, so scripts and tests keep working.
@@ -106,6 +114,7 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
     tokio::spawn(async move {
         loop {
             let _ = p.store().purge_sessions().await;
+            let _ = p.store().purge_oauth().await;
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });

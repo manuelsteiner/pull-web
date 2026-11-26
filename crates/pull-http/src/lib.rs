@@ -5,6 +5,7 @@
 mod api;
 mod error;
 mod hub;
+mod oauth;
 
 use axum::{
     Router,
@@ -22,6 +23,7 @@ pub use error::ApiError;
 pub fn router(pull: Pull) -> Router {
     Router::new()
         .merge(hub::router())
+        .merge(oauth::router(pull.clone()))
         .nest("/api/v1", api::router())
         .route("/files/{id}", get(file))
         .route("/healthz", get(|| async { "ok" }))

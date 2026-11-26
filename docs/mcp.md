@@ -1,7 +1,10 @@
 # MCP server
 
-Status: **proposal** (asked for 26 Nov). An MCP server built into
-pull-web, so an assistant can manage PULL's data. The main job: **adding
+Status: **built** (26 Nov), crate `pull-mcp` on rmcp 3.11.0 (pinned), with
+OAuth in `pull-service` (`oauth.rs`) and `pull-http` (`oauth.rs`); tested end
+to end in `crates/pull-http/tests/mcp_oauth.rs`. Not yet tried against the
+real claude.ai connector. Differences from the proposal below are listed in
+[As built](#as-built). An MCP server built into pull-web, so an assistant can manage PULL's data. The main job: **adding
 beans**. You paste a shop link or a photo of the bag, and the assistant fills
 in the bag, the roaster and the images.
 
@@ -173,3 +176,34 @@ trusts `X-Forwarded-*` only from the proxy.
   limited, private address ranges refused (no fetching from the home LAN).
 - Text from shop pages is data. Tool descriptions say so; the server stores
   it as plain text and never treats it as anything else.
+
+## As built
+
+- **Stateless Streamable HTTP** with JSON responses: no sessions, so a
+  restart never strands a client. The Host check is off because every
+  request carries a bearer token.
+- **Grams with decimals** in tool inputs and outputs (`dose_g: 18.5`,
+  `time_s`), not tenths: models get decimal grams right more reliably. The
+  target stays whole grams. Dates come out as `YYYY-MM-DD HH:MM` in the web's
+  time zone.
+- **No resources or prompts yet.** The add-a-bag walkthrough is in the
+  server instructions every client reads at `initialize`.
+- `update_roaster` exists next to `create_roaster`. `shot_stats` waits for
+  the stats page; `list_shots` pages with `before_id` instead of dates.
+- `preview_bean_on_hub` returns the hub-fitted cutout PNG plus the text and
+  warnings (long origin, no cutout, no transparency), not a rendered screen.
+- **OAuth:** DCR (`none`, `client_secret_post`, `client_secret_basic`) and
+  Client ID Metadata Documents (public clients); PKCE S256 required; codes
+  live 2 minutes and work once; access tokens 1 h bound to `<base>/mcp`;
+  refresh tokens 30 days, rotated on use. Redirect URIs: https, or http on
+  loopback (any port). At most 50 registrations wait for approval; ones
+  never approved go after a day.
+- The consent page is `/oauth/authorize` in the web UI; signing in from
+  there comes back to it (`/login?next=`).
+- Each approved client is an `agent` device under Settings → Phones and
+  assistants; Revoke deletes its tokens. Settings also shows the connector
+  URL to paste into Claude.
+- `--public-url` / `PULL_PUBLIC_URL` sets the external base URL for the
+  metadata and `WWW-Authenticate`. Without it the request's Host over plain
+  http is used (LAN testing). `X-Forwarded-*` headers are not read.
+- Not yet: rate limits and failed-login delays on the public paths.

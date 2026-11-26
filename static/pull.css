@@ -447,6 +447,19 @@ table.shots td a { text-decoration: none; }
 .signin .big-drop .c { stroke-dasharray: 15; stroke-dashoffset: 15; animation: draw 1s var(--ease-css) .8s forwards; }
 .signin .word { font-size: 0.9375rem; letter-spacing: 0.35em; margin-left: 0.35em; animation: rise .6s var(--ease-css) 1s both; }
 .signin form { animation: rise .6s var(--ease-css) 1.15s both; }
+/* Settings: the MCP connector URL. */
+.connect { display: grid; gap: 8px; justify-items: start; padding: 12px 0 4px; }
+.connect .token { justify-self: stretch; }
+/* Consent for an assistant (/oauth/authorize): same frame as sign-in. */
+.consent { max-width: 400px; }
+.consent h1 { font-size: var(--fs-name); line-height: 1.35; text-align: center; }
+.consent .who { color: var(--crema); }
+.consent .grants { list-style: none; margin: 0; padding: 14px 16px; display: grid; gap: 10px; background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; }
+.consent .grants li { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-secondary); }
+.consent .grants li::before { content: ""; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); transform: translateY(-2px); }
+.consent p { margin: 0; text-align: center; font-size: var(--fs-secondary); }
+.consent .actions { justify-content: center; }
+.consent .actions .pill { min-width: 120px; justify-content: center; }
 
 /* ---------- Motion ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

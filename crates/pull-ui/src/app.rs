@@ -3,6 +3,7 @@
 pub mod beans;
 pub mod login;
 pub mod logout;
+pub mod oauth;
 pub mod settings;
 pub mod setup;
 pub mod shots;
@@ -45,6 +46,8 @@ fn section(path: &str) -> &'static str {
         "shots"
     } else if path.starts_with("/settings") {
         "settings"
+    } else if path.starts_with("/oauth") {
+        ""
     } else {
         "beans"
     }

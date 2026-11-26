@@ -154,6 +154,41 @@ impl Store {
         Ok(Some(Roaster { id, name: name.to_owned(), url: None, note: String::new() }))
     }
 
+    pub async fn roaster(&self, id: &str) -> Result<Roaster> {
+        sqlx::query_as::<_, Roaster>("SELECT id, name, url, note FROM roasters WHERE id = ?").bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
+    }
+
+    /// Change a roaster's name or URL (`None` = unchanged).
+    pub async fn update_roaster(&self, id: &str, name: Option<&str>, url: Option<Option<&str>>, device: Option<&str>) -> Result<Roaster> {
+        let cur = self.roaster(id).await?;
+        let name = name.map(str::trim).unwrap_or(&cur.name);
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(Invalid::new("roaster name must be 1 to 80 characters").into());
+        }
+        let url = url.unwrap_or(cur.url.as_deref()).map(str::trim).filter(|u| !u.is_empty());
+        if let Some(u) = url
+            && !(u.starts_with("https://") || u.starts_with("http://"))
+        {
+            return Err(Invalid::new("url must start with http:// or https://").into());
+        }
+        sqlx::query("UPDATE roasters SET name = ?, url = ?, updated_at = ? WHERE id = ?").bind(name).bind(url).bind(now()).bind(id).execute(&self.pool).await?;
+        self.change("roaster", id, "upsert", device).await?;
+        self.roaster(id).await
+    }
+
+    /// Delete a roaster no bag uses.
+    pub async fn delete_roaster(&self, id: &str, device: Option<&str>) -> Result<()> {
+        let used: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM beans WHERE roaster_id = ?").bind(id).fetch_one(&self.pool).await?;
+        if used > 0 {
+            return Err(Error::Conflict(format!("{used} bag(s) use this roaster.")));
+        }
+        let res = sqlx::query("DELETE FROM roasters WHERE id = ?").bind(id).execute(&self.pool).await?;
+        if res.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        self.change("roaster", id, "delete", device).await
+    }
+
     pub async fn bean(&self, id: &str) -> Result<Bean> {
         sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT} WHERE b.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
     }

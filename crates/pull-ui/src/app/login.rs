@@ -9,7 +9,13 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::{app::Msg, ui::{back, notices, password_input, pull}};
+use crate::{app::Msg, ui::{back, notices, password_input, pull, safe_next}};
+
+#[query_params(error = bad_request)]
+#[derive(Clone)]
+pub struct Next {
+    pub next: Option<String>,
+}
 
 #[topcoat::view::component]
 pub async fn signin_head(cx: &Cx) -> Result<impl View> {
@@ -30,6 +36,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         return Err(see_other("/setup").into());
     }
     let msg = query_params::<Msg>(cx)?.clone();
+    let next = safe_next(query_params::<Next>(cx)?.next.as_deref());
     Ok(view! {
         <main id="main">
             <div class="signin">
@@ -44,6 +51,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="password">"Password"</label>
                         password_input(id: "password", autocomplete: "current-password", min: None)
                     </div>
+                    if let Some(n) = &next {
+                        <input type="hidden" name="next" value=(n)>
+                    }
                     <button class="pill main" type="submit">"Sign in"</button>
                 </form>
             </div>
@@ -55,17 +65,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 pub struct LoginForm {
     username: String,
     password: String,
+    next: Option<String>,
 }
 
 #[route(POST)]
 pub async fn login(cx: &Cx, Form(f): Form<LoginForm>) -> Result<SeeOther> {
     let p = pull(cx);
     if p.check_password(&f.username, &f.password).await.is_err() {
-        return Ok(back("/login", "error", "That username and password don't match."));
+        let again = match safe_next(f.next.as_deref()) {
+            Some(n) => format!("/login?next={}", urlencoding::encode(&n)),
+            None => "/login".into(),
+        };
+        return Ok(back(&again, "error", "That username and password don't match."));
     }
     let s = session::start(cx).await?;
     let expires = s.expires_at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let ua = headers(cx).get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect::<String>();
     p.start_session(&hex::encode(*s.token_hash), expires, &ua).await?;
-    Ok(see_other("/"))
+    Ok(see_other(safe_next(f.next.as_deref()).unwrap_or_else(|| "/".into())))
 }

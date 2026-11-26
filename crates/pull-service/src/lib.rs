@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+pub mod fetch;
 mod hub;
+mod oauth;
 
 use std::{path::Path, sync::Arc};
 
@@ -13,6 +15,8 @@ use tokio::sync::broadcast;
 
 pub use auth::hash_password;
 pub use hub::{HubShot, HubState, ShotOutcome};
+pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
+pub use pull_store::{ACCESS_TTL, TokenPair};
 pub use pull_store::{Device, DeviceKind, Hub, Roaster, now};
 
 /// What changed, published after the write committed.
@@ -69,6 +73,7 @@ struct Inner {
     files: Files,
     events: broadcast::Sender<Event>,
     online: std::sync::Mutex<std::collections::HashMap<String, usize>>,
+    public_url: std::sync::RwLock<Option<String>>,
 }
 
 /// The application: cheap to clone, shared by every front door.
@@ -78,13 +83,29 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {
         std::fs::create_dir_all(data_dir).map_err(|e| Error::Internal(e.to_string()))?;
         let store = Store::open(&data_dir.join("pull.db")).await?;
         Ok(Pull::new(store, Files::new(data_dir.join("files"))))
+    }
+
+    /// The external base URL (`https://host`), when set (`--public-url`).
+    pub fn set_public_url(&self, url: Option<String>) {
+        if let Ok(mut p) = self.0.public_url.write() {
+            *p = url.map(|u| u.trim_end_matches('/').to_owned()).filter(|u| !u.is_empty());
+        }
+    }
+
+    /// The base URL clients see: the configured one, else from the request's
+    /// `Host` (plain http; fine on the LAN, set `--public-url` behind TLS).
+    pub fn base_url(&self, host: Option<&str>) -> String {
+        if let Some(u) = self.0.public_url.read().ok().and_then(|p| p.clone()) {
+            return u;
+        }
+        format!("http://{}", host.unwrap_or("localhost"))
     }
 
     pub fn store(&self) -> &Store {
@@ -132,7 +153,12 @@ impl Pull {
     }
 
     pub async fn revoke_device(&self, id: &str) -> Result<()> {
-        Ok(self.0.store.revoke_device(id).await?)
+        self.0.store.revoke_device(id).await?;
+        Ok(self.0.store.delete_oauth_tokens(id).await?)
+    }
+
+    pub async fn hub(&self, id: &str) -> Result<Hub> {
+        Ok(self.0.store.hub(id).await?)
     }
 
     pub async fn hubs(&self) -> Result<Vec<Hub>> {
@@ -194,6 +220,71 @@ impl Pull {
 
     pub async fn roasters(&self) -> Result<Vec<Roaster>> {
         Ok(self.0.store.roasters().await?)
+    }
+
+    pub async fn roaster(&self, id: &str) -> Result<Roaster> {
+        Ok(self.0.store.roaster(id).await?)
+    }
+
+    /// Roasters whose name contains `query` (case- and accent-insensitive,
+    /// ignoring spaces and punctuation), best match first.
+    pub async fn find_roasters(&self, query: &str) -> Result<Vec<Roaster>> {
+        fn fold(s: &str) -> String {
+            s.chars()
+                .flat_map(char::to_lowercase)
+                .map(|c| match c {
+                    'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+                    'è' | 'é' | 'ê' | 'ë' => 'e',
+                    'ì' | 'í' | 'î' | 'ï' => 'i',
+                    'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => 'o',
+                    'ù' | 'ú' | 'û' | 'ü' => 'u',
+                    'ñ' => 'n',
+                    'ç' => 'c',
+                    'ß' => 's',
+                    c => c,
+                })
+                .filter(|c| c.is_alphanumeric())
+                .collect()
+        }
+        let q = fold(query);
+        let mut hits: Vec<(u8, Roaster)> = self
+            .roasters()
+            .await?
+            .into_iter()
+            .filter_map(|r| {
+                let n = fold(&r.name);
+                let rank = if n == q {
+                    0
+                } else if n.starts_with(&q) || q.starts_with(&n) {
+                    1
+                } else if n.contains(&q) || (!n.is_empty() && q.contains(&n)) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((rank, r))
+            })
+            .collect();
+        hits.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
+        Ok(hits.into_iter().map(|(_, r)| r).collect())
+    }
+
+    /// A roaster by exact name (case-insensitive), created if new; then the
+    /// URL is set when given.
+    pub async fn create_roaster(&self, name: &str, url: Option<&str>, device: Option<&str>) -> Result<Roaster> {
+        let r = self.0.store.roaster_by_name(name, true).await?.ok_or_else(|| Error::Invalid("A roaster needs a name.".into()))?;
+        match url {
+            Some(u) => Ok(self.0.store.update_roaster(&r.id, None, Some(Some(u)), device).await?),
+            None => Ok(r),
+        }
+    }
+
+    pub async fn update_roaster(&self, id: &str, name: Option<&str>, url: Option<Option<&str>>, device: Option<&str>) -> Result<Roaster> {
+        Ok(self.0.store.update_roaster(id, name, url, device).await?)
+    }
+
+    pub async fn delete_roaster(&self, id: &str, device: Option<&str>) -> Result<()> {
+        Ok(self.0.store.delete_roaster(id, device).await?)
     }
 
     pub async fn create_bean(&self, input: &BeanInput, device: Option<&str>) -> Result<Bean> {
@@ -273,6 +364,15 @@ impl Pull {
         });
         self.emit(Event::BeanChanged(bean.to_owned()));
         Ok(img)
+    }
+
+    /// Download an image (http(s), public addresses only, 10 MB) and store it.
+    pub async fn add_image_from_url(&self, bean: &str, url: &str, cutout: bool) -> Result<Image> {
+        if !self.0.store.bean_exists(bean).await? {
+            return Err(Error::NotFound);
+        }
+        let (data, _) = fetch::get(url, pull_media::MAX_BYTES).await?;
+        self.add_image(bean, data, cutout).await
     }
 
     pub async fn delete_image(&self, id: &str) -> Result<()> {

@@ -31,9 +31,16 @@ pub async fn guard(cx: &Cx) -> Result<()> {
         None => false,
     };
     if !ok {
-        return Err(see_other("/login").into());
+        let uri = topcoat::router::request::uri(cx);
+        let here = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
+        return Err(see_other(if here == "/" { "/login".to_owned() } else { format!("/login?next={}", urlencoding::encode(here)) }).into());
     }
     Ok(())
+}
+
+/// A local path to return to after signing in (never another site).
+pub fn safe_next(next: Option<&str>) -> Option<String> {
+    next.filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.starts_with("/\\")).map(str::to_owned)
 }
 
 /// Tenths as "36.2".

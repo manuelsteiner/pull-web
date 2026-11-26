@@ -40,6 +40,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let hubs = p.hubs().await?;
     let others: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
+    let mcp_url = format!("{}/mcp", p.base_url(topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok())));
     Ok(view! {
         <main id="main" class="narrow">
             <div class="page-head"><h1>"Settings"</h1></div>
@@ -87,7 +88,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
             <section class="card">
                 <div class="section-head"><h2>"Phones and assistants"</h2></div>
-                <p class="secondary">"Apps and assistants (MCP) use a token each. Revoke one to lock it out."</p>
+                <p class="secondary">"Apps and assistants use a token each. Revoke one to lock it out."</p>
+                <div class="connect">
+                    <span class="secondary">"To connect Claude or another assistant, add a custom connector with this URL. It signs in here."</span>
+                    <div class="token" id="mcp-url">(&mcp_url)</div>
+                    <button class="pill small" type="button" data-copy="mcp-url">icon(name: "copy") "Copy"</button>
+                </div>
                 <ul class="list">
                     for d in &others {
                         <li class="row">

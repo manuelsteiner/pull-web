@@ -16,15 +16,16 @@ good state.
 | `pull-store` | SQLite (sqlx), `migrations/*.sql`, queries. |
 | `pull-media` | Image checks, the hub's 132 × 112 cutout, thumbnails, files by SHA-256. |
 | `pull-service` | The use cases every front door calls; event bus. |
-| `pull-http` | Axum: `/hub/*` (contract), `/api/v1/*` (phone, first slice), `/files/*`. |
+| `pull-http` | Axum: `/hub/*` (contract), `/api/v1/*` (phone, first slice), `/files/*`, OAuth and `/mcp`. |
 | `pull-ui` | Topcoat 0.12.1 (pinned): the web pages. |
+| `pull-mcp` | The MCP server (rmcp 3.11.0, pinned): tools for beans, shots and hubs. |
 | `pull-server` | The binary and its commands. |
 | `static/` | CSS (the design guide's tokens), small JS, the hub's Inter with tabular digits. |
 
 ## Build and test
 
 ```sh
-cargo test --workspace        # includes the hub contract tests (tests/hub_contract.rs)
+cargo test --workspace        # includes the hub contract tests and the OAuth + MCP flow (crates/pull-http/tests)
 cargo build --release -p pull-server
 ```
 
@@ -41,7 +42,8 @@ pull-server --data ./dev-data serve --listen 0.0.0.0:8091 --insecure-cookies
 
 Open the page: the first visit asks for the owner's username and password
 (`/setup`). `--insecure-cookies` is for plain HTTP on the LAN; behind the TLS
-proxy, leave it off.
+proxy, leave it off and set `--public-url https://<your host>` (or
+`PULL_PUBLIC_URL`) so OAuth and the MCP connector use the external address.
 
 Other commands (`pull-server --help`):
 
@@ -89,8 +91,13 @@ Built:
 - Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
   the POSIX rule the hub reads; every rule is tested against `pull-core`.
 - `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick.
+- MCP at `/mcp` behind OAuth (pull-web is the authorization server: DCR,
+  client metadata documents, PKCE, refresh rotation) or an assistant token.
+  Tools for beans, roasters, photos and cutouts (by URL, public addresses
+  only), the hub preview, shots, hubs and the pick; deletes included. See
+  docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): passkeys and OIDC, MCP + OAuth, phone pairing by QR,
+Not yet (see docs/): passkeys and OIDC, phone pairing by QR,
 the change feed endpoint, APNs, stats beyond the per-bag chart, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now), Docker Compose.
