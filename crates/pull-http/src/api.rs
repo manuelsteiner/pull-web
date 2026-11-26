@@ -28,6 +28,7 @@ pub fn router() -> Router<Pull> {
         .route("/hubs", get(hubs))
         .route("/hubs/{id}/pick", put(pick))
         .route("/pair", axum::routing::post(pair))
+        .route("/login", axum::routing::post(login))
         .route("/changes", get(changes))
         .route("/events", get(events))
 }
@@ -44,6 +45,25 @@ async fn pair(State(pull): State<Pull>, Json(b): Json<PairBody>) -> Result<Respo
     match pull.pair(&b.code, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
         Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
         Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That code is wrong, used or expired. Make a new one on the web.")),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    username: String,
+    password: String,
+    name: Option<String>,
+    app_version: Option<String>,
+}
+
+/// The app signs in with the owner's username and password; the answer is
+/// the phone's own token, as from pairing.
+async fn login(State(pull): State<Pull>, Json(b): Json<LoginBody>) -> Result<Response, ApiError> {
+    match pull.sign_in_phone(&b.username, &b.password, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
+        Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
+        Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That username and password don't match.")),
+        Err(pull_service::Error::Conflict(m)) => Err(ApiError(StatusCode::TOO_MANY_REQUESTS, m)),
         Err(e) => Err(e.into()),
     }
 }

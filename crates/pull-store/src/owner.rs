@@ -69,6 +69,14 @@ impl Store {
         Ok(())
     }
 
+    /// Signed-in browsers, newest first: (token hash, method, created, expires, user agent).
+    pub async fn sessions(&self) -> Result<Vec<(String, String, i64, i64, String)>> {
+        Ok(sqlx::query_as("SELECT token_hash, method, created_at, expires_at, user_agent FROM sessions WHERE expires_at > ? ORDER BY created_at DESC")
+            .bind(now())
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
     pub async fn delete_other_sessions(&self, keep: &str) -> Result<()> {
         sqlx::query("DELETE FROM sessions WHERE token_hash != ?").bind(keep).execute(&self.pool).await?;
         Ok(())

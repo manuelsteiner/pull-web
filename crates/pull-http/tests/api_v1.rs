@@ -226,3 +226,33 @@ async fn shots_delete_and_restore() {
     assert_eq!(s, 200);
     assert_eq!(back["id"], id.as_str());
 }
+
+#[tokio::test]
+async fn the_app_signs_in_with_the_password() {
+    let (app, pull) = setup().await;
+    pull.set_owner("owner", "correct horse").await.unwrap();
+    let (s, _) = call(&app, "POST", "/api/v1/login", None, Some(json!({"username": "owner", "password": "wrong one"}))).await;
+    assert_eq!(s, 401);
+    let (s, b) = call(&app, "POST", "/api/v1/login", None, Some(json!({"username": "owner", "password": "correct horse", "name": "iPhone", "app_version": "0.1.0"}))).await;
+    assert_eq!(s, 201, "{b}");
+    let token = b["token"].as_str().unwrap();
+    let (s, me) = call(&app, "GET", "/api/v1/me", Some(token), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(me["kind"], "phone");
+    assert_eq!(me["name"], "iPhone");
+}
+
+#[tokio::test]
+async fn a_shot_by_hand() {
+    let (_, pull) = setup().await;
+    let bean = pull.create_bean(&BeanInput { name: Some("Hartume".into()), ..Default::default() }, None).await.unwrap();
+    let at = pull_service::now() - 600;
+    let s = pull
+        .add_shot_by_hand(pull_service::HandShot { bean_id: Some(bean.row.id.clone()), started_at: at, duration_ds: 285, yield_dg: Some(362), rating: Some(4), note: "Typed in".into(), ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!((s.started_at, s.duration_ds, s.yield_dg, s.rating, s.source.as_deref(), s.device_id.as_deref()), (Some(at), 285, Some(362), Some(4), None, None));
+    assert_eq!(s.bean_name.as_deref(), Some("Hartume"));
+    assert!(pull.add_shot_by_hand(pull_service::HandShot { started_at: at, duration_ds: 0, ..Default::default() }).await.is_err());
+    assert!(pull.add_shot_by_hand(pull_service::HandShot { started_at: pull_service::now() + 3600, duration_ds: 280, ..Default::default() }).await.is_err());
+}

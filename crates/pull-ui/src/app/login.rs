@@ -85,12 +85,16 @@ pub struct LoginForm {
 #[route(POST)]
 pub async fn login(cx: &Cx, Form(f): Form<LoginForm>) -> Result<SeeOther> {
     let p = pull(cx);
-    if p.check_password(&f.username, &f.password).await.is_err() {
+    if let Err(e) = p.check_password(&f.username, &f.password).await {
         let again = match safe_next(f.next.as_deref()) {
             Some(n) => format!("/login?next={}", urlencoding::encode(&n)),
             None => "/login".into(),
         };
-        return Ok(back(&again, "error", "That username and password don't match."));
+        let why = match e {
+            pull_service::Error::Conflict(m) => m,
+            _ => "That username and password don't match.".into(),
+        };
+        return Ok(back(&again, "error", &why));
     }
     crate::ui::begin_session(cx, "password").await?;
     Ok(see_other(safe_next(f.next.as_deref()).unwrap_or_else(|| "/".into())))

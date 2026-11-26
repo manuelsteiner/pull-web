@@ -34,11 +34,14 @@ the hub only reads the status code (`core::api::outcome`).
 
 ### Auth
 
-- Phone: `Authorization: Bearer <device token>`. Get one by pairing.
+- Phone: `Authorization: Bearer <device token>`. Get one by signing in
+  with the owner's username and password, or by pairing.
 - Browser: the session cookie, plus `X-Pull: 1` on every non-GET request.
 - `401` with `{"error": "unauthorized"}`; a revoked device gets the same.
 
 ```
+POST /api/v1/login           {"username": "…", "password": "…", "name": "iPhone", "app_version": "0.1.0"}
+→ 201 {"device_id", "name", "token"}
 POST /api/v1/pair            {"code": "4K7Q-9MXD", "name": "Phone", "app_version": "0.1.0"}
 → 201 {"device_id": "p8d2…", "token": "…40 chars, shown once…"}
 GET  /api/v1/me              → {"device_id", "kind": "phone", "name", "server_time"}
@@ -52,6 +55,15 @@ browser used (URL-encoded, with scheme). Codes are 8 characters from
 `23456789A–Z` without I and O, shown as `XXXX-XXXX`; the server accepts them
 in any case, with or without the dash or a space. The answer also carries
 `name`. A wrong, used or expired code gets `401`.
+
+As built (26 Nov): `POST /login` is the app's normal sign-in. It makes a
+phone device like pairing does: the app keeps that token (it doesn't expire;
+Settings → Phones revokes it), so background uploads never depend on a
+session. A wrong username or password gets `401` after a second's delay.
+After 20 wrong tries in 15 minutes the server refuses every password
+sign-in (web and app) with `429` until the window clears. Passkeys and
+single sign-on for the app can come later through the OAuth sign-in page
+(`/oauth/authorize`, as assistants use it).
 
 ### Errors
 

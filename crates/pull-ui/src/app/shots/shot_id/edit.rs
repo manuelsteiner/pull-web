@@ -1,4 +1,4 @@
-//! Edit a shot: bean, dose, grind, rating, note.
+//! Edit a shot: bean, yield, dose, grind, rating, note.
 
 use serde::Deserialize;
 use topcoat::{
@@ -45,6 +45,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="field-row">
                     <div class="field">
+                        <label for="yield_g">"Yield"</label>
+                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
+                    </div>
+                    <div class="field">
                         <label for="dose_g">"Dose"</label>
                         <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(s.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
                     </div>
@@ -83,6 +87,8 @@ pub struct ShotForm {
     #[serde(default)]
     bean_id: String,
     #[serde(default)]
+    yield_g: String,
+    #[serde(default)]
     dose_g: String,
     #[serde(default)]
     grind: String,
@@ -103,6 +109,10 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         Ok(d) => d,
         Err(e) => return Ok(back(&edit_here, "error", &e)),
     };
+    let yield_dg = match parse_tenths(&f.yield_g) {
+        Ok(y) => y,
+        Err(e) => return Ok(back(&edit_here, "error", &e)),
+    };
     let bean = (!f.bean_id.is_empty()).then(|| f.bean_id.clone());
     let rating = f.rating.parse::<i64>().ok().filter(|r| *r > 0);
     // Only what changed, so an untouched dose doesn't count as typed by hand.
@@ -112,7 +122,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         grind: (f.grind.trim() != cur.grind).then(|| f.grind.trim().to_owned()),
         rating: (rating != cur.rating).then_some(rating),
         note: (f.note != cur.note).then(|| f.note.clone()),
-        yield_dg: None,
+        yield_dg: (yield_dg != cur.yield_dg).then_some(yield_dg),
     };
     match p.edit_shot(&id, &edit, None).await {
         Ok(_) => Ok(back(&format!("/shots/{id}"), "saved", "Saved")),

@@ -28,8 +28,8 @@ pub async fn save(cx: &Cx, Form(f): Form<ProviderForm>) -> Result<SeeOther> {
     // An empty secret field keeps the stored secret.
     let secret = f.client_secret.as_deref().filter(|s| !s.is_empty());
     match pull(cx).set_oidc_config(&f.issuer, &f.client_id, secret, &f.label).await {
-        Ok(()) => Ok(back("/settings", "saved", "Single sign-on saved. Link your account next.")),
-        Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
+        Ok(()) => Ok(back("/account", "saved", "Single sign-on saved. Link your account next.")),
+        Err(e) => Ok(back("/account", "error", &user_error(e)?)),
     }
 }
 
@@ -37,7 +37,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ProviderForm>) -> Result<SeeOther> {
 pub async fn remove(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     pull(cx).remove_oidc().await?;
-    Ok(back("/settings", "saved", "Single sign-on removed"))
+    Ok(back("/account", "saved", "Single sign-on removed"))
 }
 
 #[derive(Deserialize)]
@@ -50,5 +50,5 @@ pub struct UnlinkForm {
 pub async fn unlink(cx: &Cx, Form(f): Form<UnlinkForm>) -> Result<SeeOther> {
     guard(cx).await?;
     pull(cx).unlink_oidc(&f.issuer, &f.subject).await?;
-    Ok(back("/settings", "saved", "Account unlinked"))
+    Ok(back("/account", "saved", "Account unlinked"))
 }

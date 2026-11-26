@@ -1,5 +1,6 @@
 //! Route tree: `app` is `/`.
 
+pub mod account;
 pub mod beans;
 pub mod login;
 pub mod logout;
@@ -49,6 +50,8 @@ fn section(path: &str) -> &'static str {
         "shots"
     } else if path.starts_with("/settings") {
         "settings"
+    } else if path.starts_with("/account") {
+        "account"
     } else if path.starts_with("/oauth") {
         ""
     } else {
@@ -63,6 +66,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
         None => false,
     };
     let current = section(topcoat::router::request::uri(cx).path());
+    let initial = if signed_in { pull(cx).owner_name().await?.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { String::new() };
     let items: [(&'static str, &'static str, &'static str); 3] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("settings", "Settings", "/settings")];
     Ok(view! {
         <!DOCTYPE html>
@@ -102,7 +106,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                             </nav>
                             <div class="top-right">
                                 <div class="status" role="status" aria-live="polite" id="status"></div>
-                                <button class="icon-btn theme-btn" type="button" id="theme" aria-label="Appearance: Auto"></button>
+                                <a class="avatar" href="/account" aria-label="Account" title="Account" aria-current=((current == "account").then_some("page"))>(&initial)</a>
                             </div>
                         </div>
                     </header>
@@ -164,7 +168,20 @@ async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<imp
     let b = bean.clone();
     let link = format!("/beans/{}", b.row.id);
     Ok(view! {
-        <a class=(if b.row.archived_at.is_some() { "card bean archived" } else { "card bean" }) href=(link)>
+        <a class=(if b.row.archived_at.is_some() { "card bean archived" } else { "card bean" }) href=(link) data-menu=(b.row.name.clone())>
+            <template>
+                <a href=(format!("/beans/{}/edit", b.row.id))>icon(name: "edit") "Edit"</a>
+                <a href=(format!("/shots/new?bean={}", b.row.id))>icon(name: "plus") "Add a shot"</a>
+                <a href=(format!("/shots?bean={}", b.row.id))>icon(name: "shots") "Shots"</a>
+                <form method="post" action=(format!("/beans/{}/archive", b.row.id))>
+                    <input type="hidden" name="archived" value=(if b.row.archived_at.is_some() { "0" } else { "1" })>
+                    if b.row.archived_at.is_some() {
+                        <button type="submit">icon(name: "unarchive") "In use again"</button>
+                    } else {
+                        <button type="submit">icon(name: "archive") "Finished"</button>
+                    }
+                </form>
+            </template>
             <div class="img">
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
                     <img class="cutout" src=(file_url(id, sha, "large")) alt="" loading="lazy">

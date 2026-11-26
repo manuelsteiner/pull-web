@@ -41,7 +41,7 @@ pub async fn register_finish(cx: &Cx, Json(f): Json<RegisterFinish>) -> Result<J
     guard(cx).await?;
     let key = session_hash(cx).await?.unwrap_or_default();
     match pull(cx).passkey_register_finish(&base_url(cx), &key, &f.name, &f.credential).await {
-        Ok(()) => Ok(Json(json!({"to": "/settings?saved=Passkey%20added"}))),
+        Ok(()) => Ok(Json(json!({"to": "/account?saved=Passkey%20added"}))),
         Err(e) => problem(e),
     }
 }
@@ -79,7 +79,7 @@ pub struct DeleteForm {
 pub async fn delete(cx: &Cx, Form(f): Form<DeleteForm>) -> Result<SeeOther> {
     guard(cx).await?;
     match pull(cx).delete_passkey(&f.id).await {
-        Ok(()) => Ok(back("/settings", "saved", "Passkey removed")),
-        Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
+        Ok(()) => Ok(back("/account", "saved", "Passkey removed")),
+        Err(e) => Ok(back("/account", "error", &user_error(e)?)),
     }
 }

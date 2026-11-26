@@ -32,7 +32,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             begin_session(cx, "oidc").await?;
             see_other(next.unwrap_or_else(|| "/".into()))
         }
-        Ok(OidcOutcome::Linked { name }) => back("/settings", "saved", &format!("Linked {name}")),
+        Ok(OidcOutcome::Linked { name }) => back("/account", "saved", &format!("Linked {name}")),
         Err(e) => back("/login", "error", &user_error(e)?),
     };
     // Pages redirect by returning the redirect as their error.

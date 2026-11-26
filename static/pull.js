@@ -6,25 +6,17 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   var phone = window.matchMedia("(max-width: 599px)");
 
-  // ---- Appearance: Auto -> Dark -> Light ----
-  var icons = {
-    auto: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2 a6 6 0 0 1 0 12 Z" fill="currentColor"/></svg>',
-    dark: '<svg viewBox="0 0 16 16"><path d="M13 9.5 A5.5 5.5 0 1 1 6.5 3 a4.5 4.5 0 0 0 6.5 6.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
-    light: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
-  };
-  var names = { auto: "Auto", dark: "Dark", light: "Light" };
+  // ---- Appearance (Settings → General): Auto, Dark, Light; per browser ----
   function current() { return root.dataset.theme === "dark" || root.dataset.theme === "light" ? root.dataset.theme : "auto"; }
-  function paint(btn) { var c = current(); btn.innerHTML = icons[c]; btn.setAttribute("aria-label", "Appearance: " + names[c]); btn.title = "Appearance: " + names[c]; }
-  var themeBtn = document.getElementById("theme");
-  if (themeBtn) {
-    paint(themeBtn);
-    themeBtn.addEventListener("click", function () {
-      var next = { auto: "dark", dark: "light", light: "auto" }[current()];
+  document.querySelectorAll("[data-theme-pick]").forEach(function (seg) {
+    var cur = seg.querySelector('input[value="' + current() + '"]');
+    if (cur) cur.checked = true;
+    seg.addEventListener("change", function (e) {
+      var next = e.target.value;
       if (next === "auto") delete root.dataset.theme; else root.dataset.theme = next;
-      try { if (next === "auto") localStorage.removeItem("pull.theme"); else localStorage.setItem("pull.theme", next); } catch (e) {}
-      paint(themeBtn);
+      try { if (next === "auto") localStorage.removeItem("pull.theme"); else localStorage.setItem("pull.theme", next); } catch (err) {}
     });
-  }
+  });
 
   // ---- Phone navigation: hide while scrolling down, show on the way up ----
   var nav = document.querySelector(".nav");
@@ -210,11 +202,110 @@
   document.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
       var el = document.getElementById(b.dataset.copy);
-      if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(function () { b.lastChild.textContent = "Copied"; });
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(el.textContent).then(function () {
+        if (b.classList.contains("icon-btn")) {
+          var was = b.innerHTML;
+          b.innerHTML = CHECK; b.classList.add("done");
+          setTimeout(function () { b.innerHTML = was; b.classList.remove("done"); }, 1600);
+        } else b.lastChild.textContent = "Copied";
+      });
     });
   });
-  document.querySelectorAll("tr[data-href]").forEach(function (tr) {
-    tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; location.href = tr.dataset.href; });
+
+  // ---- Card menus: long-press (touch) or right-click opens a sheet with
+  //      the card's <template> actions. A form with data-confirm asks in the
+  //      sheet itself. ----
+  var openMenu = null;
+  function closeMenu() {
+    if (!openMenu) return;
+    var m = openMenu; openMenu = null;
+    m.sheet.classList.add("out"); m.scrim.classList.add("out");
+    setTimeout(function () { m.sheet.remove(); m.scrim.remove(); }, 200);
+    if (m.from) m.from.focus({ preventScroll: true });
+  }
+  function showMenu(card, x, y) {
+    closeMenu();
+    var tpl = card.querySelector(":scope > template");
+    if (!tpl) return;
+    var scrim = document.createElement("div");
+    scrim.className = "menu-scrim";
+    var sheet = document.createElement("div");
+    sheet.className = "menu-sheet";
+    sheet.setAttribute("role", "menu");
+    sheet.setAttribute("aria-label", card.dataset.menu || "Actions");
+    var title = document.createElement("div");
+    title.className = "menu-title";
+    title.textContent = card.dataset.menu || "";
+    var list = document.createElement("div");
+    list.className = "menu-list";
+    var open = document.createElement("a");
+    open.href = card.getAttribute("href");
+    open.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg>Open';
+    list.appendChild(open);
+    list.appendChild(tpl.content.cloneNode(true));
+    list.querySelectorAll("a, button").forEach(function (el) { el.setAttribute("role", "menuitem"); });
+    list.querySelectorAll("form[data-confirm]").forEach(function (f) {
+      f.addEventListener("submit", function (e) {
+        if (f.dataset.sure) return;
+        e.preventDefault();
+        var btn = f.querySelector("button");
+        list.innerHTML = "";
+        var q = document.createElement("p");
+        q.className = "menu-ask"; q.textContent = f.dataset.confirm;
+        var yes = btn.cloneNode(true);
+        yes.addEventListener("click", function () { f.dataset.sure = "1"; f.requestSubmit ? f.requestSubmit() : f.submit(); });
+        yes.type = "button";
+        var no = document.createElement("button");
+        no.type = "button"; no.textContent = "Cancel"; no.addEventListener("click", closeMenu);
+        f.hidden = true;
+        list.appendChild(q); list.appendChild(yes); list.appendChild(no); list.appendChild(f);
+        yes.focus();
+      });
+    });
+    if (title.textContent) sheet.appendChild(title);
+    sheet.appendChild(list);
+    document.body.appendChild(scrim);
+    document.body.appendChild(sheet);
+    if (!phone.matches && x != null) {
+      var w = sheet.offsetWidth, h = sheet.offsetHeight;
+      sheet.style.left = Math.min(x, innerWidth - w - 12) + "px";
+      sheet.style.top = Math.min(y, innerHeight - h - 12) + "px";
+    }
+    scrim.addEventListener("click", closeMenu);
+    sheet.addEventListener("keydown", function (e) {
+      var items = Array.prototype.slice.call(sheet.querySelectorAll("a, button"));
+      var i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); closeMenu(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    });
+    openMenu = { sheet: sheet, scrim: scrim, from: card };
+    var first = sheet.querySelector("a, button");
+    if (first) first.focus({ preventScroll: true });
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+  }
+  document.querySelectorAll("[data-menu]").forEach(function (card) {
+    var timer = null, sx = 0, sy = 0, fired = false;
+    card.addEventListener("contextmenu", function (e) { e.preventDefault(); showMenu(card, e.clientX, e.clientY); });
+    card.addEventListener("touchstart", function (e) {
+      fired = false;
+      var t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+      card.classList.add("pressing");
+      timer = setTimeout(function () { fired = true; card.classList.remove("pressing"); showMenu(card, sx, sy); }, 480);
+    }, { passive: true });
+    function cancel() { clearTimeout(timer); card.classList.remove("pressing"); }
+    card.addEventListener("touchmove", function (e) {
+      var t = e.touches[0];
+      if (Math.abs(t.clientX - sx) > 8 || Math.abs(t.clientY - sy) > 8) cancel();
+    }, { passive: true });
+    card.addEventListener("touchend", function (e) { cancel(); if (fired) e.preventDefault(); });
+    card.addEventListener("touchcancel", cancel);
+    card.addEventListener("click", function (e) { if (fired) { e.preventDefault(); fired = false; } });
+    // Keyboard: Shift+F10 or the context-menu key.
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); var r = card.getBoundingClientRect(); showMenu(card, r.left + 16, r.top + 16); }
+    });
   });
 
   // ---- Rating drops: tapping the current value clears it ----

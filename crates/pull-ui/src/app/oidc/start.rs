@@ -23,7 +23,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     if link {
         guard(cx).await?;
     }
-    let from = if link { "/settings" } else { "/login" };
+    let from = if link { "/account" } else { "/login" };
     let to = match pull(cx).oidc_start(&base_url(cx), safe_next(q.next.as_deref()), link).await {
         Ok(url) => see_other(url),
         Err(e) => back(from, "error", &user_error(e)?),

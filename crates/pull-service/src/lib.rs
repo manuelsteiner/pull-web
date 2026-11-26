@@ -20,7 +20,7 @@ use pull_media::{Files, MediaError, Variant};
 use pull_store::{Bean, BeanInput, Brew, BrewEdit, Image, NewImage, ShotQuery, Store};
 use tokio::sync::broadcast;
 
-pub use auth::hash_password;
+pub use auth::{Session, hash_password};
 pub use hub::{HubShot, HubState, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
 pub use oidc::{OidcConfig, OidcOutcome};
@@ -100,6 +100,20 @@ struct Inner {
     ceremonies: passkey::Ceremonies,
     oidc: oidc::Flows,
     push_any_endpoint: std::sync::atomic::AtomicBool,
+    failed_logins: std::sync::Mutex<Vec<i64>>,
+}
+
+/// A shot typed in on the web.
+#[derive(Debug, Clone, Default)]
+pub struct HandShot {
+    pub bean_id: Option<String>,
+    pub started_at: i64,
+    pub duration_ds: i64,
+    pub yield_dg: Option<i64>,
+    pub dose_dg: Option<i64>,
+    pub grind: Option<String>,
+    pub rating: Option<i64>,
+    pub note: String,
 }
 
 /// The application: cheap to clone, shared by every front door.
@@ -109,7 +123,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {
@@ -444,6 +458,41 @@ impl Pull {
 
     pub async fn shot(&self, id: &str) -> Result<Brew> {
         Ok(self.0.store.brew(id).await?)
+    }
+
+    /// A shot typed in by hand (no hub, no phone): when, how long, how much.
+    pub async fn add_shot_by_hand(&self, s: HandShot) -> Result<Brew> {
+        if s.duration_ds <= 0 || s.duration_ds > 6000 {
+            return Err(Error::Invalid("The time is between 0.1 and 600 seconds.".into()));
+        }
+        if s.yield_dg.is_some_and(|y| !(1..=10000).contains(&y)) || s.dose_dg.is_some_and(|d| !(1..=1000).contains(&d)) {
+            return Err(Error::Invalid("That weight doesn't look right.".into()));
+        }
+        if let Some(r) = s.rating {
+            pull_domain::Rating::new(r).map_err(|e| Error::Invalid(e.0))?;
+        }
+        if s.started_at > now() + 300 {
+            return Err(Error::Invalid("That's in the future.".into()));
+        }
+        let id = pull_domain::new_id();
+        let new = pull_store::NewBrew {
+            id: id.clone(),
+            device_id: None,
+            started_at: Some(s.started_at),
+            duration_ds: s.duration_ds,
+            yield_dg: s.yield_dg,
+            target_g: None,
+            bean_id: s.bean_id,
+            source: None,
+            ended: pull_domain::Ended::Manual,
+            rating: s.rating,
+            grind: s.grind.filter(|g| !g.trim().is_empty()),
+            dose_dg: s.dose_dg,
+            note: Some(s.note).filter(|n| !n.trim().is_empty()),
+        };
+        self.0.store.create_brew(&new).await?;
+        self.emit(Event::ShotCreated(id.clone()));
+        self.shot(&id).await
     }
 
     pub async fn edit_shot(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {

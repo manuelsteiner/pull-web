@@ -78,9 +78,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
                     <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
                     <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
-                    <div class="r"><span class="l">"Started on"</span><span>(source_label(s.source.as_deref()))</span></div>
-                    <div class="r"><span class="l">"Ended"</span><span>(match s.ended.as_deref() { Some("manual") => "By hand", Some("auto") => "Automatic", _ => "–" })</span></div>
-                    <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
+                    if s.source.is_none() && s.device_id.is_none() {
+                        <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
+                    } else {
+                        <div class="r"><span class="l">"Started on"</span><span>(source_label(s.source.as_deref()))</span></div>
+                        <div class="r"><span class="l">"Ended"</span><span>(match s.ended.as_deref() { Some("manual") => "By hand", Some("auto") => "Automatic", _ => "–" })</span></div>
+                        <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
+                    }
                 </div>
                 if !s.note.is_empty() {
                     <div class="card"><span class="label">"Note"</span><p class="note">(&s.note)</p></div>
