@@ -101,3 +101,128 @@ async fn events_stream_named_events() {
     assert!(text.contains("event: bean.changed"), "{text}");
     assert!(text.starts_with("id: "), "{text}");
 }
+
+async fn multipart(app: &Router, method: &str, path: &str, token: &str, png: &[u8]) -> (u16, Value) {
+    let boundary = "XpullX";
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n").into_bytes();
+    body.extend_from_slice(png);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(body))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status().as_u16();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+fn png(w: u32, h: u32, alpha: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::RgbaImage::from_pixel(w, h, image::Rgba([120, 80, 40, alpha])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+    out
+}
+
+/// Everything the web pages do, through the API.
+#[tokio::test]
+async fn the_app_can_do_what_the_web_does() {
+    let (app, pull) = setup().await;
+    let (_, t) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let t = t.as_str();
+
+    // Beans: create, edit, clear a field, rebuy, archive, restore.
+    let (s, b) = call(&app, "POST", "/api/v1/beans", Some(t), Some(json!({"name": "Kigeyo", "roaster": "Hill & Valley", "origin": "Rwanda, washed", "dose_dg": 185, "roast_date": "2026-11-12"}))).await;
+    assert_eq!(s, 201, "{b}");
+    assert_eq!(b["roaster"]["name"], "Hill & Valley");
+    let id = b["id"].as_str().unwrap().to_owned();
+    let (s, u) = call(&app, "PATCH", &format!("/api/v1/beans/{id}"), Some(t), Some(json!({"target_g": 38, "roast_date": null}))).await;
+    assert_eq!(s, 200, "{u}");
+    assert_eq!(u["target_g"], 38);
+    assert_eq!(u["roast_date"], Value::Null);
+    assert_eq!(u["origin"], "Rwanda, washed");
+    let (s, r) = call(&app, "POST", &format!("/api/v1/beans/{id}/rebuy"), Some(t), Some(json!({"roast_date": "2026-11-20"}))).await;
+    assert_eq!(s, 201);
+    assert_eq!(r["roast_date"], "2026-11-20");
+    let (_, a) = call(&app, "POST", &format!("/api/v1/beans/{id}/archive"), Some(t), None).await;
+    assert!(a["archived_at"].is_i64());
+    let (_, a) = call(&app, "DELETE", &format!("/api/v1/beans/{id}/archive"), Some(t), None).await;
+    assert_eq!(a["archived_at"], Value::Null);
+
+    // Photos and the cutout.
+    let (s, p1) = multipart(&app, "POST", &format!("/api/v1/beans/{id}/photos"), t, &png(30, 30, 255)).await;
+    assert_eq!(s, 201, "{p1}");
+    let (_, p2) = multipart(&app, "POST", &format!("/api/v1/beans/{id}/photos"), t, &png(40, 30, 255)).await;
+    let (s, list) = call(&app, "PATCH", &format!("/api/v1/beans/{id}/photos"), Some(t), Some(json!({"order": [p2["id"]]}))).await;
+    assert_eq!(s, 200, "{list}");
+    assert_eq!(list["photos"][0]["id"], p2["id"]);
+    let (s, c) = multipart(&app, "PUT", &format!("/api/v1/beans/{id}/cutout"), t, &png(30, 50, 255)).await;
+    assert_eq!(s, 200, "{c}");
+    assert_eq!(c["warning"], "no_transparency");
+    let (_, full) = call(&app, "GET", &format!("/api/v1/beans/{id}"), Some(t), None).await;
+    assert!(full["cutout"].is_object());
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/beans/{id}/cutout"), Some(t), None).await.0, 204);
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/images/{}", p1["id"].as_str().unwrap()), Some(t), None).await.0, 204);
+
+    // Roasters.
+    let (_, rs) = call(&app, "GET", "/api/v1/roasters", Some(t), None).await;
+    let rid = rs["roasters"][0]["id"].as_str().unwrap().to_owned();
+    let (_, rr) = call(&app, "PATCH", &format!("/api/v1/roasters/{rid}"), Some(t), Some(json!({"url": "https://hill.example"}))).await;
+    assert_eq!(rr["url"], "https://hill.example");
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/roasters/{rid}"), Some(t), None).await.0, 409);
+    let (s, _) = call(&app, "POST", "/api/v1/roasters", Some(t), Some(json!({"name": "Little Drum"}))).await;
+    assert_eq!(s, 201);
+
+    // Hubs: add (token once), rename and move, new token, pick, remove.
+    let (s, h) = call(&app, "POST", "/api/v1/hubs", Some(t), Some(json!({"name": "Kitchen", "time_zone": "Europe/Vienna"}))).await;
+    assert_eq!(s, 201, "{h}");
+    let hid = h["id"].as_str().unwrap().to_owned();
+    assert_eq!(h["token"].as_str().unwrap().len(), 40);
+    let (_, hu) = call(&app, "PATCH", &format!("/api/v1/hubs/{hid}"), Some(t), Some(json!({"name": "Office", "time_zone": "America/New_York"}))).await;
+    assert_eq!(hu["name"], "Office");
+    assert_eq!(hu["tz"], "EST5EDT,M3.2.0,M11.1.0");
+    let (_, nt) = call(&app, "POST", &format!("/api/v1/hubs/{hid}/token"), Some(t), None).await;
+    assert_ne!(nt["token"], h["token"]);
+    assert_eq!(call(&app, "PUT", &format!("/api/v1/hubs/{hid}/pick"), Some(t), Some(json!({"bean_id": id}))).await.0, 200);
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/hubs/{hid}/pick"), Some(t), None).await.0, 200);
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/hubs/{hid}"), Some(t), None).await.0, 204);
+    let (_, hubs) = call(&app, "GET", "/api/v1/hubs", Some(t), None).await;
+    assert_eq!(hubs["hubs"], json!([]));
+
+    // Devices, pairing codes, settings, time zones.
+    let (s, dv) = call(&app, "POST", "/api/v1/devices", Some(t), Some(json!({"name": "Script", "kind": "agent"}))).await;
+    assert_eq!(s, 201);
+    let (_, list) = call(&app, "GET", "/api/v1/devices", Some(t), None).await;
+    assert!(list["devices"].as_array().unwrap().iter().any(|d| d["name"] == "Script"));
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/devices/{}", dv["id"].as_str().unwrap()), Some(t), None).await.0, 204);
+    let (s, pc) = call(&app, "POST", "/api/v1/pairing-codes", Some(t), None).await;
+    assert_eq!(s, 201);
+    assert_eq!(pc["code"].as_str().unwrap().len(), 9);
+    let (_, st) = call(&app, "PATCH", "/api/v1/settings", Some(t), Some(json!({"time_zone": "Asia/Tokyo"}))).await;
+    assert_eq!(st["time_zone"], "Asia/Tokyo");
+    let (_, zs) = call(&app, "GET", "/api/v1/time-zones", Some(t), None).await;
+    assert!(zs["time_zones"].as_array().unwrap().len() > 300);
+
+    // Stats, then deleting: a bean without shots goes.
+    let (s, stats) = call(&app, "GET", &format!("/api/v1/stats/beans/{id}"), Some(t), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(stats["summary"]["shots"], 0);
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/beans/{id}"), Some(t), None).await.0, 204);
+}
+
+#[tokio::test]
+async fn shots_delete_and_restore() {
+    let (app, pull) = setup().await;
+    let (_, t) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let id = pull_domain::new_id();
+    let (s, _) = call(&app, "POST", "/api/v1/shots", Some(&t), Some(json!({"id": id, "source": "phone", "ended": "auto", "duration_ds": 280, "started_at": 1795150000}))).await;
+    assert_eq!(s, 201);
+    assert_eq!(call(&app, "POST", &format!("/api/v1/shots/{id}/delete"), Some(&t), None).await.0, 204);
+    let (_, list) = call(&app, "GET", "/api/v1/shots", Some(&t), None).await;
+    assert_eq!(list["shots"], json!([]));
+    let (s, back) = call(&app, "POST", &format!("/api/v1/shots/{id}/restore"), Some(&t), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(back["id"], id.as_str());
+}

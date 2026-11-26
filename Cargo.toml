@@ -23,7 +23,7 @@ pull-core = { path = "../pull-hub/core" }
 
 # Topcoat is 0.x and changes often: pin exactly, upgrade on purpose.
 topcoat = { version = "=0.12.1", default-features = false, features = ["router", "view", "serve", "discover", "cookie", "session", "multipart", "tower"] }
-axum = { version = "0.8.9", features = ["macros"] }
+axum = { version = "0.8.9", features = ["macros", "multipart"] }
 tower = { version = "0.5.3", features = ["util"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal"] }
 tokio-stream = { version = "0.1", features = ["sync"] }

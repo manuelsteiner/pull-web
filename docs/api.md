@@ -321,6 +321,39 @@ a reconnect, `GET /changes?since=<id>` fills the gap (no replay). Pings every 15
 `shot.created` to find the hub's record of a shot it watched but didn't
 start.
 
+### As built: the whole web, through the API (26 Nov)
+
+Everything the web pages do is in `/api/v1`, so the app never needs the
+browser. Phone and agent tokens may call all of it. Only the password,
+passkeys and single sign-on stay on the web (the app signs in with its
+paired token). Tested in `crates/pull-http/tests/api_v1.rs`.
+
+```
+POST   /beans                     {name, origin, roaster (by name), target_g, dose_dg, roast_date, bag_g, url, note} → 201
+PATCH  /beans/{id}                same fields; null clears; missing keeps
+DELETE /beans/{id}                204; 409 with shots (archive instead)
+POST   /beans/{id}/rebuy          {"roast_date"} → 201 new bean
+POST   /beans/{id}/archive        DELETE …/archive brings it back
+GET    /beans/{id}                now with "photos" and cutout details
+GET    /beans/{id}/photos         POST multipart "file" → 201; PATCH {"order": [first, …]} sets the cover
+PUT    /beans/{id}/cutout         multipart "file"; "warning": "no_transparency" when opaque; DELETE removes it
+DELETE /images/{id}
+GET    /roasters                  POST {name, url}; PATCH /roasters/{id}; DELETE (409 while used)
+POST   /shots/{id}/delete         soft delete; POST /shots/{id}/restore undoes it
+POST   /hubs                      {name, time_zone (IANA)} → 201 {id, name, token}
+PATCH  /hubs/{id}                 {name, time_zone}; DELETE removes the hub
+POST   /hubs/{id}/token           a new token (the old one stops working)
+DELETE /hubs/{id}/pick            clear the pick
+GET    /devices                   POST {name, kind: phone|agent} → 201 with token; DELETE /devices/{id} revokes
+POST   /pairing-codes             → 201 {code, expires_at}: pair another phone
+GET    /settings                  {time_zone}; PATCH {time_zone}
+GET    /time-zones                [{name, city, region}]
+GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot)
+```
+
+Shot deletes use `POST …/delete` rather than `DELETE /shots/{id}` so a
+restore has its own verb. Photo order keeps only the cover for now.
+
 ### Push (later)
 
 ```

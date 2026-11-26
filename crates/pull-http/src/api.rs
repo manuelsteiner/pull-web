@@ -192,7 +192,7 @@ async fn beans(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<BeansQue
 }
 
 async fn bean(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(bean_json(&pull.bean(&id).await?)))
+    Ok(Json(crate::manage::bean_full(&pull, &id).await?))
 }
 
 #[derive(Deserialize)]

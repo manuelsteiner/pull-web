@@ -1,0 +1,352 @@
+//! `/api/v1`, the rest of what the web pages can do, so a phone app never
+//! needs the browser: beans (write), photos and cutouts, roasters, shot
+//! deletes, hubs and devices, pairing codes, the time zone, stats.
+//! Password, passkeys and single sign-on stay on the web: the app signs in
+//! with its paired token.
+
+use axum::{
+    Json, Router,
+    extract::{Multipart, Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{delete, get, post, put},
+};
+use pull_service::{DeviceKind, Pull, Summary};
+use pull_store::{BeanInput, Image};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::{
+    ApiError,
+    api::{ClientAuth, bean_json},
+};
+
+pub fn router() -> Router<Pull> {
+    Router::new()
+        .route("/beans", post(create_bean))
+        .route("/beans/{id}", axum::routing::patch(update_bean).delete(delete_bean))
+        .route("/beans/{id}/rebuy", post(rebuy_bean))
+        .route("/beans/{id}/archive", post(archive_bean).delete(unarchive_bean))
+        .route("/beans/{id}/photos", get(photos).post(add_photo).patch(order_photos))
+        .route("/beans/{id}/cutout", put(set_cutout).delete(delete_cutout))
+        .route("/images/{id}", delete(delete_image))
+        .route("/roasters", get(roasters).post(create_roaster))
+        .route("/roasters/{id}", axum::routing::patch(update_roaster).delete(delete_roaster))
+        .route("/shots/{id}/delete", post(delete_shot))
+        .route("/shots/{id}/restore", post(restore_shot))
+        .route("/hubs", post(create_hub))
+        .route("/hubs/{id}", axum::routing::patch(update_hub).delete(remove_hub))
+        .route("/hubs/{id}/token", post(hub_token))
+        .route("/hubs/{id}/pick", delete(clear_pick))
+        .route("/devices", get(devices).post(create_device))
+        .route("/devices/{id}", delete(revoke_device))
+        .route("/pairing-codes", post(pairing_code))
+        .route("/settings", get(settings).patch(update_settings))
+        .route("/time-zones", get(time_zones))
+        .route("/stats/beans/{id}", get(bean_stats))
+}
+
+fn body_object(v: &Value) -> Result<&Map<String, Value>, ApiError> {
+    v.as_object().ok_or_else(|| ApiError::bad("Body must be a JSON object."))
+}
+
+/// `null` clears, a missing key leaves it.
+fn field<T: serde::de::DeserializeOwned>(b: &Map<String, Value>, k: &str) -> Result<Option<Option<T>>, ApiError> {
+    match b.get(k) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(v) => serde_json::from_value(v.clone()).map(|v| Some(Some(v))).map_err(|_| ApiError::bad(format!("{k} has the wrong type"))),
+    }
+}
+
+fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
+    Ok(BeanInput {
+        name: field::<String>(b, "name")?.flatten(),
+        origin: field::<String>(b, "origin")?.map(Option::unwrap_or_default),
+        // The roaster by name; "" or null removes it.
+        roaster: field::<String>(b, "roaster")?.map(Option::unwrap_or_default),
+        target_g: field::<i64>(b, "target_g")?.flatten(),
+        dose_dg: field(b, "dose_dg")?,
+        roast_date: field(b, "roast_date")?,
+        bag_g: field(b, "bag_g")?,
+        url: field(b, "url")?,
+        note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
+    })
+}
+
+/// A bean with its photos and cutout details.
+pub(crate) async fn bean_full(pull: &Pull, id: &str) -> Result<Value, ApiError> {
+    let b = pull.bean(id).await?;
+    let mut v = bean_json(&b);
+    let images = pull.images(id).await?;
+    v["photos"] = json!(images.iter().filter(|i| i.role == "photo").map(image_json).collect::<Vec<_>>());
+    if let Some(c) = images.iter().find(|i| i.role == "cutout") {
+        v["cutout"] = image_json(c);
+    }
+    Ok(v)
+}
+
+fn image_json(i: &Image) -> Value {
+    json!({
+        "id": i.id, "role": i.role, "width": i.width, "height": i.height, "transparent": i.transparent != 0,
+        "url": format!("/files/{}?v={}", i.id, &i.sha256[..12]),
+    })
+}
+
+async fn create_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(v): Json<Value>) -> Result<Response, ApiError> {
+    let b = pull.create_bean(&bean_input(body_object(&v)?)?, Some(&d.id)).await?;
+    Ok((StatusCode::CREATED, Json(bean_full(&pull, &b.row.id).await?)).into_response())
+}
+
+async fn update_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    pull.update_bean(&id, &bean_input(body_object(&v)?)?, Some(&d.id)).await?;
+    Ok(Json(bean_full(&pull, &id).await?))
+}
+
+async fn delete_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_bean(&id, Some(&d.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, Default)]
+struct RebuyBody {
+    roast_date: Option<String>,
+}
+
+async fn rebuy_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Option<Json<RebuyBody>>) -> Result<Response, ApiError> {
+    let b = pull.rebuy_bean(&id, body.map(|b| b.0).unwrap_or_default().roast_date, Some(&d.id)).await?;
+    Ok((StatusCode::CREATED, Json(bean_full(&pull, &b.row.id).await?)).into_response())
+}
+
+async fn archive_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.archive_bean(&id, true, Some(&d.id)).await?;
+    Ok(Json(bean_full(&pull, &id).await?))
+}
+
+async fn unarchive_bean(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.archive_bean(&id, false, Some(&d.id)).await?;
+    Ok(Json(bean_full(&pull, &id).await?))
+}
+
+async fn photos_json(pull: &Pull, id: &str) -> Result<Json<Value>, ApiError> {
+    pull.bean(id).await?;
+    let images = pull.images(id).await?;
+    Ok(Json(json!({ "photos": images.iter().filter(|i| i.role == "photo").map(image_json).collect::<Vec<_>>() })))
+}
+
+async fn photos(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    photos_json(&pull, &id).await
+}
+
+/// The first file in a multipart body (field `file`).
+async fn file_field(mut m: Multipart) -> Result<Vec<u8>, ApiError> {
+    while let Some(f) = m.next_field().await.map_err(|e| ApiError::bad(format!("Bad upload: {e}")))? {
+        if f.name() == Some("file") {
+            return Ok(f.bytes().await.map_err(|e| ApiError::bad(format!("Bad upload: {e}")))?.to_vec());
+        }
+    }
+    Err(ApiError::bad("Send the image as multipart field \"file\"."))
+}
+
+async fn add_photo(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, m: Multipart) -> Result<Response, ApiError> {
+    let img = pull.add_image(&id, file_field(m).await?, false).await?;
+    Ok((StatusCode::CREATED, Json(image_json(&img))).into_response())
+}
+
+#[derive(Deserialize)]
+struct OrderBody {
+    order: Vec<String>,
+}
+
+/// Only the cover (the first id) is kept as an order for now.
+async fn order_photos(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(b): Json<OrderBody>) -> Result<Json<Value>, ApiError> {
+    let first = b.order.first().ok_or_else(|| ApiError::bad("order must list at least the cover"))?;
+    if pull.image(first).await?.bean_id != id {
+        return Err(ApiError::bad("That photo belongs to another bean."));
+    }
+    pull.make_cover(first).await?;
+    photos_json(&pull, &id).await
+}
+
+async fn set_cutout(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, m: Multipart) -> Result<Json<Value>, ApiError> {
+    let img = pull.add_image(&id, file_field(m).await?, true).await?;
+    let mut v = image_json(&img);
+    if img.transparent == 0 {
+        v["warning"] = json!("no_transparency");
+    }
+    Ok(Json(v))
+}
+
+async fn delete_cutout(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    let images = pull.images(&id).await?;
+    let c = images.iter().find(|i| i.role == "cutout").ok_or_else(|| ApiError::not_found("This bean has no cutout."))?;
+    pull.delete_image(&c.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_image(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_image(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn roaster_json(r: &pull_service::Roaster) -> Value {
+    json!({ "id": r.id, "name": r.name, "url": r.url })
+}
+
+async fn roasters(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "roasters": pull.roasters().await?.iter().map(roaster_json).collect::<Vec<_>>() })))
+}
+
+#[derive(Deserialize)]
+struct RoasterBody {
+    name: String,
+    url: Option<String>,
+}
+
+async fn create_roaster(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<RoasterBody>) -> Result<Response, ApiError> {
+    let r = pull.create_roaster(&b.name, b.url.as_deref(), Some(&d.id)).await?;
+    Ok((StatusCode::CREATED, Json(roaster_json(&r))).into_response())
+}
+
+async fn update_roaster(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let b = body_object(&v)?;
+    let name = field::<String>(b, "name")?.flatten();
+    let url = field::<String>(b, "url")?;
+    let r = pull.update_roaster(&id, name.as_deref(), url.as_ref().map(|u| u.as_deref()), Some(&d.id)).await?;
+    Ok(Json(roaster_json(&r)))
+}
+
+async fn delete_roaster(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_roaster(&id, Some(&d.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_shot(&id, false, Some(&d.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn restore_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.delete_shot(&id, true, Some(&d.id)).await?;
+    Ok(Json(crate::api::shot_json(&pull.shot(&id).await?)))
+}
+
+#[derive(Deserialize)]
+struct HubBody {
+    name: String,
+    /// IANA name, like "Europe/Vienna".
+    time_zone: String,
+}
+
+async fn create_hub(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<HubBody>) -> Result<Response, ApiError> {
+    let (d, token) = pull.create_hub_in(&b.name, &b.time_zone).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": d.id, "name": d.name, "token": token }))).into_response())
+}
+
+async fn update_hub(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let b = body_object(&v)?;
+    let h = pull.hub(&id).await?;
+    if let Some(Some(name)) = field::<String>(b, "name")? {
+        pull.rename_device(&h.id, &name).await?;
+    }
+    if let Some(Some(zone)) = field::<String>(b, "time_zone")? {
+        pull.set_hub_zone(&h.id, &zone).await?;
+    }
+    let h = pull.hub(&id).await?;
+    Ok(Json(json!({ "id": h.id, "name": h.name, "time_zone": h.tz_name, "tz": h.tz })))
+}
+
+async fn remove_hub(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.hub(&id).await?;
+    pull.revoke_device(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn hub_token(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.hub(&id).await?;
+    Ok(Json(json!({ "token": pull.rotate_token(&id).await? })))
+}
+
+async fn clear_pick(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.pick(&id, None, Some(&d.id)).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn devices(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    let list: Vec<Value> = pull
+        .devices()
+        .await?
+        .into_iter()
+        .filter(|d| d.revoked_at.is_none())
+        .map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name, "version": d.version, "created_at": d.created_at, "last_seen_at": d.last_seen_at }))
+        .collect();
+    Ok(Json(json!({ "devices": list })))
+}
+
+#[derive(Deserialize)]
+struct DeviceBody {
+    name: String,
+    /// "phone" or "agent".
+    kind: String,
+}
+
+async fn create_device(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<DeviceBody>) -> Result<Response, ApiError> {
+    let kind = match b.kind.as_str() {
+        "phone" => DeviceKind::Phone,
+        "agent" => DeviceKind::Agent,
+        _ => return Err(ApiError::bad("kind is \"phone\" or \"agent\" (hubs: POST /hubs).")),
+    };
+    let (d, token) = pull.create_device(kind, &b.name).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": d.id, "kind": d.kind, "name": d.name, "token": token }))).into_response())
+}
+
+async fn revoke_device(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.revoke_device(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A code to pair another phone (what Settings → Pair a phone shows).
+async fn pairing_code(State(pull): State<Pull>, _: ClientAuth) -> Result<Response, ApiError> {
+    let (code, expires_at) = pull.new_pairing_code().await?;
+    Ok((StatusCode::CREATED, Json(json!({ "code": code, "expires_at": expires_at }))).into_response())
+}
+
+async fn settings(State(pull): State<Pull>, _: ClientAuth) -> Json<Value> {
+    Json(json!({ "time_zone": pull.time_zone().await }))
+}
+
+async fn update_settings(State(pull): State<Pull>, _: ClientAuth, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    if let Some(Some(z)) = field::<String>(body_object(&v)?, "time_zone")? {
+        pull.set_time_zone(&z).await?;
+    }
+    Ok(Json(json!({ "time_zone": pull.time_zone().await })))
+}
+
+/// The time zones to pick from: IANA name, city, region.
+async fn time_zones(_: ClientAuth) -> Json<Value> {
+    let list: Vec<Value> = pull_domain::zone::ZONES
+        .iter()
+        .map(|(name, _)| json!({ "name": name, "city": pull_domain::zone::city(name), "region": pull_domain::zone::region(name) }))
+        .collect();
+    Json(json!({ "time_zones": list }))
+}
+
+fn summary_json(s: &Summary) -> Value {
+    json!({
+        "shots": s.shots, "time_s": s.time_s, "ratio": s.ratio, "rating": s.rating, "rated": s.rated,
+        "grind": s.grind.map(|(a, b)| json!({ "min": a, "max": b })),
+    })
+}
+
+/// The bean page's dial-in numbers.
+async fn bean_stats(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    let b = pull.bean(&id).await?;
+    let tz = pull.local_tz().await;
+    let s = pull.bean_stats(&b, &tz).await?;
+    Ok(Json(json!({
+        "summary": summary_json(&s.summary),
+        "days": s.days.iter().map(|d| json!({ "days_off_roast": d.days_off_roast, "summary": summary_json(&d.summary) })).collect::<Vec<_>>(),
+        "previous": s.previous.as_ref().map(|(pb, ps)| json!({ "bean_id": pb.row.id, "roast_date": pb.row.roast_date, "summary": summary_json(ps) })),
+        "points": s.shots.iter().map(|x| json!({ "id": x.id, "at": x.when(), "time_s": x.duration_ds as f64 / 10.0, "grind": x.grind, "rating": x.rating })).collect::<Vec<_>>(),
+    })))
+}
