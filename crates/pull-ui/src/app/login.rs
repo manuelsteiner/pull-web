@@ -9,7 +9,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::{app::Msg, ui::{back, notices, pull}};
+use crate::{app::Msg, ui::{back, notices, password_input, pull}};
 
 #[topcoat::view::component]
 pub async fn signin_head(cx: &Cx) -> Result<impl View> {
@@ -42,7 +42,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="field">
                         <label for="password">"Password"</label>
-                        <input id="password" name="password" type="password" autocomplete="current-password" required="">
+                        password_input(id: "password", autocomplete: "current-password", min: None)
                     </div>
                     <button class="pill main" type="submit">"Sign in"</button>
                 </form>

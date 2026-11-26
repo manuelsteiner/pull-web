@@ -322,3 +322,14 @@ table.shots col.c-rating { width: 104px; }
 @media (max-width: 899px) { table.shots col.wide { width: 0; } }
 @media (max-width: 599px) { table.shots col.mid { width: 0; } table.shots col.c-rating { width: 70px; } table.shots col.c-num { width: 64px; } }
 table.shots td { overflow: hidden; text-overflow: ellipsis; }
+
+/* Password with show/hide (as on the hub's setup page) */
+.pw { position: relative; }
+.pw input { padding-right: 52px; }
+.eye { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
+       color: var(--muted); background: none; border: 0; border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.eye[hidden] { display: none; }
+.eye:hover, .eye:active { color: var(--text); }
+.eye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.eye .off, .eye[aria-pressed="true"] .open { display: none; }
+.eye[aria-pressed="true"] .off { display: block; }

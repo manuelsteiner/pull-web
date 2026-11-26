@@ -162,3 +162,20 @@ pub fn user_error(e: pull_service::Error) -> std::result::Result<String, pull_se
         other => Err(other),
     }
 }
+
+const EYE: &str = "M2.5 12 C5 7 8.3 5 12 5 S19 7 21.5 12 C19 17 15.7 19 12 19 S5 17 2.5 12 Z";
+
+/// A password field with the hub setup page's eye toggle. The button stays
+/// hidden until the script runs, so without JS it's a plain password field.
+#[component]
+pub async fn password_input(cx: &Cx, id: &'static str, autocomplete: &'static str, min: Option<u32>) -> Result<impl View> {
+    Ok(view! {
+        <div class="pw">
+            <input id=(id) name=(id) type="password" autocomplete=(autocomplete) required="" minlength=(min) autocapitalize="none" spellcheck="false">
+            <button type="button" class="eye" aria-controls=(id) aria-label="Show password" aria-pressed="false" hidden="">
+                <svg class="open" viewBox="0 0 24 24" aria-hidden="true"><path d=(EYE)></path><circle cx="12" cy="12" r="3"></circle></svg>
+                <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d=(EYE)></path><circle cx="12" cy="12" r="3"></circle><path d="M4 4 L20 20"></path></svg>
+            </button>
+        </div>
+    })
+}

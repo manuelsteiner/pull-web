@@ -20,6 +20,22 @@
     });
   }
 
+  // Password fields: show/hide.
+  document.querySelectorAll(".eye").forEach(function (b) {
+    var input = document.getElementById(b.getAttribute("aria-controls"));
+    if (!input) return;
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      b.setAttribute("aria-pressed", show ? "true" : "false");
+      b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      input.focus();
+    });
+    // Hide again on submit, so the browser's password manager sees a password field.
+    if (input.form) input.form.addEventListener("submit", function () { input.type = "password"; });
+  });
+
   // Upload forms: submit on choose, accept drops.
   document.querySelectorAll("form.upload").forEach(function (form) {
     var input = form.querySelector("input[type=file]");
