@@ -1,6 +1,12 @@
 // Small progressive enhancements; every page works without them.
 (function () {
   var root = document.documentElement;
+  var CHECK = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7"/></svg>';
+  var DOWN = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>';
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var phone = window.matchMedia("(max-width: 599px)");
+
+  // ---- Appearance: Auto -> Dark -> Light ----
   var icons = {
     auto: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2 a6 6 0 0 1 0 12 Z" fill="currentColor"/></svg>',
     dark: '<svg viewBox="0 0 16 16"><path d="M13 9.5 A5.5 5.5 0 1 1 6.5 3 a4.5 4.5 0 0 0 6.5 6.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
@@ -8,19 +14,164 @@
   };
   var names = { auto: "Auto", dark: "Dark", light: "Light" };
   function current() { return root.dataset.theme === "dark" || root.dataset.theme === "light" ? root.dataset.theme : "auto"; }
-  function paint(btn) { var c = current(); btn.innerHTML = icons[c]; btn.setAttribute("aria-label", "Appearance: " + names[c]); }
-  var btn = document.getElementById("theme");
-  if (btn) {
-    paint(btn);
-    btn.addEventListener("click", function () {
+  function paint(btn) { var c = current(); btn.innerHTML = icons[c]; btn.setAttribute("aria-label", "Appearance: " + names[c]); btn.title = "Appearance: " + names[c]; }
+  var themeBtn = document.getElementById("theme");
+  if (themeBtn) {
+    paint(themeBtn);
+    themeBtn.addEventListener("click", function () {
       var next = { auto: "dark", dark: "light", light: "auto" }[current()];
       if (next === "auto") delete root.dataset.theme; else root.dataset.theme = next;
       try { if (next === "auto") localStorage.removeItem("pull.theme"); else localStorage.setItem("pull.theme", next); } catch (e) {}
-      paint(btn);
+      paint(themeBtn);
     });
   }
 
-  // Password fields: show/hide.
+  // ---- Phone navigation: hide while scrolling down, show on the way up ----
+  var nav = document.querySelector(".nav");
+  if (nav) {
+    var lastY = window.scrollY, acc = 0;
+    window.addEventListener("scroll", function () {
+      if (!phone.matches) return;
+      var y = window.scrollY, dy = y - lastY;
+      lastY = y;
+      acc = (dy > 0) === (acc > 0) ? acc + dy : dy;
+      var nearEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+      if (y < 24 || nearEnd || acc < -24) nav.classList.remove("away");
+      else if (acc > 24) nav.classList.add("away");
+    }, { passive: true });
+    nav.addEventListener("focusin", function () { nav.classList.remove("away"); });
+  }
+
+  // ---- Custom select: button + list (popover; a sheet on phones) ----
+  document.querySelectorAll("select.pick").forEach(function (sel) {
+    var label = document.querySelector('label[for="' + sel.id + '"]');
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pick-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    if (label) { label.htmlFor = ""; label.id = label.id || sel.id + "-label"; btn.setAttribute("aria-labelledby", label.id + " " + sel.id + "-btn"); label.addEventListener("click", function () { btn.focus(); }); }
+    btn.id = sel.id + "-btn";
+    sel.classList.add("pick-native");
+    sel.tabIndex = -1;
+    sel.setAttribute("aria-hidden", "true");
+    sel.after(btn);
+    function opts() { return Array.prototype.slice.call(sel.options); }
+    function show() {
+      var o = sel.options[sel.selectedIndex];
+      var s = o && o.dataset.secondary ? '<span class="s">' + esc(o.dataset.secondary) + "</span>" : "";
+      btn.innerHTML = '<span class="v">' + esc(o ? o.text : "") + "</span>" + s + DOWN;
+    }
+    show();
+    sel.addEventListener("change", show);
+
+    var pop, list, search, scrim, active = -1, shown = [];
+    function close(focusBtn) {
+      if (!pop) return;
+      pop.remove(); scrim.remove(); pop = null;
+      btn.setAttribute("aria-expanded", "false");
+      if (focusBtn) btn.focus();
+    }
+    function choose(i) {
+      var o = shown[i];
+      if (!o) return;
+      if (sel.value !== o.value) {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        if (sel.hasAttribute("data-autosubmit") && sel.form) sel.form.requestSubmit ? sel.form.requestSubmit() : sel.form.submit();
+      }
+      close(true);
+    }
+    function setActive(i) {
+      var items = list.children;
+      if (active >= 0 && items[active]) items[active].classList.remove("active");
+      active = Math.max(0, Math.min(i, shown.length - 1));
+      if (items[active]) { items[active].classList.add("active"); items[active].scrollIntoView({ block: "nearest" }); list.setAttribute("aria-activedescendant", items[active].id); }
+    }
+    function render(q) {
+      q = (q || "").trim().toLowerCase();
+      shown = opts().filter(function (o) { return !q || o.text.toLowerCase().indexOf(q) >= 0 || (o.dataset.secondary || "").toLowerCase().indexOf(q) >= 0 || o.value.toLowerCase().indexOf(q) >= 0; });
+      list.innerHTML = "";
+      shown.forEach(function (o, i) {
+        var li = document.createElement("li");
+        li.id = sel.id + "-o" + i;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", o.selected ? "true" : "false");
+        li.innerHTML = CHECK + '<span class="v">' + esc(o.text) + "</span>" + (o.dataset.secondary ? '<span class="s">' + esc(o.dataset.secondary) + "</span>" : "");
+        li.addEventListener("click", function () { choose(i); });
+        li.addEventListener("mousemove", function () { if (active !== i) setActive(i); });
+        list.appendChild(li);
+      });
+      if (!shown.length) { var none = document.createElement("li"); none.className = "none"; none.textContent = "Nothing found"; list.appendChild(none); }
+      var cur = shown.findIndex(function (o) { return o.selected; });
+      active = -1;
+      setActive(q ? 0 : Math.max(cur, 0));
+    }
+    function open() {
+      scrim = document.createElement("div");
+      scrim.className = "pick-scrim";
+      scrim.addEventListener("click", function () { close(true); });
+      pop = document.createElement("div");
+      pop.className = "pick-pop";
+      var many = sel.hasAttribute("data-search") && sel.options.length > 8;
+      if (many) {
+        var wrap = document.createElement("div");
+        wrap.className = "search";
+        search = document.createElement("input");
+        search.type = "search";
+        search.placeholder = sel.dataset.search || "Search";
+        search.setAttribute("aria-label", search.placeholder);
+        search.setAttribute("autocomplete", "off");
+        wrap.appendChild(search);
+        pop.appendChild(wrap);
+        search.addEventListener("input", function () { render(search.value); });
+      } else search = null;
+      list = document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      list.tabIndex = -1;
+      if (label) list.setAttribute("aria-labelledby", label.id);
+      pop.appendChild(list);
+      document.body.appendChild(scrim);
+      document.body.appendChild(pop);
+      render("");
+      var r = btn.getBoundingClientRect();
+      if (!phone.matches) {
+        var below = window.innerHeight - r.bottom - 16, above = r.top - 16;
+        var h = Math.min(360, Math.max(below, above));
+        pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)) + "px";
+        pop.style.width = Math.max(r.width, 260) + "px";
+        pop.style.maxHeight = h + "px";
+        if (below >= Math.min(260, above)) pop.style.top = r.bottom + 6 + "px";
+        else pop.style.top = r.top - 6 - Math.min(h, pop.offsetHeight) + "px";
+      }
+      openW = window.innerWidth;
+      btn.setAttribute("aria-expanded", "true");
+      (search && !phone.matches ? search : list).focus();
+      pop.addEventListener("keydown", key);
+    }
+    function key(e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+      else if (e.key === "Home" && e.target !== search) { e.preventDefault(); setActive(0); }
+      else if (e.key === "End" && e.target !== search) { e.preventDefault(); setActive(shown.length - 1); }
+      else if (e.key === "Enter") { e.preventDefault(); choose(active); }
+      else if (e.key === "Escape") { e.preventDefault(); close(true); }
+      else if (e.key === "Tab") { close(false); }
+      else if (!search && e.key.length === 1) {
+        var k = e.key.toLowerCase();
+        var i = shown.findIndex(function (o, j) { return j > active && o.text.toLowerCase().indexOf(k) === 0; });
+        if (i < 0) i = shown.findIndex(function (o) { return o.text.toLowerCase().indexOf(k) === 0; });
+        if (i >= 0) setActive(i);
+      }
+    }
+    btn.addEventListener("click", function () { if (pop) close(true); else open(); });
+    btn.addEventListener("keydown", function (e) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } });
+    // Close on a width change only: a phone keyboard changes the height.
+    var openW = 0;
+    window.addEventListener("resize", function () { if (pop && window.innerWidth !== openW) close(false); });
+  });
+
+  // ---- Password fields: show/hide ----
   document.querySelectorAll(".eye").forEach(function (b) {
     var input = document.getElementById(b.getAttribute("aria-controls"));
     if (!input) return;
@@ -32,11 +183,10 @@
       b.setAttribute("aria-label", show ? "Hide password" : "Show password");
       input.focus();
     });
-    // Hide again on submit, so the browser's password manager sees a password field.
     if (input.form) input.form.addEventListener("submit", function () { input.type = "password"; });
   });
 
-  // Upload forms: submit on choose, accept drops.
+  // ---- Uploads: submit on choose, accept drops ----
   document.querySelectorAll("form.upload").forEach(function (form) {
     var input = form.querySelector("input[type=file]");
     var zone = form.querySelector(".drop-zone");
@@ -53,25 +203,21 @@
     });
   });
 
-  // Confirmations.
+  // ---- Confirmations, copy, row links ----
   document.querySelectorAll("form[data-confirm]").forEach(function (f) {
     f.addEventListener("submit", function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
   });
-
-  // Copy buttons.
   document.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
       var el = document.getElementById(b.dataset.copy);
-      if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(function () { b.textContent = "Copied"; });
+      if (navigator.clipboard) navigator.clipboard.writeText(el.textContent).then(function () { b.lastChild.textContent = "Copied"; });
     });
   });
-
-  // Shot rows open their shot.
   document.querySelectorAll("tr[data-href]").forEach(function (tr) {
     tr.addEventListener("click", function (e) { if (e.target.closest("a")) return; location.href = tr.dataset.href; });
   });
 
-  // Rating drops: clicking the current value clears it.
+  // ---- Rating drops: tapping the current value clears it ----
   document.querySelectorAll("fieldset.rating").forEach(function (fs) {
     function paintDrops() {
       var v = +(fs.querySelector("input:checked") || { value: 0 }).value;
@@ -86,19 +232,41 @@
     });
   });
 
-  // Hub preview follows the form; "Play" runs the bag morph once.
+  // ---- Hub preview follows the form; "Play" runs the bag morph ----
   document.querySelectorAll("[data-preview]").forEach(function (inp) {
     inp.addEventListener("input", function () {
       document.querySelectorAll('[data-preview-out="' + inp.dataset.preview + '"]').forEach(function (o) { o.textContent = inp.value; });
     });
   });
-  var play = document.getElementById("play");
-  function run() {
-    document.querySelectorAll(".hub-screen").forEach(function (s) { s.classList.remove("play"); void s.offsetWidth; s.classList.add("play"); });
-  }
-  if (play) { play.addEventListener("click", run); }
+  document.querySelectorAll("[data-play]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll(".hub-screen").forEach(function (s) { s.classList.remove("play"); void s.offsetWidth; s.classList.add("play"); });
+    });
+  });
 
-  // Live updates: reload the shot list when the hub uploads a shot.
+  // ---- Chart tooltips ----
+  var tip;
+  document.querySelectorAll(".chart .pt[data-tip]").forEach(function (pt) {
+    function showTip() {
+      if (!tip) { tip = document.createElement("div"); tip.className = "chart-tip"; document.body.appendChild(tip); }
+      tip.textContent = pt.dataset.tip;
+      tip.style.display = "block";
+      var r = pt.getBoundingClientRect();
+      tip.style.left = Math.min(window.innerWidth - tip.offsetWidth - 8, Math.max(8, r.left + r.width / 2 - tip.offsetWidth / 2)) + "px";
+      tip.style.top = Math.max(8, r.top - tip.offsetHeight - 6) + "px";
+    }
+    function hideTip() { if (tip) tip.style.display = "none"; }
+    pt.addEventListener("mouseenter", showTip); pt.addEventListener("focus", showTip);
+    pt.addEventListener("mouseleave", hideTip); pt.addEventListener("blur", hideTip);
+    pt.addEventListener("touchstart", showTip, { passive: true });
+  });
+
+  // ---- Forms that save on change ----
+  document.querySelectorAll("form[data-autosubmit-form] select").forEach(function (sel) {
+    sel.addEventListener("change", function () { sel.form.submit(); });
+  });
+
+  // ---- Live: reload the shot list when a shot arrives ----
   if (document.getElementById("shot-days") && window.EventSource) {
     var es = new EventSource("/events");
     es.addEventListener("shot", function () { location.reload(); });

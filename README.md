@@ -75,14 +75,22 @@ Built:
 - Hub API, all routes, with the `source` + `ended` fields accepted next to
   `stopped_by`, and `PUT /hub/pick` for the next hub release. 17 contract
   tests, driven by `pull-core`.
-- Web: sign-in (username + password), beans (cards, editor, photos, cutout,
-  dark/light hub preview with the bag morph, new bag, finish, delete),
-  shots (by day, detail and edit, whole-drop rating), hubs (status, shared
-  pick, time zone, add a hub with a one-time token).
+- Web, with icon navigation (a floating pill on phones that hides while
+  scrolling down) and its own dropdowns (a searchable list; a sheet on
+  phones; the native select stays as the no-script fallback):
+  - Beans: cards; a bean page (cutout, figures, a shot-time chart, recent
+    shots, the hub preview, photos) and a separate edit page (details,
+    cutout, photos, delete); new bag, finish.
+  - Shots: by day; a shot page and a separate edit page (whole-drop rating).
+  - Settings: hubs (status, shared pick, name, time zone picked as a city,
+    new token, remove), phone and assistant tokens, the web's time zone,
+    password change, sign out.
+  - Sign-in with username + password (show/hide toggle).
+- Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
+  the POSIX rule the hub reads; every rule is tested against `pull-core`.
 - `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick.
-  No way to create phone tokens from the web yet.
 
-Not yet (see docs/): passkeys and OIDC, MCP + OAuth, phone pairing, the
-change feed endpoint, APNs, stats, firmware update files, the ported Python
-contract suite, Toasty for the web pages' reads (everything is sqlx for
-now), Docker Compose.
+Not yet (see docs/): passkeys and OIDC, MCP + OAuth, phone pairing by QR,
+the change feed endpoint, APNs, stats beyond the per-bag chart, firmware
+update files, the ported Python contract suite, Toasty for the web pages'
+reads (everything is sqlx for now), Docker Compose.

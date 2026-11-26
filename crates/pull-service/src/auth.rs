@@ -48,4 +48,16 @@ impl Pull {
     pub async fn end_session(&self, token_hash: &str) -> Result<()> {
         Ok(self.store().delete_session(token_hash).await?)
     }
+
+    pub async fn owner_name(&self) -> Result<String> {
+        Ok(self.store().owner().await?.map(|o| o.0).unwrap_or_default())
+    }
+
+    /// Change the password after checking the current one; signs out other sessions.
+    pub async fn change_password(&self, current: &str, new: &str, keep_session: &str) -> Result<()> {
+        let user = self.owner_name().await?;
+        self.check_password(&user, current).await?;
+        self.set_owner(&user, new).await?;
+        Ok(self.store().delete_other_sessions(keep_session).await?)
+    }
 }

@@ -1,0 +1,179 @@
+//! Edit a bag: details, cutout, photos, delete.
+
+use topcoat::{
+    Result,
+    context::Cx,
+    router::{content::Form, error::SeeOther, page, query_params, route},
+    view::{View, view},
+};
+
+use super::{bean_id, edit_path, hub_preview, view_path};
+use crate::{
+    app::{Msg, beans::BeanForm},
+    ui::{back, file_url, guard, icon, notices, pull, tenths, user_error},
+};
+
+#[page]
+pub async fn page(cx: &Cx) -> Result<impl View> {
+    guard(cx).await?;
+    let p = pull(cx);
+    let id = bean_id(cx)?.clone();
+    let b = match p.bean(&id).await {
+        Ok(b) => b,
+        Err(pull_service::Error::NotFound) => return Err(topcoat::router::error::not_found().into()),
+        Err(e) => return Err(e.into()),
+    };
+    let images = p.images(&id).await?;
+    let photos: Vec<pull_store::Image> = images.iter().filter(|i| i.role == "photo").cloned().collect();
+    let cutout: Option<pull_store::Image> = images.iter().find(|i| i.role == "cutout").cloned();
+    let roasters = p.roasters().await?;
+    let msg = query_params::<Msg>(cx)?.clone();
+    let r = b.row.clone();
+    let tag = if b.shots == 0 { "New bag" } else { "" };
+    let shots = b.shots;
+    Ok(view! {
+        <main id="main">
+            <a class="back" href=(view_path(&id))>icon(name: "back") (&r.name)</a>
+            <div class="page-head"><h1>"Edit bag"</h1></div>
+            notices(saved: msg.saved.clone(), error: msg.error.clone())
+            <div class="editor">
+                <div>
+                    <form class="card form" method="post" action=(edit_path(&id))>
+                        <div class="field">
+                            <label for="name">"Name"</label>
+                            <input id="name" name="name" required="" maxlength="80" value=(&r.name) data-preview="name">
+                            <span class="help">"What's on the bag, without the roaster."</span>
+                        </div>
+                        <div class="field">
+                            <label for="origin">"Origin"</label>
+                            <input id="origin" name="origin" maxlength="120" value=(&r.origin) data-preview="origin">
+                            <span class="help">"Country and process, kept short."</span>
+                        </div>
+                        <div class="field">
+                            <label for="roaster">"Roaster"</label>
+                            <input id="roaster" name="roaster" list="roasters" maxlength="80" value=(b.roaster_name.clone().unwrap_or_default())>
+                            <datalist id="roasters">
+                                for ro in &roasters { <option value=(&ro.name)></option> }
+                            </datalist>
+                        </div>
+                        <div class="field-row">
+                            <div class="field">
+                                <label for="target_g">"Target"</label>
+                                <div class="with-unit"><input id="target_g" name="target_g" inputmode="numeric" required="" value=(r.target_g) data-preview="target"><span class="u">"g out"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="dose_g">"Dose"</label>
+                                <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(r.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
+                            </div>
+                        </div>
+                        <div class="field-row">
+                            <div class="field">
+                                <label for="roast_date">"Roasted"</label>
+                                <input id="roast_date" name="roast_date" type="date" value=(r.roast_date.clone().unwrap_or_default())>
+                            </div>
+                            <div class="field">
+                                <label for="bag_g">"Bag size"</label>
+                                <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" value=(r.bag_g.map(|v| v.to_string()).unwrap_or_default())><span class="u">"g"</span></div>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="url">"Shop page"</label>
+                            <input id="url" name="url" type="url" value=(r.url.clone().unwrap_or_default())>
+                        </div>
+                        <div class="field">
+                            <label for="note">"Note"</label>
+                            <textarea id="note" name="note" maxlength="2000">(&r.note)</textarea>
+                        </div>
+                        <div class="actions"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(view_path(&id))>"Cancel"</a></div>
+                    </form>
+                </div>
+                <div>
+                    <section class="card">
+                        <div class="section-head"><h2>"Cutout"</h2></div>
+                        <p class="secondary">"The bag on a transparent background, shown on the hub's ready screen."</p>
+                        if let Some(c) = &cutout {
+                            <div class="cutout-current">
+                                <div class="box"><img src=(file_url(&c.id, &c.sha256, "hub")) alt=(format!("{} bag cutout", r.name))></div>
+                                <div class="secondary">
+                                    (c.width) " × " (c.height) " px"
+                                    if c.transparent == 0 {
+                                        <p class="dim">"No transparent background: it will show as a rectangle."</p>
+                                    }
+                                    <form method="post" action=(format!("/beans/{id}/image"))>
+                                        <input type="hidden" name="image_id" value=(&c.id)>
+                                        <input type="hidden" name="action" value="delete">
+                                        <button class="pill small" type="submit">icon(name: "trash") "Remove"</button>
+                                    </form>
+                                </div>
+                            </div>
+                        }
+                        <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
+                            <label class="drop-zone">
+                                <input type="file" name="file" accept="image/png,image/webp">
+                                icon(name: "photo")
+                                <span>"Drop the cutout here or " <b>"choose a file"</b></span>
+                                <span class="help">"PNG or WebP with transparency."</span>
+                            </label>
+                            <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                        </form>
+                        hub_preview(name: r.name.clone(), origin: r.origin.clone(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
+                    </section>
+                    <section class="card">
+                        <div class="section-head"><h2>"Photos"</h2></div>
+                        if !photos.is_empty() {
+                            <div class="tiles">
+                                for (i, ph) in photos.iter().enumerate() {
+                                    <div class="tile">
+                                        <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt=(format!("Photo {} of {}", i + 1, photos.len())) loading="lazy">
+                                        if i == 0 { <span class="tag">"Cover"</span> }
+                                        <form class="ops" method="post" action=(format!("/beans/{id}/image"))>
+                                            <input type="hidden" name="image_id" value=(&ph.id)>
+                                            if i > 0 { <button type="submit" name="action" value="cover">"Cover"</button> }
+                                            <button type="submit" name="action" value="delete" aria-label="Delete photo">icon(name: "trash")</button>
+                                        </form>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        if photos.len() < 10 {
+                            <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/photos")) class="upload">
+                                <label class="drop-zone">
+                                    <input type="file" name="file" accept="image/jpeg,image/png,image/webp" multiple="">
+                                    icon(name: "photo")
+                                    <span>"Drop photos here or " <b>"choose files"</b></span>
+                                    <span class="help">"JPEG, PNG or WebP, up to 10 MB each. The first is the cover."</span>
+                                </label>
+                                <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                            </form>
+                        }
+                    </section>
+                    <section class="card">
+                        <div class="section-head"><h2>"Delete"</h2></div>
+                        if shots == 0 {
+                            <p class="secondary">"Removes the bag and its photos."</p>
+                            <form method="post" action=(format!("/beans/{id}/delete")) data-confirm=(format!("Delete {}?", r.name))>
+                                <button class="pill small" type="submit">icon(name: "trash") "Delete bag"</button>
+                            </form>
+                        } else {
+                            <p class="secondary">"This bag has shots, so it can't be deleted. Finish it instead: it stays in the history."</p>
+                        }
+                    </section>
+                </div>
+            </div>
+        </main>
+    })
+}
+
+#[route(POST)]
+pub async fn save(cx: &Cx, Form(f): Form<BeanForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = bean_id(cx)?.clone();
+    let input = match f.input() {
+        Ok(i) => i,
+        Err(e) => return Ok(back(&edit_path(&id), "error", &e)),
+    };
+    match pull(cx).update_bean(&id, &input, None).await {
+        Ok(_) => Ok(back(&view_path(&id), "saved", "Saved")),
+        Err(e) => Ok(back(&edit_path(&id), "error", &user_error(e)?)),
+    }
+}

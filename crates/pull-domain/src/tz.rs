@@ -182,4 +182,15 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn every_zone_rule_parses_here_and_on_the_hub() {
+        for (name, rule) in crate::zone::ZONES {
+            assert!(Tz::parse(rule).is_some(), "{name}: {rule}");
+            assert!(pull_core::tz::TzRule::parse(rule).is_some(), "hub refuses {name}: {rule}");
+        }
+        assert_eq!(crate::zone::rule("Europe/Vienna"), Some("CET-1CEST,M3.5.0,M10.5.0/3"));
+        assert_eq!(crate::zone::guess("CET-1CEST,M3.5.0,M10.5.0/3"), Some("Europe/Vienna"));
+        assert_eq!(crate::zone::city("America/Argentina/Buenos_Aires"), "Buenos Aires");
+    }
 }

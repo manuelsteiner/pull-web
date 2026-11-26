@@ -1,9 +1,9 @@
 //! Route tree: `app` is `/`.
 
 pub mod beans;
-pub mod hubs;
 pub mod login;
 pub mod logout;
+pub mod settings;
 pub mod setup;
 pub mod shots;
 
@@ -19,7 +19,7 @@ use topcoat::{
 
 use crate::{
     session_store::PullCookieStore,
-    ui::{bag_meta, drop_icon, file_url, guard, notices, pull},
+    ui::{bag_meta, drop_icon, file_url, guard, icon, notices, pull},
 };
 
 /// The web pages as a Topcoat router (served as Axum's fallback).
@@ -39,15 +39,25 @@ pub struct Msg {
     pub error: Option<String>,
 }
 
+/// Which main section a path belongs to (for the navigation).
+fn section(path: &str) -> &'static str {
+    if path.starts_with("/shots") {
+        "shots"
+    } else if path.starts_with("/settings") {
+        "settings"
+    } else {
+        "beans"
+    }
+}
+
 #[layout]
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let signed_in = match crate::ui::session_hash(cx).await? {
         Some(h) => pull(cx).session_valid(&h).await?,
         None => false,
     };
-    let beans_current = href!(home).is_current(cx) || href!(beans::new::page).is_current(cx);
-    let shots_current = href!(shots::page).is_current(cx);
-    let hubs_current = href!(hubs::page).is_current(cx);
+    let current = section(topcoat::router::request::uri(cx).path());
+    let items: [(&'static str, &'static str, &'static str); 3] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("settings", "Settings", "/settings")];
     Ok(view! {
         <!DOCTYPE html>
         <html lang="en">
@@ -62,26 +72,26 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <script src="/static/theme.js"></script>
                 <script src="/static/pull.js" defer=""></script>
             </head>
-            <body>
+            <body class=(if signed_in { "app" } else { "bare" })>
                 <a class="skip" href="#main">"Skip to content"</a>
                 if signed_in {
                     <header class="top">
                         <div class="top-in">
-                            <a class="logo" href=(href!(home)) aria-label="PULL, beans">
+                            <a class="logo" href="/" aria-label="PULL">
                                 drop_icon(class: "drop")
                                 <span class="word">"PULL"</span>
                             </a>
                             <nav class="nav" aria-label="Main">
-                                <a href=(href!(home)) aria-current=(beans_current.then_some("page"))>"Beans"</a>
-                                <a href=(href!(shots::page)) aria-current=(shots_current.then_some("page"))>"Shots"</a>
-                                <a href=(href!(hubs::page)) aria-current=(hubs_current.then_some("page"))>"Hubs"</a>
+                                for (key, label, path) in items {
+                                    <a href=(path) aria-current=((current == key).then_some("page"))>
+                                        icon(name: key)
+                                        <span>(label)</span>
+                                    </a>
+                                }
                             </nav>
                             <div class="top-right">
                                 <div class="status" role="status" aria-live="polite" id="status"></div>
-                                <button class="theme-btn" type="button" id="theme" aria-label="Appearance: Auto"></button>
-                                <form class="inline" method="post" action=(href!(logout::logout))>
-                                    <button class="link-btn" type="submit">"Sign out"</button>
-                                </form>
+                                <button class="icon-btn theme-btn" type="button" id="theme" aria-label="Appearance: Auto"></button>
                             </div>
                         </div>
                     </header>
@@ -92,7 +102,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     })
 }
 
-/// Beans: the bags on the hub, newest first; archived ones folded away.
+/// Beans: the bags in use, newest first; finished ones folded away.
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
@@ -101,32 +111,35 @@ async fn home(cx: &Cx) -> Result<impl View> {
     let active = p.beans(Some(false)).await?;
     let archived = p.beans(Some(true)).await?;
     let msg = query_params::<Msg>(cx)?.clone();
+    let cards: Vec<(pull_store::Bean, String)> = active.into_iter().map(|b| { let m = bag_meta(&tz, &b); (b, m) }).collect();
+    let old: Vec<(pull_store::Bean, String)> = archived.into_iter().map(|b| { let m = bag_meta(&tz, &b); (b, m) }).collect();
     Ok(view! {
         <main id="main">
             <div class="page-head">
                 <h1>"Beans"</h1>
-                <span class="grow"></span>
-                <a class="pill main" href=(href!(beans::new::page))>"Add bag"</a>
+                <div class="head-actions">
+                    <a class="pill main" href=(href!(beans::new::page))>icon(name: "plus") <span class="lbl">"Add bag"</span></a>
+                </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            if active.is_empty() {
+            if cards.is_empty() {
                 <div class="empty">
                     drop_icon(class: "drop faint")
                     <p>"No bags yet."</p>
                 </div>
             } else {
                 <div class="beans">
-                    for b in &active {
-                        bean_card(bean: b, meta: bag_meta(&tz, b))
+                    for (b, meta) in &cards {
+                        bean_card(bean: b, meta: meta.clone())
                     }
                 </div>
             }
-            if !archived.is_empty() {
+            if !old.is_empty() {
                 <details class="archived-list">
-                    <summary>"Archived (" (archived.len()) ")"</summary>
+                    <summary>icon(name: "down") "Finished (" (old.len()) ")"</summary>
                     <div class="beans">
-                        for b in &archived {
-                            bean_card(bean: b, meta: bag_meta(&tz, b))
+                        for (b, meta) in &old {
+                            bean_card(bean: b, meta: meta.clone())
                         }
                     </div>
                 </details>
@@ -137,15 +150,15 @@ async fn home(cx: &Cx) -> Result<impl View> {
 
 #[topcoat::view::component]
 async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<impl View> {
-    let b = bean;
-    let link = href!(beans::bean_id::page, beans::bean_id: b.row.id.clone());
+    let b = bean.clone();
+    let link = format!("/beans/{}", b.row.id);
     Ok(view! {
         <a class=(if b.row.archived_at.is_some() { "card bean archived" } else { "card bean" }) href=(link)>
             <div class="img">
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
-                    <img class="cutout" src=(file_url(id, sha, "large")) alt=(format!("{} bag", b.row.name)) loading="lazy">
+                    <img class="cutout" src=(file_url(id, sha, "large")) alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {
-                    <img class="photo" src=(file_url(id, sha, "thumb")) alt=(format!("{} photo", b.row.name)) loading="lazy">
+                    <img class="photo" src=(file_url(id, sha, "thumb")) alt="" loading="lazy">
                 } else {
                     drop_icon(class: "drop faint")
                 }
@@ -158,17 +171,13 @@ async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<imp
                     <span class="name">(&b.row.name)</span>
                     <span class="num-unit mid"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
                 </div>
-                if let Some(r) = &b.roaster_name {
-                    <span class="meta">(r)</span>
-                }
-                if !b.row.origin.is_empty() {
-                    <span class="meta">(&b.row.origin)</span>
-                }
+                <span class="meta">
+                    (b.roaster_name.clone().unwrap_or_default())
+                    if b.roaster_name.is_some() && !b.row.origin.is_empty() { " · " }
+                    (&b.row.origin)
+                </span>
                 if !meta.is_empty() {
-                    <span class="meta">(&meta)</span>
-                }
-                if let Some(g) = &b.last_grind {
-                    <span class="meta dim grind">"grind " (g)</span>
+                    <span class="meta dim">(&meta)</span>
                 }
             </div>
         </a>

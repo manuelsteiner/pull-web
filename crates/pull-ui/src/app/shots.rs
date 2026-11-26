@@ -47,25 +47,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main">
             <div class="page-head">
                 <h1>"Shots"</h1>
-                <span class="grow"></span>
-                <form method="get" action=(href!(page)) class="actions">
+                <form method="get" action=(href!(page)) class="head-actions filter">
                     <label class="visually-hidden" for="bean-filter">"Bean"</label>
-                    <select id="bean-filter" name="bean" onchange="this.form.submit()" style="height:40px;min-width:200px">
+                    <select class="pick" id="bean-filter" name="bean" data-autosubmit="" data-search="Search beans">
                         <option value="">"All beans"</option>
                         for b in &beans {
-                            <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str()))>(&b.row.name) if let Some(r) = &b.roaster_name { " · " (r) }</option>
+                            <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
                         }
                     </select>
                     <noscript><button class="pill small" type="submit">"Filter"</button></noscript>
                 </form>
             </div>
-            if let Some(b) = &bean {
-                <p class="secondary" style="margin:-16px 0 20px">"Only " (&b.row.name) ". " <a href=(href!(page))>"Show all"</a></p>
+            if bean.is_some() {
+                <p class="secondary sub"><a href=(href!(page))>"Show all beans"</a></p>
             }
             if shots.is_empty() {
                 <div class="empty">
                     drop_icon(class: "drop faint")
-                    <p>"No shots yet. Pull one on the hub."</p>
+                    <p>"No shots yet."</p>
                 </div>
             }
             <div id="shot-days">

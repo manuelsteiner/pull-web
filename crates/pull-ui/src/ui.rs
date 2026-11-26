@@ -179,3 +179,124 @@ pub async fn password_input(cx: &Cx, id: &'static str, autocomplete: &'static st
         </div>
     })
 }
+
+/// Line icons in the hub's style: 24 box, 1.5 stroke, round ends, currentColor.
+pub fn icon_paths(name: &str) -> &'static str {
+    match name {
+        "beans" => r#"<path d="M7.5 3.5h9l1.5 3.5v11.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7z"/><path d="M6 7h12"/><path d="M9.5 12.5h5"/>"#,
+        "shots" => r#"<path d="M12 3c0 0-6.5 7.6-6.5 11.8a6.5 6.5 0 0 0 13 0C18.5 10.6 12 3 12 3z"/><path d="M9.6 15.4a2.6 2.6 0 0 0 2.6 2.6"/>"#,
+        "settings" => r#"<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>"#,
+        "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
+        "edit" => r#"<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>"#,
+        "back" => r#"<path d="M14.5 5.5 8 12l6.5 6.5"/>"#,
+        "next" => r#"<path d="M9.5 5.5 16 12l-6.5 6.5"/>"#,
+        "down" => r#"<path d="M6.5 9.5 12 15l5.5-5.5"/>"#,
+        "check" => r#"<path d="M5 12.5 9.5 17 19 7"/>"#,
+        "archive" => r#"<path d="M4 5h16v4H4z"/><path d="M5.5 9v10h13V9"/><path d="M10 13h4"/>"#,
+        "unarchive" => r#"<path d="M4 5h16v4H4z"/><path d="M5.5 9v10h13V9"/><path d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>"#,
+        "trash" => r#"<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>"#,
+        "rebuy" => r#"<path d="M5 12a7 7 0 0 1 12-4.9M19 12a7 7 0 0 1-12 4.9"/><path d="M17.5 3.5v4h-4M6.5 20.5v-4h4"/>"#,
+        "signout" => r#"<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>"#,
+        "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
+        "hub" => r#"<rect x="5" y="3.5" width="14" height="17" rx="4"/><path d="M10 15.5h4"/>"#,
+        "phone" => r#"<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>"#,
+        "agent" => r#"<path d="M12 3.5v3M7 8.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"/><circle cx="9.5" cy="13.5" r="1"/><circle cx="14.5" cy="13.5" r="1"/>"#,
+        "clock" => r#"<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>"#,
+        "globe" => r#"<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.6 2.5 13.4 0 16M12 4c-2.5 2.6-2.5 13.4 0 16"/>"#,
+        "key" => r#"<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2.5 2.5M14 9l2 2"/>"#,
+        "link" => r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#,
+        "photo" => r#"<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="3.2"/><path d="M8.5 6l1.5-2h4l1.5 2"/>"#,
+        "copy" => r#"<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/>"#,
+        _ => "",
+    }
+}
+
+/// An icon. Decorative unless `label` is given.
+#[component]
+pub async fn icon(cx: &Cx, name: &'static str, #[default] label: Option<&'static str>) -> Result<impl View> {
+    let paths = icon_paths(name);
+    Ok(view! {
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden=(if label.is_some() { "false" } else { "true" }) role=(label.map(|_| "img")) aria-label=(label)>
+            (topcoat::view::Unescaped::new_unchecked(paths))
+        </svg>
+    })
+}
+
+/// "UTC+1", "UTC−3:30".
+pub fn utc_offset(seconds: i64) -> String {
+    if seconds == 0 {
+        return "UTC".into();
+    }
+    let sign = if seconds < 0 { '−' } else { '+' };
+    let s = seconds.abs();
+    if s % 3600 == 0 { format!("UTC{sign}{}", s / 3600) } else { format!("UTC{sign}{}:{:02}", s / 3600, s % 3600 / 60) }
+}
+
+/// The time-zone picker: cities by name, with region and current offset.
+#[component]
+pub async fn zone_select(cx: &Cx, id: &'static str, name: &'static str, selected: String) -> Result<impl View> {
+    let now = pull_service::now();
+    let mut zones: Vec<(String, String, &'static str)> = pull_domain::zone::ZONES
+        .iter()
+        .map(|(z, r)| {
+            let off = pull_domain::tz::Tz::parse(r).map(|t| t.offset_at(now)).unwrap_or(0);
+            (pull_domain::zone::city(z), format!("{} · {}", pull_domain::zone::region(z), utc_offset(off)), *z)
+        })
+        .collect();
+    zones.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(view! {
+        <select class="pick" id=(id) name=(name) data-search="Search cities">
+            for (city, secondary, zone) in zones {
+                <option value=(zone) data-secondary=(secondary) selected=(selected == zone)>(city)</option>
+            }
+        </select>
+    })
+}
+
+/// New tokens wait here for one page view, so a token never sits in a URL.
+static NEW_TOKENS: std::sync::Mutex<Vec<(String, String, String, i64)>> = std::sync::Mutex::new(Vec::new());
+
+/// Keep a fresh token for the next page view; returns the key for `?token=`.
+pub fn stash_token(label: &str, token: String) -> String {
+    let key = pull_domain::new_id();
+    if let Ok(mut v) = NEW_TOKENS.lock() {
+        let now = pull_service::now();
+        v.retain(|t| now - t.3 < 300);
+        v.push((key.clone(), label.to_owned(), token, now));
+    }
+    key
+}
+
+/// The stashed (label, token) for a key, once.
+pub fn take_token(key: &str) -> Option<(String, String)> {
+    let mut v = NEW_TOKENS.lock().ok()?;
+    let i = v.iter().position(|t| t.0 == key)?;
+    let (_, label, token, _) = v.remove(i);
+    Some((label, token))
+}
+
+/// "seen 3 min ago" and the dot class for it.
+pub fn seen(t: Option<i64>) -> (String, &'static str) {
+    let Some(t) = t else { return ("never seen".into(), "") };
+    let ago = pull_service::now() - t;
+    let text = match ago {
+        a if a < 90 => "seen just now".to_owned(),
+        a if a < 3600 => format!("seen {} min ago", a / 60),
+        a if a < 86400 => format!("seen {} h ago", a / 3600),
+        a => format!("seen {} days ago", a / 86400),
+    };
+    (text, if ago < 3600 { "dot green" } else if ago > 86400 { "dot amber" } else { "" })
+}
+
+/// A one-time token card.
+#[component]
+pub async fn token_card(cx: &Cx, label: String, token: String, hint: &'static str) -> Result<impl View> {
+    Ok(view! {
+        <div class="card token-card rise">
+            <div class="section-head"><h2>"Token for " (&label)</h2></div>
+            <p class="secondary">(hint)</p>
+            <div class="token" id="new-token">(&token)</div>
+            <div class="actions"><button class="pill small" type="button" data-copy="new-token">icon(name: "copy") "Copy"</button></div>
+        </div>
+    })
+}

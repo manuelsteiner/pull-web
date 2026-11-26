@@ -11,8 +11,8 @@ use topcoat::{
 
 use super::BeanForm;
 use crate::{
-    app::{Msg, beans::bean_id},
-    ui::{back, guard, notices, pull, user_error},
+    app::Msg,
+    ui::{back, guard, icon, notices, pull, user_error},
 };
 
 #[page]
@@ -22,7 +22,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let msg = query_params::<Msg>(cx)?.clone();
     Ok(view! {
         <main id="main" class="narrow">
-            <a class="back" href="/">"‹ Beans"</a>
+            <a class="back" href="/">icon(name: "back") "Beans"</a>
             <div class="page-head"><h1>"New bag"</h1></div>
             notices(saved: None, error: msg.error.clone())
             <form class="card form" method="post" action=(href!(create))>
@@ -32,9 +32,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <span class="help">"What's on the bag, without the roaster."</span>
                 </div>
                 <div class="field">
-                    <label for="origin">"Origin line"</label>
-                    <input id="origin" name="origin" maxlength="120" placeholder="Ethiopia, natural" data-hubline="">
-                    <span class="help">"The hub's second line. Short: about 26 characters fit."</span>
+                    <label for="origin">"Origin"</label>
+                    <input id="origin" name="origin" maxlength="120" placeholder="Ethiopia, natural">
+                    <span class="help">"Country and process, kept short."</span>
                 </div>
                 <div class="field">
                     <label for="roaster">"Roaster"</label>
@@ -73,7 +73,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <label for="note">"Note"</label>
                     <textarea id="note" name="note" maxlength="2000"></textarea>
                 </div>
-                <span class="help dim">"Empty target and dose take the last bag of the same coffee, else 36 g and 18 g."</span>
+                <span class="help">"Left empty, target and dose come from the last bag of the same coffee, else 36 g and 18 g."</span>
                 <div class="actions"><button class="pill main" type="submit">"Add bag"</button><a class="pill" href="/">"Cancel"</a></div>
             </form>
         </main>
@@ -93,7 +93,7 @@ pub async fn create(cx: &Cx, Form(f): Form<BeanForm>) -> Result<SeeOther> {
         input.dose_dg = None;
     }
     match pull(cx).create_bean(&input, None).await {
-        Ok(b) => Ok(see_other(format!("{}?saved=Added", href!(bean_id::page, crate::app::beans::bean_id: b.row.id).resolve(cx)))),
+        Ok(b) => Ok(see_other(format!("/beans/{}/edit?saved=Added.+Add+a+cutout+and+photos+here.", b.row.id))),
         Err(e) => Ok(back(&here, "error", &user_error(e)?)),
     }
 }

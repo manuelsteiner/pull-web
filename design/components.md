@@ -301,3 +301,28 @@ hub's setup page."
 
 A 32 px hairline drop and one line in `--muted`: "No shots yet. Pull one on
 the hub." / "No bags yet." plus the main pill "Add bag". No illustrations.
+
+
+## Added during the build (26 Nov)
+
+- **Navigation.** Desktop: the top bar with icon + label items; the current
+  one sits in a card-coloured pill. Phone: the same three items (Beans,
+  Shots, Settings) in a floating glass pill at the bottom, icons over small
+  labels; it slides away while scrolling down and returns on the way up, at
+  the top and at the end of the page. Hubs live under Settings.
+- **Icons.** One line set in the hub's style: 24 box, 1.5 stroke, round caps
+  and joins, `currentColor` (`pull-ui/src/ui.rs`, `icon_paths`).
+- **Dropdowns.** No native select UI: a field-styled button opens a list
+  (popover on wide screens, a bottom sheet with a grab bar on phones), with
+  search when the list is long, a check on the current value, a secondary
+  text per option (roaster, region and UTC offset), arrow keys, Enter,
+  Escape and type-ahead. The `<select>` stays in the form for submission and
+  as the fallback without JavaScript.
+- **View and edit are separate pages** for beans and shots; editing never
+  sits on a view page.
+- **Header actions** are pills with icon + label; on phones only the icon
+  shows (with its label for screen readers), so they never overflow.
+- **Charts** follow the dataviz rules: one series, no legend, the title
+  names it, recessive grid, marks in text colours (crema stays "running"),
+  hover/focus tooltips, and the list under the chart is its table view.
+  Labels are HTML, so they keep their size at every width.

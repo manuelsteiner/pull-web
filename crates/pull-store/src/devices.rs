@@ -49,13 +49,14 @@ pub struct Hub {
     pub last_seen_at: Option<i64>,
     pub tz_offset_s: i64,
     pub tz: String,
+    pub tz_name: String,
     pub pick_bean_id: Option<String>,
     pub pick_at: Option<i64>,
     pub pick_by: Option<String>,
     pub pick_seen_at: Option<i64>,
 }
 
-const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at";
+const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.tz_name, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at";
 
 impl Store {
     /// A new device; returns it and its token (shown once, only the hash is stored).
@@ -161,6 +162,39 @@ impl Store {
             .execute(&self.pool)
             .await?;
         self.change("hub", id, "upsert", None).await
+    }
+
+    /// Set a hub's time zone from an IANA name; the POSIX rule follows from it.
+    pub async fn set_hub_zone(&self, id: &str, zone: &str) -> Result<()> {
+        let rule = pull_domain::zone::rule(zone).ok_or_else(|| pull_domain::Invalid::new("unknown time zone"))?;
+        let offset = pull_domain::tz::Tz::parse(rule).map(|t| t.offset_at(now())).unwrap_or(0);
+        sqlx::query("UPDATE hubs SET tz_name = ?, tz = ?, tz_offset_s = ? WHERE device_id = ?")
+            .bind(zone)
+            .bind(rule)
+            .bind(offset)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        self.change("hub", id, "upsert", None).await
+    }
+
+    pub async fn rename_device(&self, id: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 {
+            return Err(pull_domain::Invalid::new("name must be 1 to 60 characters").into());
+        }
+        sqlx::query("UPDATE devices SET name = ? WHERE id = ?").bind(name).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// A new token for a device (the old one stops working). Returns it once.
+    pub async fn rotate_token(&self, id: &str) -> Result<String> {
+        let token = new_token();
+        let res = sqlx::query("UPDATE devices SET token_hash = ?, revoked_at = NULL WHERE id = ?").bind(token_hash(&token)).bind(id).execute(&self.pool).await?;
+        if res.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(token)
     }
 
     /// Set the shared pick; last change wins by `at`. Returns whether it applied.

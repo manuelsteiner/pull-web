@@ -108,6 +108,18 @@ impl Pull {
     pub async fn create_hub(&self, name: &str, tz_offset_s: i64, tz: &str) -> Result<(Device, String)> {
         let (d, token) = self.0.store.create_device(DeviceKind::Hub, name).await?;
         self.0.store.set_hub_tz(&d.id, Some(tz_offset_s), Some(tz)).await?;
+        if let Some(zone) = pull_domain::zone::guess(tz) {
+            self.0.store.set_hub_zone(&d.id, zone).await?;
+        }
+        Ok((d, token))
+    }
+
+    /// A new hub with its time zone picked by IANA name.
+    pub async fn create_hub_in(&self, name: &str, zone: &str) -> Result<(Device, String)> {
+        let rule = pull_domain::zone::rule(zone).ok_or_else(|| Error::Invalid("Unknown time zone.".into()))?;
+        let (d, token) = self.0.store.create_device(DeviceKind::Hub, name).await?;
+        self.0.store.set_hub_tz(&d.id, Some(0), Some(rule)).await?;
+        self.0.store.set_hub_zone(&d.id, zone).await?;
         Ok((d, token))
     }
 
@@ -324,11 +336,39 @@ impl Pull {
         Ok(self.0.store.match_shots(duration_ds, started_at, ended_after, window_s).await?)
     }
 
-    /// Local time zone of the first hub (for grouping shots by day on the web).
-    pub async fn local_tz(&self) -> pull_domain::tz::Tz {
-        match self.0.store.hubs().await.ok().and_then(|h| h.into_iter().next()) {
-            Some(h) => pull_domain::tz::Tz::parse(&h.tz).unwrap_or(pull_domain::tz::Tz::fixed(h.tz_offset_s)),
-            None => pull_domain::tz::Tz::parse("CET-1CEST,M3.5.0,M10.5.0/3").expect("valid"),
+    /// The web's time zone (Settings), as an IANA name.
+    pub async fn time_zone(&self) -> String {
+        match self.0.store.setting("time_zone").await.ok().flatten() {
+            Some(z) if pull_domain::zone::rule(&z).is_some() => z,
+            _ => "Europe/Vienna".into(),
         }
+    }
+
+    pub async fn set_time_zone(&self, zone: &str) -> Result<()> {
+        if pull_domain::zone::rule(zone).is_none() {
+            return Err(Error::Invalid("Unknown time zone.".into()));
+        }
+        Ok(self.0.store.set_setting("time_zone", zone).await?)
+    }
+
+    /// Local time for grouping shots by day and showing times.
+    pub async fn local_tz(&self) -> pull_domain::tz::Tz {
+        let zone = self.time_zone().await;
+        pull_domain::zone::rule(&zone).and_then(pull_domain::tz::Tz::parse).unwrap_or(pull_domain::tz::Tz::fixed(0))
+    }
+
+    /// Set a hub's time zone by IANA name (the POSIX rule follows).
+    pub async fn set_hub_zone(&self, hub: &str, zone: &str) -> Result<()> {
+        self.0.store.set_hub_zone(hub, zone).await?;
+        self.emit(Event::PickChanged(hub.to_owned()));
+        Ok(())
+    }
+
+    pub async fn rename_device(&self, id: &str, name: &str) -> Result<()> {
+        Ok(self.0.store.rename_device(id, name).await?)
+    }
+
+    pub async fn rotate_token(&self, id: &str) -> Result<String> {
+        Ok(self.0.store.rotate_token(id).await?)
     }
 }
