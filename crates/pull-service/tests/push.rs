@@ -7,8 +7,10 @@ use axum::{Router, body::Bytes, extract::State, http::{HeaderMap, StatusCode}, r
 use base64::Engine;
 use pull_service::{Notice, Pull};
 
+type Received = Vec<(HeaderMap, Vec<u8>)>;
+
 #[derive(Clone, Default)]
-struct Got(Arc<Mutex<Vec<(HeaderMap, Vec<u8>)>>>);
+struct Got(Arc<Mutex<Received>>);
 
 async fn mock() -> (String, Got) {
     let got = Got::default();
