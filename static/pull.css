@@ -574,3 +574,36 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
   .drop path, .drops path, .rating path, .icon { stroke: currentColor; }
 }
 @media print { .top, .nav { display: none; } }
+
+/* ---------- Stats ---------- */
+.seg.range a { padding: 7px 14px; border-radius: 999px; color: var(--muted); font-size: var(--fs-secondary); text-decoration: none; white-space: nowrap; }
+.seg.range a:hover { color: var(--text); }
+.seg.range a[aria-current="page"] { background: var(--selected); color: var(--text); }
+@media (max-width: 599px) {
+  .page-head:has(.seg.range) { flex-wrap: wrap; }
+  .seg.range { width: 100%; }
+  .seg.range a { flex: 1; text-align: center; padding: 7px 6px; }
+}
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpi { background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; padding: 14px 16px 13px; display: grid; gap: 3px; box-shadow: var(--shadow); }
+.kpi .secondary { font-size: var(--fs-label); }
+@media (max-width: 599px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.stats-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.stats-two > section + section { margin-top: 0; }
+.stats-two + section { margin-top: 16px; }
+.chart .xaxis.ticks span { white-space: nowrap; }
+.stats-two .chart { margin-bottom: 0; }
+@media (max-width: 899px) { .stats-two { grid-template-columns: minmax(0, 1fr); } }
+.chart.bars .cols { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 2px; }
+.chart.bars .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; outline: none; border-radius: 4px; }
+.chart.bars .bar { display: block; width: 100%; max-width: 28px; margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--muted); min-height: 0;
+                   transition: background-color 120ms var(--ease-css); }
+.chart.bars .col.current .bar { background: var(--text); }
+.chart.bars .col:hover .bar, .chart.bars .col:focus-visible .bar { background: var(--crema); }
+.chart.bars .col:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.chart .grid.base { stroke: var(--hairline); }
+.bean-stats .share { display: block; height: 3px; border-radius: 2px; background: var(--track); margin-top: 6px; overflow: hidden; max-width: 260px; }
+.bean-stats .share span { display: block; height: 100%; background: var(--muted); border-radius: 2px; }
+.score { flex: none; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.score svg { width: 10px; height: 12px; }
+.score path { stroke: var(--text); fill: var(--text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }

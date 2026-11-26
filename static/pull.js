@@ -390,7 +390,7 @@
 
   // ---- Chart tooltips ----
   var tip;
-  document.querySelectorAll(".chart .pt[data-tip]").forEach(function (pt) {
+  document.querySelectorAll(".chart [data-tip]").forEach(function (pt) {
     function showTip() {
       if (!tip) { tip = document.createElement("div"); tip.className = "chart-tip"; document.body.appendChild(tip); }
       tip.textContent = pt.dataset.tip;

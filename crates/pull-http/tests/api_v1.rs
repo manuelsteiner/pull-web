@@ -256,3 +256,25 @@ async fn a_shot_by_hand() {
     assert!(pull.add_shot_by_hand(pull_service::HandShot { started_at: at, duration_ds: 0, ..Default::default() }).await.is_err());
     assert!(pull.add_shot_by_hand(pull_service::HandShot { started_at: pull_service::now() + 3600, duration_ds: 280, ..Default::default() }).await.is_err());
 }
+
+#[tokio::test]
+async fn stats_over_every_bag() {
+    let (app, pull) = setup().await;
+    let bean = pull.create_bean(&BeanInput { name: Some("Hartume".into()), ..Default::default() }, None).await.unwrap();
+    for (ago, rating) in [(600, Some(4)), (86_400 * 3, Some(2)), (86_400 * 40, None)] {
+        pull.add_shot_by_hand(pull_service::HandShot { bean_id: Some(bean.row.id.clone()), started_at: pull_service::now() - ago, duration_ds: 280, yield_dg: Some(360), dose_dg: Some(180), rating, ..Default::default() })
+            .await
+            .unwrap();
+    }
+    let (_, token) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (status, v) = call(&app, "GET", "/api/v1/stats?days=30", Some(&token), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["summary"]["shots"], 2);
+    assert_eq!(v["summary"]["rating"], 3.0);
+    assert_eq!(v["coffee_g"], 36.0);
+    assert_eq!(v["period"], "week");
+    assert_eq!(v["beans"][0]["name"], "Hartume");
+    assert_eq!(v["hours"].as_array().unwrap().len(), 24);
+    let (_, all) = call(&app, "GET", "/api/v1/stats", Some(&token), None).await;
+    assert_eq!(all["summary"]["shots"], 3);
+}

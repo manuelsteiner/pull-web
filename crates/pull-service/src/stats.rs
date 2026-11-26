@@ -81,3 +81,140 @@ impl Pull {
         Ok(BeanStats { summary: summarize(&shots), shots, days, previous })
     }
 }
+
+/// Shots counted per week, or per month over long ranges.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Period {
+    /// First day of the week (Monday) or month.
+    pub start_day: i64,
+    pub shots: usize,
+}
+
+/// Rating by how old the beans were.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgeBucket {
+    pub from: i64,
+    /// Inclusive; `None` for the last, open bucket.
+    pub to: Option<i64>,
+    pub summary: Summary,
+}
+
+/// One bag's shots in the range.
+#[derive(Debug, Clone)]
+pub struct BeanLine {
+    pub bean: Option<Bean>,
+    pub name: String,
+    pub summary: Summary,
+    pub last_at: i64,
+}
+
+/// Every bag at once: the stats page.
+#[derive(Debug, Clone)]
+pub struct Overview {
+    /// First day counted, or the first shot's day for "all".
+    pub from_day: i64,
+    pub to_day: i64,
+    pub summary: Summary,
+    /// Grams of coffee in, over the shots with a dose.
+    pub coffee_g: f64,
+    pub days_with_shots: usize,
+    pub monthly: bool,
+    pub periods: Vec<Period>,
+    /// Shots by local hour of day.
+    pub hours: [usize; 24],
+    pub ages: Vec<AgeBucket>,
+    /// Most shots first.
+    pub beans: Vec<BeanLine>,
+}
+
+pub fn week_start(day: i64) -> i64 {
+    day - (day + 3).rem_euclid(7)
+}
+
+pub fn month_start(day: i64) -> i64 {
+    let (y, m, _) = pull_domain::rules::civil_from_days(day);
+    pull_domain::rules::days_from_civil(y, m, 1)
+}
+
+fn next_month(day: i64) -> i64 {
+    let (y, m, _) = pull_domain::rules::civil_from_days(day);
+    if m == 12 { pull_domain::rules::days_from_civil(y + 1, 1, 1) } else { pull_domain::rules::days_from_civil(y, m + 1, 1) }
+}
+
+const AGES: [(i64, Option<i64>); 6] = [(0, Some(6)), (7, Some(13)), (14, Some(20)), (21, Some(27)), (28, Some(41)), (42, None)];
+
+impl Pull {
+    /// Stats over the last `days` days (today included), or over everything.
+    pub async fn overview(&self, days: Option<i64>, tz: &pull_domain::tz::Tz) -> Result<Overview> {
+        let today = tz.day(crate::now());
+        let all = self.shots(&ShotQuery { bean_id: None, before: None, limit: 100_000 }).await?;
+        let from = days.map(|d| today - d.max(1) + 1);
+        let shots: Vec<Brew> = all.into_iter().filter(|s| from.is_none_or(|f| tz.day(s.when()) >= f)).collect();
+        let from_day = from.unwrap_or_else(|| shots.last().map(|s| tz.day(s.when())).unwrap_or(today));
+        let beans: std::collections::HashMap<String, Bean> = self.beans(None).await?.into_iter().map(|b| (b.row.id.clone(), b)).collect();
+
+        let monthly = today - from_day > 26 * 7;
+        let start = |d: i64| if monthly { month_start(d) } else { week_start(d) };
+        let mut periods = Vec::new();
+        let mut p = start(from_day);
+        while p <= today {
+            periods.push(Period { start_day: p, shots: 0 });
+            p = if monthly { next_month(p) } else { p + 7 };
+        }
+        let mut hours = [0usize; 24];
+        let mut active = std::collections::BTreeSet::new();
+        let mut by_age: Vec<Vec<Brew>> = vec![Vec::new(); AGES.len()];
+        let mut by_bean: std::collections::HashMap<Option<String>, Vec<Brew>> = Default::default();
+        for s in &shots {
+            let day = tz.day(s.when());
+            active.insert(day);
+            let k = start(day);
+            if let Some(per) = periods.iter_mut().find(|x| x.start_day == k) {
+                per.shots += 1;
+            }
+            hours[tz.hm(s.when()).0.clamp(0, 23) as usize] += 1;
+            let age = s.bean_id.as_ref().and_then(|id| beans.get(id)).and_then(|b| b.row.roast_date.as_deref()).and_then(|rd| pull_domain::rules::days_off_roast(rd, day));
+            if let Some(a) = age.filter(|a| *a >= 0)
+                && let Some(i) = AGES.iter().position(|(lo, hi)| a >= *lo && hi.is_none_or(|h| a <= h)) {
+                    by_age[i].push(s.clone());
+                }
+            by_bean.entry(s.bean_id.clone()).or_default().push(s.clone());
+        }
+        let mut lines: Vec<BeanLine> = by_bean
+            .into_iter()
+            .map(|(id, v)| {
+                let bean = id.as_ref().and_then(|i| beans.get(i)).cloned();
+                let name = bean.as_ref().map(|b| b.row.name.clone()).or_else(|| v[0].bean_name.clone()).unwrap_or_else(|| "No bean".into());
+                BeanLine { bean, name, last_at: v.iter().map(|s| s.when()).max().unwrap_or(0), summary: summarize(&v) }
+            })
+            .collect();
+        lines.sort_by(|a, b| b.summary.shots.cmp(&a.summary.shots).then(b.last_at.cmp(&a.last_at)));
+        Ok(Overview {
+            from_day,
+            to_day: today,
+            summary: summarize(&shots),
+            coffee_g: shots.iter().filter_map(|s| s.dose_dg).sum::<i64>() as f64 / 10.0,
+            days_with_shots: active.len(),
+            monthly,
+            periods,
+            hours,
+            ages: AGES.iter().zip(by_age).filter(|(_, v)| !v.is_empty()).map(|((lo, hi), v)| AgeBucket { from: *lo, to: *hi, summary: summarize(&v) }).collect(),
+            beans: lines,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weeks_start_on_monday() {
+        // 2026-11-26 is a Thursday; its week starts Monday 2026-11-23.
+        let thu = pull_domain::rules::days_from_civil(2026, 11, 26);
+        assert_eq!(week_start(thu), pull_domain::rules::days_from_civil(2026, 11, 23));
+        assert_eq!(week_start(thu - 3), thu - 3);
+        assert_eq!(month_start(thu), pull_domain::rules::days_from_civil(2026, 11, 1));
+        assert_eq!(next_month(pull_domain::rules::days_from_civil(2026, 12, 1)), pull_domain::rules::days_from_civil(2027, 1, 1));
+    }
+}

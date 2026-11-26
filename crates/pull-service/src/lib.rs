@@ -27,7 +27,7 @@ pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
 pub use push::Notice;
 pub use pull_store::PushSubscription;
-pub use stats::{BeanStats, Day, Summary, grind_number, summarize};
+pub use stats::{AgeBucket, BeanLine, BeanStats, Day, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
 /// WebAuthn types the web pages exchange with the browser.

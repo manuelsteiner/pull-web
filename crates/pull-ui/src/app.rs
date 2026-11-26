@@ -11,6 +11,7 @@ pub mod push;
 pub mod settings;
 pub mod setup;
 pub mod shots;
+pub mod stats;
 
 use pull_service::Pull;
 use topcoat::{
@@ -48,6 +49,8 @@ pub struct Msg {
 fn section(path: &str) -> &'static str {
     if path.starts_with("/shots") {
         "shots"
+    } else if path.starts_with("/stats") {
+        "stats"
     } else if path.starts_with("/settings") {
         "settings"
     } else if path.starts_with("/account") {
@@ -67,7 +70,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     };
     let current = section(topcoat::router::request::uri(cx).path());
     let initial = if signed_in { pull(cx).owner_name().await?.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { String::new() };
-    let items: [(&'static str, &'static str, &'static str); 3] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("settings", "Settings", "/settings")];
+    let items: [(&'static str, &'static str, &'static str); 4] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("stats", "Stats", "/stats"), ("settings", "Settings", "/settings")];
     Ok(view! {
         <!DOCTYPE html>
         <html lang="en">

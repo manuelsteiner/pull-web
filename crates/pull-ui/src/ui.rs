@@ -214,6 +214,7 @@ pub fn icon_paths(name: &str) -> &'static str {
     match name {
         "beans" => r#"<path d="M7.5 3.5h9l1.5 3.5v11.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7z"/><path d="M6 7h12"/><path d="M9.5 12.5h5"/>"#,
         "shots" => r#"<path d="M12 3c0 0-6.5 7.6-6.5 11.8a6.5 6.5 0 0 0 13 0C18.5 10.6 12 3 12 3z"/><path d="M9.6 15.4a2.6 2.6 0 0 0 2.6 2.6"/>"#,
+        "stats" => r#"<path d="M5 20V11"/><path d="M10 20V5"/><path d="M15 20v-7"/><path d="M20 20V9"/>"#,
         "settings" => r#"<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>"#,
         "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
         "edit" => r#"<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>"#,

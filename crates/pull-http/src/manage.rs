@@ -6,7 +6,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -43,6 +43,7 @@ pub fn router() -> Router<Pull> {
         .route("/pairing-codes", post(pairing_code))
         .route("/settings", get(settings).patch(update_settings))
         .route("/time-zones", get(time_zones))
+        .route("/stats", get(overview))
         .route("/stats/beans/{id}", get(bean_stats))
 }
 
@@ -336,6 +337,32 @@ fn summary_json(s: &Summary) -> Value {
         "shots": s.shots, "time_s": s.time_s, "ratio": s.ratio, "rating": s.rating, "rated": s.rated,
         "grind": s.grind.map(|(a, b)| json!({ "min": a, "max": b })),
     })
+}
+
+#[derive(Deserialize)]
+struct OverviewQuery {
+    /// The last N days, today included; absent for everything.
+    days: Option<i64>,
+}
+
+/// The stats page: every bag over a range.
+async fn overview(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<OverviewQuery>) -> Result<Json<Value>, ApiError> {
+    let tz = pull.local_tz().await;
+    let o = pull.overview(q.days.map(|d| d.clamp(1, 36_500)), &tz).await?;
+    let date = |d: i64| {
+        let (y, m, dd) = pull_domain::rules::civil_from_days(d);
+        format!("{y:04}-{m:02}-{dd:02}")
+    };
+    Ok(Json(json!({
+        "from": date(o.from_day), "to": date(o.to_day),
+        "summary": summary_json(&o.summary),
+        "coffee_g": o.coffee_g, "days_with_shots": o.days_with_shots,
+        "period": if o.monthly { "month" } else { "week" },
+        "periods": o.periods.iter().map(|p| json!({ "start": date(p.start_day), "shots": p.shots })).collect::<Vec<_>>(),
+        "hours": o.hours,
+        "days_off_roast": o.ages.iter().map(|a| json!({ "from": a.from, "to": a.to, "summary": summary_json(&a.summary) })).collect::<Vec<_>>(),
+        "beans": o.beans.iter().map(|b| json!({ "bean_id": b.bean.as_ref().map(|x| x.row.id.clone()), "name": b.name, "last_at": b.last_at, "summary": summary_json(&b.summary) })).collect::<Vec<_>>(),
+    })))
 }
 
 /// The bean page's dial-in numbers.

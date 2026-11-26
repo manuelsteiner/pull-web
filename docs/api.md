@@ -360,6 +360,7 @@ GET    /devices                   POST {name, kind: phone|agent} → 201 with to
 POST   /pairing-codes             → 201 {code, expires_at}: pair another phone
 GET    /settings                  {time_zone}; PATCH {time_zone}
 GET    /time-zones                [{name, city, region}]
+GET    /stats?days=90             every bag: summary, coffee_g, shots per week (month past 26 weeks), shots by hour, rating by days off roast, per-bag lines; no days = all
 GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot)
 ```
 
@@ -390,13 +391,3 @@ only when the device that started it uploads it, after it ended, so push
 updates or ends a Live Activity with the result ("36.2 g · Hartume",
 "Saved"). The running part stays BLE-driven while the app is open. No live
 "run started" report from the hub.
-
-### Stats (later)
-
-```
-GET /api/v1/stats/beans/{id}     per day since roast: shots, mean time, mean ratio, ratings, grinds
-GET /api/v1/stats/summary?from=&to=
-```
-
-Plain SQL aggregates in `pull-store`; shape decided when the web UI's stats
-page is designed.
