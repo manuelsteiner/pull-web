@@ -92,6 +92,37 @@ fn client() -> &'static reqwest::Client {
     })
 }
 
+/// A client for addresses the owner configured (an OIDC provider on the LAN
+/// is fine): http(s) only, few redirects, timeouts.
+pub fn trusted() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
+            .user_agent("pull-web")
+            .build()
+            .expect("http client")
+    })
+}
+
+/// Read a response body up to `max` bytes.
+pub async fn body(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| Error::Invalid(format!("Download failed: {}", root_cause(&e))))? {
+        body.extend_from_slice(&chunk);
+        if body.len() > max {
+            return Err(Error::Invalid("The answer was too large.".into()));
+        }
+    }
+    Ok(body)
+}
+
+pub(crate) fn describe(e: &reqwest::Error) -> String {
+    root_cause(e)
+}
+
 /// GET a URL; returns the body and its content type.
 pub async fn get(url: &str, max_bytes: usize) -> Result<(Vec<u8>, Option<String>)> {
     let u = reqwest::Url::parse(url).map_err(|_| Error::Invalid("That isn't a valid URL.".into()))?;

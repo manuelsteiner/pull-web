@@ -266,6 +266,105 @@
     sel.addEventListener("change", function () { sel.form.submit(); });
   });
 
+  // ---- Passkeys: add one (Settings), sign in with one ----
+  function b64u(buf) {
+    var s = "", b = new Uint8Array(buf);
+    for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64u(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var bin = atob(s), b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b.buffer;
+  }
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return { error: "The server didn't answer as expected." }; });
+    });
+  }
+  function passkeyError(el, msg) {
+    if (!el) { alert(msg); return; }
+    el.textContent = msg; el.hidden = false;
+  }
+  var canPasskey = window.PublicKeyCredential && window.isSecureContext;
+  document.querySelectorAll("form[data-passkey-add]").forEach(function (f) {
+    var err = f.querySelector(".notice");
+    if (!canPasskey) { passkeyError(err, "This browser can't make passkeys here."); f.querySelector("button[type=submit]").disabled = true; return; }
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var name = f.elements.name.value;
+      var btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+      post("/passkeys/register-start").then(function (r) {
+        if (r.error) throw new Error(r.error);
+        var o = r.options.publicKey;
+        o.challenge = unb64u(o.challenge);
+        o.user.id = unb64u(o.user.id);
+        (o.excludeCredentials || []).forEach(function (c) { c.id = unb64u(c.id); });
+        return navigator.credentials.create({ publicKey: o });
+      }).then(function (c) {
+        return post("/passkeys/register-finish", {
+          name: name,
+          credential: {
+            id: c.id, rawId: b64u(c.rawId), type: c.type,
+            extensions: c.getClientExtensionResults ? c.getClientExtensionResults() : {},
+            response: {
+              attestationObject: b64u(c.response.attestationObject),
+              clientDataJSON: b64u(c.response.clientDataJSON),
+              transports: c.response.getTransports ? c.response.getTransports() : undefined
+            }
+          }
+        });
+      }).then(function (r) {
+        if (r.error) throw new Error(r.error);
+        location.href = r.to;
+      }).catch(function (x) {
+        btn.disabled = false;
+        passkeyError(err, x && x.name === "NotAllowedError" ? "Cancelled." : (x && x.message) || "That didn't work.");
+      });
+    });
+  });
+  document.querySelectorAll("[data-passkey-login]").forEach(function (b) {
+    if (!canPasskey) { b.hidden = true; return; }
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      var id;
+      post("/passkeys/login-start").then(function (r) {
+        if (r.error) throw new Error(r.error);
+        id = r.id;
+        var o = r.options.publicKey;
+        o.challenge = unb64u(o.challenge);
+        (o.allowCredentials || []).forEach(function (c) { c.id = unb64u(c.id); });
+        return navigator.credentials.get({ publicKey: o });
+      }).then(function (c) {
+        return post("/passkeys/login-finish", {
+          id: id, next: b.dataset.passkeyLogin,
+          credential: {
+            id: c.id, rawId: b64u(c.rawId), type: c.type,
+            extensions: c.getClientExtensionResults ? c.getClientExtensionResults() : {},
+            response: {
+              authenticatorData: b64u(c.response.authenticatorData),
+              clientDataJSON: b64u(c.response.clientDataJSON),
+              signature: b64u(c.response.signature),
+              userHandle: c.response.userHandle ? b64u(c.response.userHandle) : null
+            }
+          }
+        });
+      }).then(function (r) {
+        if (r.error) throw new Error(r.error);
+        location.href = r.to;
+      }).catch(function (x) {
+        b.disabled = false;
+        if (!(x && x.name === "NotAllowedError")) passkeyError(null, (x && x.message) || "That didn't work.");
+      });
+    });
+  });
+
   // ---- Live: reload the shot list when a shot arrives ----
   if (document.getElementById("shot-days") && window.EventSource) {
     var es = new EventSource("/events");

@@ -4,12 +4,11 @@ use serde::Deserialize;
 use topcoat::{
     Result,
     context::Cx,
-    router::{content::Form, error::{SeeOther, see_other}, href, page, query_params, request::headers, route},
-    session,
+    router::{content::Form, error::{SeeOther, see_other}, href, page, query_params, route},
     view::{View, view},
 };
 
-use crate::{app::Msg, ui::{back, notices, password_input, pull, safe_next}};
+use crate::{app::Msg, ui::{back, icon, notices, password_input, pull, safe_next}};
 
 #[query_params(error = bad_request)]
 #[derive(Clone)]
@@ -37,6 +36,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     }
     let msg = query_params::<Msg>(cx)?.clone();
     let next = safe_next(query_params::<Next>(cx)?.next.as_deref());
+    let sso = match pull(cx).oidc_config().await? {
+        Some(o) if !pull(cx).oidc_identities().await?.is_empty() => Some(o.label),
+        _ => None,
+    };
+    let sso_href = format!("/oidc/start{}", next.as_deref().map(|n| format!("?next={}", urlencoding::encode(n))).unwrap_or_default());
+    let passkey = pull(cx).passkeys_possible(&crate::ui::base_url(cx)) && !pull(cx).passkeys().await?.is_empty();
     Ok(view! {
         <main id="main">
             <div class="signin">
@@ -55,6 +60,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input type="hidden" name="next" value=(n)>
                     }
                     <button class="pill main" type="submit">"Sign in"</button>
+                    if passkey || sso.is_some() {
+                        <div class="or"><span>"or"</span></div>
+                    }
+                    if let Some(label) = &sso {
+                        <a class="pill" href=(&sso_href)>icon(name: "link") "Sign in with " (label)</a>
+                    }
+                    if passkey {
+                        <button class="pill" type="button" data-passkey-login=(next.clone().unwrap_or_else(|| "/".into()))>icon(name: "key") "Sign in with a passkey"</button>
+                    }
                 </form>
             </div>
         </main>
@@ -78,9 +92,6 @@ pub async fn login(cx: &Cx, Form(f): Form<LoginForm>) -> Result<SeeOther> {
         };
         return Ok(back(&again, "error", "That username and password don't match."));
     }
-    let s = session::start(cx).await?;
-    let expires = s.expires_at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let ua = headers(cx).get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect::<String>();
-    p.start_session(&hex::encode(*s.token_hash), expires, &ua).await?;
+    crate::ui::begin_session(cx, "password").await?;
     Ok(see_other(safe_next(f.next.as_deref()).unwrap_or_else(|| "/".into())))
 }

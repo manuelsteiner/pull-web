@@ -4,6 +4,8 @@ pub mod beans;
 pub mod login;
 pub mod logout;
 pub mod oauth;
+pub mod oidc;
+pub mod passkeys;
 pub mod settings;
 pub mod setup;
 pub mod shots;

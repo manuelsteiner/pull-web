@@ -1,6 +1,6 @@
 # Data model
 
-Status: **implemented in part** (`crates/pull-store/migrations/0001_initial.sql` is the source of truth; push, OAuth, passkey and settings tables come with their features). Answers of 26 Nov worked in. SQLite, one file, WAL mode, `foreign_keys = ON`,
+Status: **implemented in part** (`crates/pull-store/migrations/*.sql` are the source of truth; OAuth, passkey, OIDC and settings tables are in 0002–0004, push and pairing come with their features). Answers of 26 Nov worked in. SQLite, one file, WAL mode, `foreign_keys = ON`,
 `STRICT` tables.
 
 ## Where it comes from

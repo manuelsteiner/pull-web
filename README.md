@@ -29,6 +29,13 @@ cargo test --workspace        # includes the hub contract tests and the OAuth + 
 cargo build --release -p pull-server
 ```
 
+Browser checks (need a running server, see the files): `tools/e2e/passkey.mjs`
+(Chromium with a virtual authenticator) and `tools/e2e/mock_oidc.py` (an OIDC
+provider that approves at once).
+
+OpenSSL is built in (vendored, for webauthn-rs), so the build needs `perl`
+and `make`; the binary runs on any glibc Linux.
+
 The toolchain is pinned in `rust-toolchain.toml` (Topcoat needs Rust 1.99+);
 rustup installs it on first use. The contract tests use the hub's own
 `pull-core` crate from `../pull-hub/core` (read only).
@@ -87,7 +94,11 @@ Built:
   - Settings: hubs (status, shared pick, name, time zone picked as a city,
     new token, remove), phone and assistant tokens, the web's time zone,
     password change, sign out.
-  - Sign-in with username + password (show/hide toggle).
+  - Sign-in with username + password (show/hide toggle), passkeys (added in
+    Settings; they need the HTTPS name or localhost, not a LAN IP), or single
+    sign-on through Pocket ID or any OIDC provider (set up and linked in
+    Settings; callback `<base>/oidc/callback`). Sign-in returns to the page
+    you came from.
 - Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
   the POSIX rule the hub reads; every rule is tested against `pull-core`.
 - `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick.
@@ -97,7 +108,7 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): passkeys and OIDC, phone pairing by QR,
+Not yet (see docs/): phone pairing by QR,
 the change feed endpoint, APNs, stats beyond the per-bag chart, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now), Docker Compose.

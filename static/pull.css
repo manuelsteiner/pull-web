@@ -447,6 +447,13 @@ table.shots td a { text-decoration: none; }
 .signin .big-drop .c { stroke-dasharray: 15; stroke-dashoffset: 15; animation: draw 1s var(--ease-css) .8s forwards; }
 .signin .word { font-size: 0.9375rem; letter-spacing: 0.35em; margin-left: 0.35em; animation: rise .6s var(--ease-css) 1s both; }
 .signin form { animation: rise .6s var(--ease-css) 1.15s both; }
+/* Settings: sub-heads inside a card; sign-in "or". */
+.sub-head { font-size: var(--fs-secondary); color: var(--muted); font-weight: 500; margin: 18px 0 6px; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: var(--fs-label); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
+.signin .pill[data-passkey-login], .signin a.pill { justify-content: center; }
+.rows .wrap { word-break: break-all; text-align: right; }
+.form .token { margin-top: -6px; }
 /* Settings: the MCP connector URL. */
 .connect { display: grid; gap: 8px; justify-items: start; padding: 12px 0 4px; }
 .connect .token { justify-self: stretch; }

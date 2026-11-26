@@ -38,6 +38,28 @@ pub async fn guard(cx: &Cx) -> Result<()> {
     Ok(())
 }
 
+/// The base URL the browser sees (`--public-url`, else the Host).
+pub fn base_url(cx: &Cx) -> String {
+    let host = topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok());
+    pull(cx).base_url(host)
+}
+
+/// Start a signed-in session (the cookie) and record it with its method.
+pub async fn begin_session(cx: &Cx, method: &str) -> Result<()> {
+    let s = session::start(cx).await?;
+    let expires = s.expires_at.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let ua = topcoat::router::request::headers(cx).get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect::<String>();
+    pull(cx).start_session_with(method, &hex::encode(*s.token_hash), expires, &ua).await?;
+    Ok(())
+}
+
+/// "26 Nov", with the year when it isn't this year.
+pub fn date_label(tz: &Tz, t: i64) -> String {
+    let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(t));
+    let (ty, _, _) = pull_domain::rules::civil_from_days(tz.day(pull_service::now()));
+    if y == ty { format!("{d} {}", MONTHS[(m - 1) as usize]) } else { format!("{d} {} {y}", MONTHS[(m - 1) as usize]) }
+}
+
 /// A local path to return to after signing in (never another site).
 pub fn safe_next(next: Option<&str>) -> Option<String> {
     next.filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.starts_with("/\\")).map(str::to_owned)

@@ -2,10 +2,15 @@
 //! MCP all call this; none of them talks to the store directly.
 #![forbid(unsafe_code)]
 
+// Vendored OpenSSL (static) for webauthn-rs; see the workspace Cargo.toml.
+use openssl as _;
+
 mod auth;
 pub mod fetch;
 mod hub;
 mod oauth;
+mod oidc;
+mod passkey;
 
 use std::{path::Path, sync::Arc};
 
@@ -16,7 +21,14 @@ use tokio::sync::broadcast;
 pub use auth::hash_password;
 pub use hub::{HubShot, HubState, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
+pub use oidc::{OidcConfig, OidcOutcome};
+pub use passkey::PasskeyInfo;
+pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
+/// WebAuthn types the web pages exchange with the browser.
+pub mod webauthn {
+    pub use webauthn_rs::prelude::{CreationChallengeResponse, PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse};
+}
 pub use pull_store::{Device, DeviceKind, Hub, Roaster, now};
 
 /// What changed, published after the write committed.
@@ -74,6 +86,8 @@ struct Inner {
     events: broadcast::Sender<Event>,
     online: std::sync::Mutex<std::collections::HashMap<String, usize>>,
     public_url: std::sync::RwLock<Option<String>>,
+    ceremonies: passkey::Ceremonies,
+    oidc: oidc::Flows,
 }
 
 /// The application: cheap to clone, shared by every front door.
@@ -83,7 +97,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {

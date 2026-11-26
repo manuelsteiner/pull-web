@@ -64,6 +64,11 @@ impl Store {
         Ok(())
     }
 
+    pub async fn delete_setting(&self, key: &str) -> Result<()> {
+        sqlx::query("DELETE FROM settings WHERE key = ?").bind(key).execute(&self.pool).await?;
+        Ok(())
+    }
+
     pub async fn delete_other_sessions(&self, keep: &str) -> Result<()> {
         sqlx::query("DELETE FROM sessions WHERE token_hash != ?").bind(keep).execute(&self.pool).await?;
         Ok(())
