@@ -101,14 +101,15 @@ Built:
     you came from.
 - Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
   the POSIX rule the hub reads; every rule is tested against `pull-core`.
-- `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick.
+- `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick,
+  pairing (`POST /pair` with a code from Settings → Pair a phone, shown as a
+  QR code), the change feed (`/changes`) and live events (`/events`).
 - MCP at `/mcp` behind OAuth (pull-web is the authorization server: DCR,
   client metadata documents, PKCE, refresh rotation) or an assistant token.
   Tools for beans, roasters, photos and cutouts (by URL, public addresses
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): phone pairing by QR,
-the change feed endpoint, APNs, stats beyond the per-bag chart, firmware
+Not yet (see docs/): APNs, stats beyond the per-bag chart, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now), Docker Compose.

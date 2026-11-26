@@ -365,6 +365,22 @@
     });
   });
 
+  // ---- Pairing: say so when the phone has used the code ----
+  document.querySelectorAll("[data-pair]").forEach(function (card) {
+    var done = card.querySelector(".notice[hidden]");
+    if (!done) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      if (++tries > 100) { clearInterval(timer); return; }
+      post("/settings/pair/status", { code: card.dataset.pair }).then(function (r) {
+        if (!r.used) return;
+        clearInterval(timer);
+        card.querySelectorAll(".qr, .pair-code, .secondary").forEach(function (e) { e.hidden = true; });
+        done.hidden = false;
+      });
+    }, 3000);
+  });
+
   // ---- Live: reload the shot list when a shot arrives ----
   if (document.getElementById("shot-days") && window.EventSource) {
     var es = new EventSource("/events");

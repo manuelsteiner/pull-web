@@ -31,6 +31,12 @@ pub mod webauthn {
 }
 pub use pull_store::{Device, DeviceKind, Hub, Roaster, now};
 
+/// "4k7q 9mxd" → "4K7Q-9MXD".
+fn normalize_code(code: &str) -> String {
+    let raw: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
+    if raw.len() == 8 { format!("{}-{}", &raw[..4], &raw[4..]) } else { raw }
+}
+
 /// What changed, published after the write committed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -476,6 +482,40 @@ impl Pull {
         self.0.store.set_hub_zone(hub, zone).await?;
         self.emit(Event::PickChanged(hub.to_owned()));
         Ok(())
+    }
+
+    /// A pairing code for a phone ("4K7Q-9MXD"), valid five minutes, once.
+    pub async fn new_pairing_code(&self) -> Result<(String, i64)> {
+        const A: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+        let raw: String = {
+            let mut rng = rand::rng();
+            (0..8).map(|_| A[rand::Rng::random_range(&mut rng, 0..A.len())] as char).collect()
+        };
+        let code = format!("{}-{}", &raw[..4], &raw[4..]);
+        let expires = now() + 300;
+        self.0.store.add_pairing_code(&code, expires).await?;
+        Ok((code, expires))
+    }
+
+    pub async fn pairing_code_used(&self, code: &str) -> Result<bool> {
+        Ok(self.0.store.pairing_code_used(&normalize_code(code)).await?)
+    }
+
+    /// Pair a phone with a code from the web: a new phone device and its token.
+    pub async fn pair(&self, code: &str, name: &str, app_version: Option<&str>) -> Result<(Device, String)> {
+        if !self.0.store.use_pairing_code(&normalize_code(code)).await? {
+            return Err(Error::Unauthorized);
+        }
+        let name = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Phone");
+        let (d, token) = self.0.store.create_device(DeviceKind::Phone, name).await?;
+        self.0.store.touch_device(&d.id, app_version).await?;
+        Ok((d, token))
+    }
+
+    pub async fn changes_since(&self, since: i64, limit: i64) -> Result<(Vec<pull_store::Change>, i64)> {
+        let list = self.0.store.changes_since(since, limit).await?;
+        let last = self.0.store.last_change_seq().await?;
+        Ok((list, last))
     }
 
     pub async fn rename_device(&self, id: &str, name: &str) -> Result<()> {

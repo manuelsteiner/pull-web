@@ -27,6 +27,103 @@ pub fn router() -> Router<Pull> {
         .route("/shots/{id}", get(shot).patch(edit_shot))
         .route("/hubs", get(hubs))
         .route("/hubs/{id}/pick", put(pick))
+        .route("/pair", axum::routing::post(pair))
+        .route("/changes", get(changes))
+        .route("/events", get(events))
+}
+
+#[derive(Deserialize)]
+struct PairBody {
+    code: String,
+    name: Option<String>,
+    app_version: Option<String>,
+}
+
+/// A phone pairs with a code from the web (Settings → Pair a phone).
+async fn pair(State(pull): State<Pull>, Json(b): Json<PairBody>) -> Result<Response, ApiError> {
+    match pull.pair(&b.code, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
+        Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
+        Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That code is wrong, used or expired. Make a new one on the web.")),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ChangesQuery {
+    since: Option<i64>,
+    limit: Option<i64>,
+    include: Option<u8>,
+}
+
+/// What changed since a sequence number (the phone's offline cache).
+async fn changes(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<ChangesQuery>) -> Result<Json<Value>, ApiError> {
+    let limit = q.limit.unwrap_or(500).clamp(1, 1000);
+    let (list, last) = pull.changes_since(q.since.unwrap_or(0).max(0), limit).await?;
+    let more = list.len() as i64 == limit;
+    let next = list.last().map(|c| c.seq).unwrap_or(last.max(q.since.unwrap_or(0)));
+    let mut out = Vec::with_capacity(list.len());
+    for c in &list {
+        let mut v = json!({ "seq": c.seq, "entity": c.entity, "id": c.entity_id, "op": c.op, "at": c.at, "device_id": c.device_id });
+        if q.include == Some(1) && c.op == "upsert" {
+            v["data"] = match c.entity.as_str() {
+                "bean" => pull.bean(&c.entity_id).await.map(|b| bean_json(&b)).unwrap_or(Value::Null),
+                "brew" => pull.shot(&c.entity_id).await.map(|s| shot_json(&s)).unwrap_or(Value::Null),
+                "roaster" => pull.roaster(&c.entity_id).await.map(|r| json!({ "id": r.id, "name": r.name, "url": r.url })).unwrap_or(Value::Null),
+                "image" => pull
+                    .image(&c.entity_id)
+                    .await
+                    .map(|i| json!({ "id": i.id, "bean_id": i.bean_id, "role": i.role, "url": format!("/files/{}?v={}", i.id, &i.sha256[..12]) }))
+                    .unwrap_or(Value::Null),
+                _ => Value::Null,
+            };
+        }
+        out.push(v);
+    }
+    Ok(Json(json!({ "changes": out, "next": next, "more": more })))
+}
+
+/// Live events for the phone. `id` is the latest change seq; after a
+/// reconnect, `GET /changes?since=<id>` fills the gap.
+async fn events(State(pull): State<Pull>, _: ClientAuth) -> Response {
+    use std::{convert::Infallible, time::Duration};
+    use pull_service::Event;
+    let mut rx = pull.subscribe();
+    let (tx, body) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, Infallible>>(16);
+    tokio::spawn(async move {
+        let _ = tx.send(Ok(bytes::Bytes::from_static(b"retry: 3000\n\n"))).await;
+        loop {
+            let msg = tokio::select! {
+                ev = rx.recv() => match ev {
+                    Ok(ev) => {
+                        let (name, data) = match ev {
+                            Event::BeanChanged(id) => ("bean.changed", json!({ "id": id })),
+                            Event::ShotCreated(id) => ("shot.created", pull.shot(&id).await.map(|s| shot_json(&s)).unwrap_or(json!({ "id": id }))),
+                            Event::ShotChanged(id) => match pull.shot(&id).await {
+                                Ok(s) if s.deleted_at.is_some() => ("shot.deleted", json!({ "id": id })),
+                                Ok(s) => ("shot.changed", shot_json(&s)),
+                                Err(_) => ("shot.deleted", json!({ "id": id })),
+                            },
+                            Event::PickChanged(h) => ("pick.changed", json!({ "hub_id": h })),
+                            Event::PickSeen(h) => ("pick.seen", json!({ "hub_id": h })),
+                            Event::HubOnline(h, on) => ("hub.online", json!({ "hub_id": h, "online": on })),
+                        };
+                        let seq = pull.store().last_change_seq().await.unwrap_or(0);
+                        format!("id: {seq}\nevent: {name}\ndata: {data}\n\n")
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => "event: resync\ndata: {}\n\n".to_owned(),
+                    Err(_) => break,
+                },
+                _ = tokio::time::sleep(Duration::from_secs(15)) => ": ping\n\n".to_owned(),
+            };
+            if tx.send(Ok(bytes::Bytes::from(msg))).await.is_err() {
+                break;
+            }
+        }
+    });
+    let mut r = Response::new(axum::body::Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(body)));
+    r.headers_mut().insert(header::CONTENT_TYPE, axum::http::HeaderValue::from_static("text/event-stream"));
+    r.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-cache"));
+    r
 }
 
 pub struct ClientAuth(pub Device);

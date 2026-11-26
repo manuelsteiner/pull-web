@@ -48,6 +48,7 @@ base64 = "0.22"
 rmcp = { version = "=3.11.0", features = ["server", "macros", "transport-streamable-http-server"] }
 schemars = "1"
 webauthn-rs = "0.6.2"
+qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
 # Static OpenSSL for webauthn-rs, so the binary runs on any glibc Linux.
 openssl = { version = "0.10", features = ["vendored"] }

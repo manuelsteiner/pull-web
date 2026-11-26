@@ -47,6 +47,12 @@ GET  /api/v1/me              → {"device_id", "kind": "phone", "name", "server_
 Pairing codes are made in the web UI (Devices page, shown as a QR code
 `pull://pair?host=…&code=…`), single use, 5 minutes.
 
+As built (26 Nov): Settings → Pair a phone. `host` is the base URL the
+browser used (URL-encoded, with scheme). Codes are 8 characters from
+`23456789A–Z` without I and O, shown as `XXXX-XXXX`; the server accepts them
+in any case, with or without the dash or a space. The answer also carries
+`name`. A wrong, used or expired code gets `401`.
+
 ### Errors
 
 ```json
@@ -289,6 +295,12 @@ The phone fetches the changed entities (or `?include=1` inlines them).
 `since=0` is a full sync. Deleted shots and archived beans come through as
 `op: "delete"` / `upsert` with `archived_at`.
 
+As built (26 Nov): each entity appears once, at its latest change. Entities
+are `bean`, `brew`, `roaster`, `hub`, `image`; `include=1` inlines `data` for
+upserts of beans (as `GET /beans/{id}`), brews (as `GET /shots/{id}`),
+roasters and images. Each change also has `at` and `device_id`. `limit`
+defaults to 500 (at most 1000).
+
 ### Events
 
 ```
@@ -300,7 +312,12 @@ data: {"id": "k3v9q2m7x1a8b4c", "bean_id": "h7a2…", "source": "hub", "device":
 ```
 
 Event names: `bean.changed`, `bean.image`, `shot.created`, `shot.changed`,
-`shot.deleted`, `pick.changed`, `pick.seen`, `hub.online`, `hub.seen`. Pings every 15 s. The phone uses
+`shot.deleted`, `pick.changed`, `pick.seen`, `hub.online`, `hub.seen`.
+As built (26 Nov): `bean.changed` (also for images), `shot.created` and
+`shot.changed` with the shot as `GET /shots/{id}` returns it, `shot.deleted`,
+`pick.changed` / `pick.seen` (`hub_id`), `hub.online` (`hub_id`, `online`),
+and `resync` when the stream fell behind. `id` is the latest change seq; after
+a reconnect, `GET /changes?since=<id>` fills the gap (no replay). Pings every 15 s. The phone uses
 `shot.created` to find the hub's record of a shot it watched but didn't
 start.
 

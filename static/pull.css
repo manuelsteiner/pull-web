@@ -60,6 +60,7 @@ a { color: var(--text); text-decoration: underline; text-decoration-color: var(-
 a:hover { text-decoration-color: var(--text); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 h1, h2, h3 { margin: 0; font-weight: 500; }
+[hidden] { display: none !important; }
 p { margin: 0; }
 .num, .tnum { font-variant-numeric: tabular-nums; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -454,6 +455,12 @@ table.shots td a { text-decoration: none; }
 .signin .pill[data-passkey-login], .signin a.pill { justify-content: center; }
 .rows .wrap { word-break: break-all; text-align: right; }
 .form .token { margin-top: -6px; }
+/* Pairing a phone: dark modules on a white tile in both themes (inverted codes don't scan everywhere). */
+.pair { display: grid; gap: 16px; justify-items: center; text-align: center; }
+.pair .qr { color: #000; background: #fff; padding: 14px; border-radius: 16px; width: min(240px, 70vw); line-height: 0; }
+.pair .qr svg { width: 100%; height: auto; }
+.pair-code { display: grid; gap: 4px; }
+.pair-code .code { font-size: 1.75rem; font-weight: 500; letter-spacing: 0.08em; }
 /* Settings: the MCP connector URL. */
 .connect { display: grid; gap: 8px; justify-items: start; padding: 12px 0 4px; }
 .connect .token { justify-self: stretch; }

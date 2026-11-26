@@ -1,6 +1,7 @@
 //! Settings: account, time zone, hubs, phones and assistants.
 
 pub mod hubs;
+pub mod pair;
 
 use serde::Deserialize;
 use topcoat::{
@@ -113,6 +114,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </li>
                     }
                 </ul>
+                <div class="actions">
+                    <form method="post" action="/settings/pair"><button class="pill small" type="submit">icon(name: "phone") "Pair a phone"</button></form>
+                </div>
                 <details class="add">
                     <summary class="pill small">icon(name: "plus") "Add a token"</summary>
                     <form class="form" method="post" action="/settings/add-device">
@@ -265,6 +269,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <p class="dim about">"PULL " (env!("CARGO_PKG_VERSION"))</p>
         </main>
     })
+}
+
+#[route(POST "./pair")]
+pub async fn new_pairing(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let (code, _) = pull(cx).new_pairing_code().await?;
+    Ok(see_other(format!("/settings/pair?code={code}")))
 }
 
 #[derive(Deserialize)]

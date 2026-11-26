@@ -13,5 +13,6 @@ pull-store = { workspace = true }
 topcoat = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+qrcode = { workspace = true }
 hex = { workspace = true }
 urlencoding = "2"

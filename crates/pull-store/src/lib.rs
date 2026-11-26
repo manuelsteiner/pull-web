@@ -15,6 +15,7 @@ mod images;
 mod oauth;
 mod owner;
 mod signin;
+mod sync;
 
 use std::{path::Path, str::FromStr, time::Duration};
 
@@ -28,6 +29,7 @@ pub use brews::{Brew, BrewEdit, Created, NewBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
 pub use images::{Image, NewImage};
 pub use signin::{OidcIdentity, PasskeyRow};
+pub use sync::Change;
 pub use oauth::{ACCESS_TTL, CODE_TTL, OAuthClient, OAuthCode, OAuthGrant, REFRESH_TTL, TokenPair};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
