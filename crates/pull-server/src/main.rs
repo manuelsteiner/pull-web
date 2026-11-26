@@ -105,10 +105,17 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
         .route("/static/pull.js", asset!("pull.js", "text/javascript; charset=utf-8"))
         .route("/static/theme.js", asset!("theme.js", "text/javascript; charset=utf-8"))
         .route("/static/drop.svg", asset!("drop.svg", "image/svg+xml"))
+        .route("/static/icon-180.png", asset!("icon-180.png", "image/png"))
+        .route("/static/icon-192.png", asset!("icon-192.png", "image/png"))
+        .route("/static/icon-512.png", asset!("icon-512.png", "image/png"))
+        .route("/manifest.webmanifest", asset!("manifest.webmanifest", "application/manifest+json"))
+        .route("/sw.js", asset!("sw.js", "text/javascript; charset=utf-8"))
         .route("/static/Inter-Regular-tnum.ttf", asset!("Inter-Regular-tnum.ttf", "font/ttf"))
         .route("/static/Inter-Medium-tnum.ttf", asset!("Inter-Medium-tnum.ttf", "font/ttf"))
         .route("/events", get(move || web_shot_events(web_events.clone())))
         .fallback_service(TowerService::new(web));
+    // One notification per shot a hub saves.
+    tokio::spawn(pull.clone().push_shots());
     // Session cleanup, hourly.
     let p = pull.clone();
     tokio::spawn(async move {

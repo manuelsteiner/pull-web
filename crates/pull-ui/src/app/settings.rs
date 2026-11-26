@@ -48,6 +48,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let oidc = p.oidc_config().await?;
     let identities = p.oidc_identities().await?;
     let callback_url = format!("{base}/oidc/callback");
+    let push_subs = p.push_subscriptions().await?;
     let mcp_url = format!("{}/mcp", p.base_url(topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok())));
     Ok(view! {
         <main id="main" class="narrow">
@@ -136,6 +137,36 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">"Create token"</button></div>
                     </form>
                 </details>
+            </section>
+
+            <section class="card" data-push="">
+                <div class="section-head"><h2>"Notifications"</h2></div>
+                <p class="secondary">"A notification when a hub saves a shot: weight, bean and time."</p>
+                <ul class="list">
+                    for sub in &push_subs {
+                        <li class="row">
+                            icon(name: "phone")
+                            <span class="what"><span>(if sub.name.is_empty() { "Browser" } else { &sub.name })</span>
+                                <span class="secondary">"Since " (crate::ui::date_label(&tz, sub.created_at))
+                                    if sub.failures > 0 { " · " (sub.failures) " failed" }
+                                </span>
+                            </span>
+                            <form method="post" action="/push/remove">
+                                <input type="hidden" name="id" value=(&sub.id)>
+                                <button class="icon-btn" type="submit" aria-label="Remove">icon(name: "trash")</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+                <p class="notice amber" role="alert" hidden="" data-push-msg=""></p>
+                <div class="actions">
+                    <button class="pill small" type="button" data-push-toggle="" hidden="">icon(name: "plus") "Turn on here"</button>
+                    if !push_subs.is_empty() {
+                        <form method="post" action="/push/test"><button class="pill small" type="submit">"Send a test"</button></form>
+                    }
+                </div>
+                <p class="help" data-push-ios="" hidden="">"On iPhone: Share → Add to Home Screen, open PULL from there, then turn notifications on."</p>
+                <p class="help" data-push-insecure="" hidden="">"Notifications need the HTTPS address (or localhost)."</p>
             </section>
 
             <section class="card">

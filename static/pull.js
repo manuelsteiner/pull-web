@@ -365,6 +365,51 @@
     });
   });
 
+  // ---- Notifications (Web Push) on this browser ----
+  document.querySelectorAll("[data-push]").forEach(function (card) {
+    var btn = card.querySelector("[data-push-toggle]");
+    var msg = card.querySelector("[data-push-msg]");
+    function show(sel) { var e = card.querySelector(sel); if (e) e.hidden = false; }
+    function fail(t) { msg.textContent = t; msg.hidden = false; btn.disabled = false; }
+    if (!window.isSecureContext) { show("[data-push-insecure]"); return; }
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    var standalone = window.navigator.standalone || window.matchMedia("(display-mode: standalone)").matches;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      if (ios && !standalone) show("[data-push-ios]"); else fail("This browser can't show notifications from PULL.");
+      return;
+    }
+    navigator.serviceWorker.register("/sw.js").then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        btn.hidden = false;
+        if (sub) { btn.lastChild.textContent = "Turn off here"; btn.dataset.on = "1"; }
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          if (btn.dataset.on) {
+            reg.pushManager.getSubscription().then(function (s) {
+              if (!s) return { to: location.pathname };
+              var ep = s.endpoint;
+              return s.unsubscribe().then(function () { return post("/push/unsubscribe", { endpoint: ep }); });
+            }).then(function (r) { location.href = r.to; }).catch(function (x) { fail(x.message); });
+            return;
+          }
+          Notification.requestPermission().then(function (perm) {
+            if (perm !== "granted") throw new Error("Notifications are blocked for this site in the browser's settings.");
+            return post("/push/key");
+          }).then(function (r) {
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(r.key) });
+          }).then(function (s) {
+            var j = s.toJSON();
+            var name = ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : /Mac/.test(navigator.userAgent) ? "Mac" : "Browser";
+            return post("/push/subscribe", { endpoint: j.endpoint, keys: j.keys, name: name });
+          }).then(function (r) {
+            if (r.error) throw new Error(r.error);
+            location.href = r.to;
+          }).catch(function (x) { fail((x && x.message) || "That didn't work."); });
+        });
+      });
+    }).catch(function () { fail("The notification helper didn't load."); });
+  });
+
   // ---- Pairing: say so when the phone has used the code ----
   document.querySelectorAll("[data-pair]").forEach(function (card) {
     var done = card.querySelector(".notice[hidden]");

@@ -354,7 +354,17 @@ GET    /stats/beans/{id}          summary, days off roast, previous bag, points 
 Shot deletes use `POST …/delete` rather than `DELETE /shots/{id}` so a
 restore has its own verb. Photo order keeps only the cover for now.
 
-### Push (later)
+### Web Push (built 26 Nov)
+
+For the web app on Android and iPhone (iOS 16.4+, once added to the Home
+Screen), and desktop browsers. Settings → Notifications turns it on per
+browser; `/sw.js` shows them. Result-only: one notification per shot a hub
+saves ("36.2 g · Hartume", "28.4 s · 1:2.0 · Kitchen"); tapping opens the
+shot. Shots the phone started aren't pushed. The VAPID key is made on first
+use and kept in `settings`; endpoints must be https and public; 404/410
+removes a subscription. Needs the HTTPS address (or localhost).
+
+### Push for the native app (later)
 
 ```
 POST   /api/v1/push/apns                 {"token": "<device token hex>", "env": "sandbox|production"}

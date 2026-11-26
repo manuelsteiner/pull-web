@@ -70,6 +70,11 @@ impl reqwest::dns::Resolve for PublicOnly {
     }
 }
 
+/// The public-addresses-only client (push services, downloads).
+pub fn public() -> &'static reqwest::Client {
+    client()
+}
+
 fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {

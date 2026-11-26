@@ -107,6 +107,9 @@ Built:
   - Settings: hubs (status, shared pick, name, time zone picked as a city,
     new token, remove), phone and assistant tokens, the web's time zone,
     password change, sign out.
+  - Notifications (Web Push) per browser or Home Screen app, Android and
+    iPhone: one per shot a hub saves. Installable as a web app (manifest,
+    icons, `/sw.js`).
   - Sign-in with username + password (show/hide toggle), passkeys (added in
     Settings; they need the HTTPS name or localhost, not a LAN IP), or single
     sign-on through Pocket ID or any OIDC provider (set up and linked in
@@ -123,6 +126,6 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): APNs, a stats page across bags, firmware
+Not yet (see docs/): APNs for the native app, a stats page across bags, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now).

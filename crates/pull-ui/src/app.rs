@@ -6,6 +6,7 @@ pub mod logout;
 pub mod oauth;
 pub mod oidc;
 pub mod passkeys;
+pub mod push;
 pub mod settings;
 pub mod setup;
 pub mod shots;
@@ -73,6 +74,11 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta name="theme-color" content="#000000">
                 <title>"PULL"</title>
                 <link rel="icon" href="/static/drop.svg" type="image/svg+xml">
+                <link rel="manifest" href="/manifest.webmanifest">
+                <link rel="apple-touch-icon" href="/static/icon-180.png">
+                <meta name="apple-mobile-web-app-capable" content="yes">
+                <meta name="apple-mobile-web-app-status-bar-style" content="black">
+                <meta name="apple-mobile-web-app-title" content="PULL">
                 <link rel="stylesheet" href="/static/pull.css">
                 <script src="/static/theme.js"></script>
                 <script src="/static/pull.js" defer=""></script>

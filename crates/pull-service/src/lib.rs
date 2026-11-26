@@ -11,6 +11,7 @@ mod hub;
 mod oauth;
 mod oidc;
 mod passkey;
+mod push;
 mod stats;
 
 use std::{path::Path, sync::Arc};
@@ -24,6 +25,8 @@ pub use hub::{HubShot, HubState, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
 pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
+pub use push::Notice;
+pub use pull_store::PushSubscription;
 pub use stats::{BeanStats, Day, Summary, grind_number, summarize};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
@@ -96,6 +99,7 @@ struct Inner {
     public_url: std::sync::RwLock<Option<String>>,
     ceremonies: passkey::Ceremonies,
     oidc: oidc::Flows,
+    push_any_endpoint: std::sync::atomic::AtomicBool,
 }
 
 /// The application: cheap to clone, shared by every front door.
@@ -105,7 +109,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {
