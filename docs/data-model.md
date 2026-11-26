@@ -1,6 +1,6 @@
 # Data model
 
-Status: **proposal**, with the answers of 26 Nov worked in. SQLite, one file, WAL mode, `foreign_keys = ON`,
+Status: **implemented in part** (`crates/pull-store/migrations/0001_initial.sql` is the source of truth; push, OAuth, passkey and settings tables come with their features). Answers of 26 Nov worked in. SQLite, one file, WAL mode, `foreign_keys = ON`,
 `STRICT` tables.
 
 ## Where it comes from
@@ -128,6 +128,7 @@ CREATE TABLE images (
   width       INTEGER NOT NULL,
   height      INTEGER NOT NULL,
   bytes       INTEGER NOT NULL CHECK (bytes <= 10485760),
+  transparent INTEGER NOT NULL DEFAULT 0,   -- has transparent pixels (a cutout without is shown as a rectangle)
   created_at  INTEGER NOT NULL
 ) STRICT;
 CREATE UNIQUE INDEX images_one_cutout ON images (bean_id) WHERE role = 'cutout';
@@ -175,6 +176,7 @@ CREATE TABLE changes (
   entity      TEXT NOT NULL CHECK (entity IN ('bean', 'roaster', 'image', 'brew', 'hub', 'grinder')),
   entity_id   TEXT NOT NULL,
   op          TEXT NOT NULL CHECK (op IN ('upsert', 'delete')),
+  device_id   TEXT,                        -- who made the change (null: web)
   at          INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX changes_entity ON changes (entity, entity_id);

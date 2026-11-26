@@ -1,0 +1,412 @@
+//! The hub contract (pull-hub/docs/hub-api.md), checked with the hub's own
+//! code: `pull_core::api::request` builds the bodies the firmware sends,
+//! `HubState::parse`, `Sse` and `bag::decode_png` read what the server answers,
+//! and `api::outcome` must map every status to the queue action the contract
+//! promises. Mirrors pull-hub/backend/tests/test_hub_api.py.
+
+use std::time::Duration;
+
+use axum::{Router, body::Body, http::Request};
+use http_body_util::BodyExt;
+use pull_core::{
+    api::{self, HubState, Method, Outcome, Sse},
+    queue::{Op, ShotId, ShotRecord, StoppedBy},
+};
+use pull_service::Pull;
+use pull_store::{BeanInput, BrewEdit, Store};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+struct T {
+    app: Router,
+    pull: Pull,
+    kitchen: String,
+    office: String,
+    kitchen_id: String,
+}
+
+async fn setup() -> T {
+    let store = Store::memory().await.unwrap();
+    let dir = std::env::temp_dir().join(format!("pull-http-test-{}", pull_domain::new_id()));
+    let pull = Pull::new(store, pull_media::Files::new(dir));
+    let (k, kitchen) = pull.create_hub("kitchen", 3600, "CET-1CEST,M3.5.0,M10.5.0/3").await.unwrap();
+    let (_, office) = pull.create_hub("office", 0, "").await.unwrap();
+    pull.set_hub_tz("office", "EST5EDT,M3.2.0,M11.1.0").await.unwrap();
+    T { app: pull_http::router(pull.clone()), pull, kitchen, office, kitchen_id: k.id }
+}
+
+impl T {
+    async fn req(&self, method: &str, path: &str, token: Option<&str>, body: Option<String>) -> (u16, Vec<u8>) {
+        let mut r = Request::builder().method(method).uri(path);
+        if let Some(t) = token {
+            r = r.header("Authorization", format!("Bearer {t}"));
+        }
+        let req = match body {
+            Some(b) => r.header("Content-Type", "application/json").body(Body::from(b)).unwrap(),
+            None => r.body(Body::empty()).unwrap(),
+        };
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status().as_u16();
+        (status, res.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
+
+    /// Send a queued operation exactly as the firmware does.
+    async fn op(&self, token: &str, op: &Op) -> (u16, Value) {
+        let r = api::request(op);
+        let m = match r.method {
+            Method::Post => "POST",
+            Method::Patch => "PATCH",
+        };
+        let (s, b) = self.req(m, &r.path, Some(token), Some(r.body)).await;
+        (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    async fn state(&self, token: &str) -> HubState {
+        let (s, b) = self.req("GET", "/hub/state", Some(token), None).await;
+        assert_eq!(s, 200);
+        HubState::parse(&b).expect("the hub parses the state")
+    }
+
+    async fn bean(&self, name: &str, origin: &str, target: i64) -> String {
+        let b = self
+            .pull
+            .create_bean(&BeanInput { name: Some(name.into()), origin: Some(origin.into()), target_g: Some(target), ..Default::default() }, None)
+            .await
+            .unwrap();
+        b.row.id
+    }
+}
+
+fn shot(bean: Option<&str>, started: Option<i64>, stopped_by: StoppedBy) -> (ShotId, Op) {
+    let id = ShotId::parse(&pull_domain::new_id()).unwrap();
+    let op = Op::Create(ShotRecord {
+        id: id.clone(),
+        started_at: started,
+        duration_ds: 286,
+        yield_dg: None,
+        target_g: Some(36),
+        bean_id: bean.map(str::to_owned),
+        stopped_by,
+    });
+    (id, op)
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 120, 220, 0]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[tokio::test]
+async fn routes_need_a_hub_token() {
+    let t = setup().await;
+    for (m, p) in [("GET", "/hub/state"), ("POST", "/hub/shots"), ("PATCH", "/hub/shots/abcdefghij12345"), ("GET", "/hub/events")] {
+        assert_eq!(t.req(m, p, None, None).await.0, 401, "{p}");
+        assert_eq!(t.req(m, p, Some("nope"), None).await.0, 401, "{p}");
+        assert_eq!(api::outcome(Some(401)), Outcome::Unauthorized);
+    }
+    // A phone token is not a hub token.
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    assert_eq!(t.req("GET", "/hub/state", Some(&phone), None).await.0, 401);
+}
+
+#[tokio::test]
+async fn state_beans_pick_and_time_zone() {
+    let t = setup().await;
+    let gatomboya = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let santa = t.bean("Santa Bárbara", "Colombia, washed", 34).await;
+    let old = t.bean("Old bag", "", 30).await;
+    t.pull.archive_bean(&old, true, None).await.unwrap();
+    for at in [1790000000, 1790003600] {
+        let (_, op) = shot(Some(&santa), Some(at), StoppedBy::Stopper);
+        assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    }
+    t.pull.store().set_pick(&t.kitchen_id, Some(&gatomboya), 1795158000, None).await.unwrap();
+
+    let (s, _) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    assert_eq!(s, 200);
+    let st = t.state(&t.kitchen).await;
+    assert_eq!(st.tz_offset_s, 3600);
+    assert_eq!(st.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
+    assert_eq!(t.state(&t.office).await.tz, "EST5EDT,M3.2.0,M11.1.0");
+    let names: Vec<_> = st.beans.iter().map(|b| b.name.as_str()).collect();
+    assert!(!names.contains(&"Old bag"), "archived");
+    let by = |n: &str| st.beans.iter().find(|b| b.name == n).unwrap().clone();
+    assert_eq!(by("Santa Bárbara").last_pulled_at, Some(1790003600));
+    assert_eq!(by("Gatomboya").last_pulled_at, None);
+    assert_eq!(by("Gatomboya").target_g, 36);
+    assert!(by("Gatomboya").added_at.is_some());
+    assert_eq!(st.pick().map(|p| (p.bean_id, p.at)), Some((gatomboya.clone(), 1795158000)));
+    assert!((st.server_time - pull_service::now()).abs() < 5);
+    // The bean ids work as the hub's bag cache keys.
+    assert!(pull_core::bag::cache_name(&gatomboya, "x").is_some());
+}
+
+#[tokio::test]
+async fn firmware_header_is_stored() {
+    let t = setup().await;
+    let req = Request::builder().uri("/hub/state").header("Authorization", format!("Bearer {}", t.kitchen)).header("X-Firmware-Version", "0.1.0").body(Body::empty()).unwrap();
+    assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), 200);
+    let d = t.pull.store().device(&t.kitchen_id).await.unwrap();
+    assert_eq!(d.version.as_deref(), Some("0.1.0"));
+    assert!(d.last_seen_at.is_some());
+}
+
+#[tokio::test]
+async fn version_changes_with_the_content_only() {
+    let t = setup().await;
+    let b = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let v1 = t.state(&t.office).await.version;
+    assert_eq!(t.state(&t.office).await.version, v1);
+    t.pull.update_bean(&b, &BeanInput { target_g: Some(37), ..Default::default() }, None).await.unwrap();
+    assert_ne!(t.state(&t.office).await.version, v1);
+}
+
+#[tokio::test]
+async fn bag_images() {
+    let t = setup().await;
+    let bean = t.bean("Forever", "Peru & Guatemala, blend", 36).await;
+    let plain = t.bean("Plain", "", 36).await;
+    t.pull.add_image(&bean, png(400, 600), true).await.unwrap();
+    let st = t.state(&t.office).await;
+    let images = st.images();
+    assert!(!images.iter().any(|(id, _)| id == &plain));
+    let path = images.iter().find(|(id, _)| id == &bean).unwrap().1.clone();
+    assert!(path.starts_with(&format!("/hub/beans/{bean}/image?v=")), "{path}");
+    let (s, data) = t.req("GET", &path, Some(&t.office), None).await;
+    assert_eq!(s, 200);
+    let bag = pull_core::bag::decode_png(&data).expect("the hub decodes it");
+    assert!(bag.w <= 132 && bag.h == 112, "{}x{}", bag.w, bag.h); // 400 x 600 fitted by height
+    assert_eq!(t.req("GET", &path, None, None).await.0, 401);
+    assert_eq!(t.req("GET", &format!("/hub/beans/{plain}/image"), Some(&t.office), None).await.0, 404);
+    // A new upload changes the path and the version.
+    t.pull.add_image(&bean, png(50, 50), true).await.unwrap();
+    let st2 = t.state(&t.office).await;
+    assert_ne!(st2.images().iter().find(|(id, _)| id == &bean).unwrap().1, path);
+    assert_ne!(st2.version, st.version);
+}
+
+#[tokio::test]
+async fn create_is_idempotent_per_hub() {
+    let t = setup().await;
+    let bean = t.bean("Kigeyo", "Rwanda, washed", 38).await;
+    let (id, op) = shot(Some(&bean), Some(1790000000), StoppedBy::Stopper);
+    let (s, b) = t.op(&t.kitchen, &op).await;
+    assert_eq!((s, b), (201, json!({ "id": id.as_str(), "created": true, "bean_missing": false })));
+    assert_eq!(api::outcome(Some(s)), Outcome::Ack);
+    let (s, b) = t.op(&t.kitchen, &op).await;
+    assert_eq!((s, b), (200, json!({ "id": id.as_str(), "created": false })));
+    let (s, _) = t.op(&t.office, &op).await;
+    assert_eq!(s, 409);
+    assert_eq!(api::outcome(Some(s)), Outcome::Reject);
+    let rec = t.pull.shot(id.as_str()).await.unwrap();
+    assert_eq!(rec.device_id.as_deref(), Some(t.kitchen_id.as_str()));
+    assert_eq!((rec.bean_id.as_deref(), rec.duration_ds, rec.started_at), (Some(bean.as_str()), 286, Some(1790000000)));
+    assert_eq!(rec.yield_dg, None); // unknown
+    // stopped_by "stopper": ended auto, source unknown (old firmware).
+    assert_eq!((rec.ended.as_deref(), rec.source.as_deref()), (Some("auto"), None));
+}
+
+#[tokio::test]
+async fn unknown_bean_is_dropped_not_rejected() {
+    let t = setup().await;
+    let (id, op) = shot(Some("doesnotexist123"), None, StoppedBy::Stopper);
+    let (s, b) = t.op(&t.kitchen, &op).await;
+    assert_eq!((s, b["bean_missing"].clone()), (201, json!(true)));
+    assert_eq!(t.pull.shot(id.as_str()).await.unwrap().bean_id, None);
+}
+
+#[tokio::test]
+async fn stopped_by_maps_to_source_and_ended() {
+    let t = setup().await;
+    for (by, source, ended) in [(StoppedBy::Hub, Some("hub"), "manual"), (StoppedBy::Paddle, Some("paddle"), "manual")] {
+        let (id, op) = shot(None, None, by);
+        assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+        let s = t.pull.shot(id.as_str()).await.unwrap();
+        assert_eq!((s.source.as_deref(), s.ended.as_deref()), (source, Some(ended)));
+    }
+    // The new fields (next hub release) are accepted too and win.
+    let id = pull_domain::new_id();
+    let body = json!({ "id": id, "started_at": 1790000000, "duration_ds": 250, "yield_dg": null, "target_g": 36,
+                       "bean_id": null, "source": "hub", "ended": "auto" });
+    assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 201);
+    let s = t.pull.shot(&id).await.unwrap();
+    assert_eq!((s.source.as_deref(), s.ended.as_deref()), (Some("hub"), Some("auto")));
+    // A hub can't claim a phone start.
+    let body = json!({ "id": pull_domain::new_id(), "duration_ds": 250, "source": "phone", "ended": "auto" });
+    assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 400);
+}
+
+#[tokio::test]
+async fn validation() {
+    let t = setup().await;
+    let base = || json!({ "id": pull_domain::new_id(), "started_at": 1790000000, "duration_ds": 286, "yield_dg": null,
+                          "target_g": 36, "bean_id": null, "stopped_by": "stopper" });
+    let mut bad = Vec::new();
+    for (k, v) in [("id", json!("TOO-SHORT")), ("stopped_by", json!("hand")), ("duration_ds", json!(-1)), ("duration_ds", json!(1.5)), ("bean_id", json!(5))] {
+        let mut b = base();
+        b[k] = v;
+        bad.push(b);
+    }
+    let mut b = base();
+    b.as_object_mut().unwrap().remove("duration_ds");
+    bad.push(b);
+    for b in bad {
+        let s = t.req("POST", "/hub/shots", Some(&t.kitchen), Some(b.to_string())).await.0;
+        assert_eq!(s, 400, "{b}");
+        assert_eq!(api::outcome(Some(s)), Outcome::Reject);
+    }
+}
+
+#[tokio::test]
+async fn patch_bean_and_yield() {
+    let t = setup().await;
+    let bean = t.bean("Kigeyo", "Rwanda, washed", 38).await;
+    let (id, op) = shot(None, None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let (s, b) = t.op(&t.kitchen, &Op::SetBean { id: id.clone(), bean_id: Some(bean.clone()) }).await;
+    assert_eq!((s, b["bean_missing"].clone()), (200, json!(false)));
+    t.op(&t.kitchen, &Op::SetYield { id: id.clone(), yield_dg: 362 }).await;
+    let rec = t.pull.shot(id.as_str()).await.unwrap();
+    assert_eq!((rec.bean_id.as_deref(), rec.yield_dg), (Some(bean.as_str()), Some(362)));
+    t.op(&t.kitchen, &Op::SetBean { id: id.clone(), bean_id: None }).await;
+    assert_eq!(t.pull.shot(id.as_str()).await.unwrap().bean_id, None);
+}
+
+#[tokio::test]
+async fn dose_from_the_bean_grind_from_the_last_shot() {
+    let t = setup().await;
+    let bean = t
+        .pull
+        .create_bean(&BeanInput { name: Some("Forever".into()), origin: Some("Peru & Guatemala, blend".into()), roaster: Some("Example Roasters".into()), target_g: Some(36), dose_dg: Some(Some(185)), bag_g: Some(Some(500)), ..Default::default() }, None)
+        .await
+        .unwrap()
+        .row
+        .id;
+    let other = t.bean("Kigeyo", "Rwanda, washed", 38).await;
+    let (first, op) = shot(Some(&bean), Some(1790000000), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let rec = t.pull.shot(first.as_str()).await.unwrap();
+    assert_eq!((rec.dose_dg, rec.grind.as_str(), rec.rating), (Some(185), "", None));
+    // Set on the web after the first shot; the next shot carries it over.
+    t.pull.edit_shot(first.as_str(), &BrewEdit { grind: Some("2.5".into()), rating: Some(Some(4)), note: Some("a bit sour".into()), ..Default::default() }, None).await.unwrap();
+    let (second, op) = shot(Some(&bean), Some(1790003600), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert_eq!(t.pull.shot(second.as_str()).await.unwrap().grind, "2.5");
+    // Another bean has its own grind history; a bean without dose gives its default.
+    let (late, op) = shot(None, None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    t.op(&t.kitchen, &Op::SetBean { id: late.clone(), bean_id: Some(other.clone()) }).await;
+    assert_eq!(t.pull.shot(late.as_str()).await.unwrap().grind, "");
+    // The hub's correction takes the new bean's defaults.
+    t.op(&t.kitchen, &Op::SetBean { id: late.clone(), bean_id: Some(bean.clone()) }).await;
+    let rec = t.pull.shot(late.as_str()).await.unwrap();
+    assert_eq!((rec.dose_dg, rec.grind.as_str()), (Some(185), "2.5"));
+}
+
+#[tokio::test]
+async fn a_hand_typed_grind_survives_a_hub_correction() {
+    let t = setup().await;
+    let a = t.bean("A", "", 36).await;
+    let b = t.bean("B", "", 36).await;
+    let (id, op) = shot(Some(&a), None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    t.pull.edit_shot(id.as_str(), &BrewEdit { grind: Some("3.1".into()), ..Default::default() }, None).await.unwrap();
+    t.op(&t.kitchen, &Op::SetBean { id: id.clone(), bean_id: Some(b) }).await;
+    assert_eq!(t.pull.shot(id.as_str()).await.unwrap().grind, "3.1");
+}
+
+#[tokio::test]
+async fn a_new_bag_starts_from_the_last_grind_of_the_same_coffee() {
+    let t = setup().await;
+    let mk = |roaster: &str| BeanInput { name: Some("Zarza Bloom".into()), origin: Some("Colombia".into()), roaster: Some(roaster.into()), target_g: Some(36), ..Default::default() };
+    let old_bag = t.pull.create_bean(&mk("Example Roasters"), None).await.unwrap().row.id;
+    let (s, op) = shot(Some(&old_bag), None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    t.pull.edit_shot(s.as_str(), &BrewEdit { grind: Some("1.8".into()), ..Default::default() }, None).await.unwrap();
+    let new_bag = t.pull.create_bean(&mk("Example Roasters"), None).await.unwrap().row.id;
+    let stranger_bag = t.pull.create_bean(&mk("Little Drum"), None).await.unwrap().row.id;
+    let (first, op) = shot(Some(&new_bag), None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let (stranger, op) = shot(Some(&stranger_bag), None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert_eq!(t.pull.shot(first.as_str()).await.unwrap().grind, "1.8");
+    assert_eq!(t.pull.shot(stranger.as_str()).await.unwrap().grind, "");
+}
+
+#[tokio::test]
+async fn patch_is_limited_to_own_shots() {
+    let t = setup().await;
+    let (id, op) = shot(None, None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let p = format!("/hub/shots/{}", id.as_str());
+    assert_eq!(t.req("PATCH", &p, Some(&t.office), Some(r#"{"yield_dg":1}"#.into())).await.0, 404);
+    assert_eq!(t.req("PATCH", "/hub/shots/zzzzzzzzzzzzzzz", Some(&t.kitchen), Some(r#"{"yield_dg":1}"#.into())).await.0, 404);
+    assert_eq!(t.req("PATCH", &p, Some(&t.kitchen), Some(r#"{"yield_dg":-3}"#.into())).await.0, 400);
+    assert_eq!(api::outcome(Some(404)), Outcome::Reject);
+}
+
+#[tokio::test]
+async fn sse_reports_changes() {
+    let t = setup().await;
+    let req = Request::builder().uri("/hub/events").header("Authorization", format!("Bearer {}", t.office)).body(Body::empty()).unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "text/event-stream");
+    let mut body = res.into_body();
+    let mut sse = Sse::default();
+    let mut buf = String::new();
+    // Read events with the hub's own parser.
+    async fn next_state(body: &mut Body, sse: &mut Sse, buf: &mut String) -> String {
+        loop {
+            if let Some(pos) = buf.find('\n') {
+                let line: String = buf.drain(..=pos).collect();
+                if let Some((ev, data)) = sse.line(line.trim_end_matches('\n')) {
+                    assert_eq!(ev, "state");
+                    return serde_json::from_str::<Value>(&data).unwrap()["version"].as_str().unwrap().to_owned();
+                }
+                continue;
+            }
+            let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.expect("event in time").unwrap().unwrap();
+            buf.push_str(std::str::from_utf8(&frame.into_data().unwrap()).unwrap());
+        }
+    }
+    let v1 = next_state(&mut body, &mut sse, &mut buf).await;
+    assert!(t.pull.hub_online(&t.pull.store().hub_by_name("office").await.unwrap().id));
+    t.bean("Hartume", "Ethiopia, natural", 40).await;
+    let t0 = std::time::Instant::now();
+    let v2 = next_state(&mut body, &mut sse, &mut buf).await;
+    assert_ne!(v1, v2);
+    assert!(t0.elapsed() < Duration::from_secs(3));
+}
+
+#[tokio::test]
+async fn the_hub_posts_its_swipe_last_change_wins() {
+    let t = setup().await;
+    let a = t.bean("A", "", 36).await;
+    let b = t.bean("B", "", 40).await;
+    let put = |bean: &str, at: i64| json!({ "bean_id": bean, "at": at }).to_string();
+    let (s, r) = t.req("PUT", "/hub/pick", Some(&t.kitchen), Some(put(&a, 2000))).await;
+    assert_eq!(s, 200);
+    assert_eq!(serde_json::from_slice::<Value>(&r).unwrap()["applied"], json!(true));
+    // An older swipe (queued while offline) loses against a newer pick.
+    let (_, r) = t.req("PUT", "/hub/pick", Some(&t.kitchen), Some(put(&b, 1000))).await;
+    let r: Value = serde_json::from_slice(&r).unwrap();
+    assert_eq!((r["applied"].clone(), r["pick"]["bean_id"].clone()), (json!(false), json!(a)));
+    assert_eq!(t.state(&t.kitchen).await.pick().unwrap().bean_id, a);
+    assert_eq!(t.req("PUT", "/hub/pick", Some(&t.kitchen), Some(put("doesnotexist123", 3000))).await.0, 404);
+}
+
+#[tokio::test]
+async fn a_web_bean_correction_keeps_typed_values() {
+    let t = setup().await;
+    let a = t.pull.create_bean(&BeanInput { name: Some("A".into()), dose_dg: Some(Some(180)), ..Default::default() }, None).await.unwrap().row.id;
+    let b = t.pull.create_bean(&BeanInput { name: Some("B".into()), dose_dg: Some(Some(200)), ..Default::default() }, None).await.unwrap().row.id;
+    let (id, op) = shot(Some(&a), None, StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    t.pull.edit_shot(id.as_str(), &BrewEdit { grind: Some("2.0".into()), ..Default::default() }, None).await.unwrap();
+    let s = t.pull.edit_shot(id.as_str(), &BrewEdit { bean_id: Some(Some(b)), ..Default::default() }, None).await.unwrap();
+    // Dose was never typed: it follows the new bean. Grind was typed: it stays.
+    assert_eq!((s.dose_dg, s.grind.as_str()), (Some(200), "2.0"));
+}

@@ -1,0 +1,16 @@
+[package]
+name = "pull-ui"
+description = "The PULL web pages (Topcoat)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pull-domain = { workspace = true }
+pull-service = { workspace = true }
+pull-store = { workspace = true }
+topcoat = { workspace = true }
+serde = { workspace = true }
+hex = { workspace = true }
+urlencoding = "2"

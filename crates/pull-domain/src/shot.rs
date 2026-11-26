@@ -1,0 +1,170 @@
+//! How a shot started (`Source`) and ended (`Ended`), the old hub field
+//! (`StoppedBy`) and its mapping, and ratings.
+
+use serde::{Deserialize, Serialize};
+
+use crate::Invalid;
+
+/// Who started the shot, which is also who saved it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Paddle,
+    Hub,
+    Phone,
+}
+
+impl Source {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Source::Paddle => "paddle",
+            Source::Hub => "hub",
+            Source::Phone => "phone",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Source> {
+        match s {
+            "paddle" => Some(Source::Paddle),
+            "hub" => Some(Source::Hub),
+            "phone" => Some(Source::Phone),
+            _ => None,
+        }
+    }
+}
+
+/// How the shot ended. `Auto`: the ShotStopper ended the run (weight, lost
+/// scale or its 50 s limit look the same over BLE). `Manual`: a person ended it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ended {
+    Auto,
+    Manual,
+}
+
+impl Ended {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ended::Auto => "auto",
+            Ended::Manual => "manual",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Ended> {
+        match s {
+            "auto" => Some(Ended::Auto),
+            "manual" => Some(Ended::Manual),
+            _ => None,
+        }
+    }
+}
+
+/// The hub's field before `source` + `ended` (still accepted for good).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoppedBy {
+    Stopper,
+    Paddle,
+    Hub,
+}
+
+impl StoppedBy {
+    pub fn parse(s: &str) -> Option<StoppedBy> {
+        match s {
+            "stopper" => Some(StoppedBy::Stopper),
+            "paddle" => Some(StoppedBy::Paddle),
+            "hub" => Some(StoppedBy::Hub),
+            _ => None,
+        }
+    }
+
+    /// The mapping in docs/data-model.md: `stopper` can be a paddle shot that
+    /// latched or a hub start stopped at the weight, so its source is unknown.
+    pub fn map(self) -> (Option<Source>, Ended) {
+        match self {
+            StoppedBy::Stopper => (None, Ended::Auto),
+            StoppedBy::Paddle => (Some(Source::Paddle), Ended::Manual),
+            StoppedBy::Hub => (Some(Source::Hub), Ended::Manual),
+        }
+    }
+}
+
+/// How a hub upload said it started and ended: the new fields win, the old
+/// one is mapped. Either form is required.
+pub fn hub_source_ended(
+    source: Option<&str>,
+    ended: Option<&str>,
+    stopped_by: Option<&str>,
+) -> Result<(Option<Source>, Ended), Invalid> {
+    let old = match stopped_by {
+        Some(s) => Some(StoppedBy::parse(s).ok_or_else(|| Invalid::new("stopped_by must be 'stopper', 'paddle' or 'hub'."))?),
+        None => None,
+    };
+    let source = match source {
+        Some(s) => match Source::parse(s) {
+            Some(Source::Phone) | None => return Err(Invalid::new("source must be 'paddle' or 'hub'.")),
+            Some(src) => Some(src),
+        },
+        None => None,
+    };
+    let ended = match ended {
+        Some(e) => Some(Ended::parse(e).ok_or_else(|| Invalid::new("ended must be 'auto' or 'manual'."))?),
+        None => None,
+    };
+    match (source, ended, old) {
+        (_, Some(e), _) => Ok((source.or(old.and_then(|o| o.map().0)), e)),
+        (_, None, Some(o)) => {
+            let (s, e) = o.map();
+            Ok((source.or(s), e))
+        }
+        (_, None, None) => Err(Invalid::new("ended (or the older stopped_by) is required.")),
+    }
+}
+
+/// A rating: whole drops, 1 to 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rating(u8);
+
+impl Rating {
+    pub fn new(v: i64) -> Result<Rating, Invalid> {
+        if (1..=5).contains(&v) {
+            Ok(Rating(v as u8))
+        } else {
+            Err(Invalid::new("rating must be a whole number from 1 to 5"))
+        }
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_hub_field_maps() {
+        assert_eq!(hub_source_ended(None, None, Some("stopper")), Ok((None, Ended::Auto)));
+        assert_eq!(hub_source_ended(None, None, Some("paddle")), Ok((Some(Source::Paddle), Ended::Manual)));
+        assert_eq!(hub_source_ended(None, None, Some("hub")), Ok((Some(Source::Hub), Ended::Manual)));
+        assert!(hub_source_ended(None, None, Some("hand")).is_err());
+        assert!(hub_source_ended(None, None, None).is_err());
+    }
+
+    #[test]
+    fn new_fields_win() {
+        assert_eq!(hub_source_ended(Some("hub"), Some("auto"), Some("stopper")), Ok((Some(Source::Hub), Ended::Auto)));
+        assert_eq!(hub_source_ended(Some("paddle"), Some("manual"), None), Ok((Some(Source::Paddle), Ended::Manual)));
+        assert!(hub_source_ended(Some("phone"), Some("auto"), None).is_err());
+        assert!(hub_source_ended(Some("hub"), Some("target"), None).is_err());
+        // An invalid old value is refused even next to the new fields.
+        assert!(hub_source_ended(Some("hub"), Some("auto"), Some("hand")).is_err());
+    }
+
+    #[test]
+    fn ratings_are_whole_drops() {
+        assert!(Rating::new(0).is_err());
+        assert!(Rating::new(6).is_err());
+        assert_eq!(Rating::new(4).unwrap().get(), 4);
+    }
+}

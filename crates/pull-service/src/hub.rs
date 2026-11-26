@@ -1,0 +1,187 @@
+//! The hub API's use cases (contract: pull-hub/docs/hub-api.md).
+
+use pull_domain::{is_id, rules, shot::hub_source_ended};
+use pull_store::{Created, NewBrew};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::{Device, Error, Event, Pull, Result, now};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HubState {
+    pub version: String,
+    pub server_time: i64,
+    pub tz_offset_s: i64,
+    pub tz: String,
+    pub beans: Vec<StateBean>,
+    pub pick: Option<StatePick>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StateBean {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+    pub target_g: i64,
+    pub added_at: i64,
+    pub last_pulled_at: Option<i64>,
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatePick {
+    pub bean_id: String,
+    pub at: Option<i64>,
+}
+
+/// A validated `POST /hub/shots` body.
+#[derive(Debug, Clone)]
+pub struct HubShot(NewBrew);
+
+/// What `POST /hub/shots` answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShotOutcome {
+    Created { id: String, bean_missing: bool },
+    Again { id: String },
+}
+
+fn int(b: &Map<String, Value>, name: &str, optional: bool) -> Result<Option<i64>> {
+    match b.get(name) {
+        None | Some(Value::Null) if optional => Ok(None),
+        None | Some(Value::Null) => Err(Error::Invalid(format!("{name} is required."))),
+        Some(Value::Number(n)) => match n.as_i64() {
+            Some(v) if v >= 0 && n.is_i64() => Ok(Some(v)),
+            _ => Err(Error::Invalid(format!("{name} must be a non-negative integer."))),
+        },
+        Some(_) => Err(Error::Invalid(format!("{name} must be a non-negative integer."))),
+    }
+}
+
+fn opt_str<'a>(b: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>> {
+    match b.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(_) => Err(Error::Invalid(format!("{name} must be a string."))),
+    }
+}
+
+impl HubShot {
+    pub fn parse(device: &Device, body: &Value) -> Result<HubShot> {
+        let b = body.as_object().ok_or_else(|| Error::Invalid("body must be a JSON object.".into()))?;
+        let id = match b.get("id") {
+            Some(Value::String(s)) if is_id(s) => s.clone(),
+            _ => return Err(Error::Invalid("id must be 15 characters [a-z0-9].".into())),
+        };
+        let (source, ended) = hub_source_ended(opt_str(b, "source")?, opt_str(b, "ended")?, opt_str(b, "stopped_by")?)?;
+        let bean_id = match b.get("bean_id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => return Err(Error::Invalid("bean_id must be a string or null.".into())),
+        };
+        Ok(HubShot(NewBrew {
+            id,
+            device_id: Some(device.id.clone()),
+            started_at: int(b, "started_at", true)?,
+            duration_ds: int(b, "duration_ds", false)?.unwrap_or(0),
+            yield_dg: int(b, "yield_dg", true)?,
+            target_g: int(b, "target_g", true)?,
+            bean_id,
+            source,
+            ended,
+            rating: None,
+            grind: None,
+            dose_dg: None,
+            note: None,
+        }))
+    }
+}
+
+impl Pull {
+    /// `GET /hub/state`: also stores the firmware version and marks the pick seen.
+    pub async fn hub_state(&self, hub: &Device, firmware: Option<&str>) -> Result<HubState> {
+        self.store().touch_device(&hub.id, firmware.map(|f| &f[..f.len().min(40)])).await?;
+        let mut st = self.hub_state_body(&hub.id).await?;
+        if st.pick.is_some() && self.store().mark_pick_seen(&hub.id).await? {
+            self.emit(Event::PickSeen(hub.id.clone()));
+        }
+        st.server_time = now();
+        Ok(st)
+    }
+
+    /// The state without side effects (also used by `/hub/events` for the version).
+    pub async fn hub_state_body(&self, hub_id: &str) -> Result<HubState> {
+        let hub = self.store().hub(hub_id).await?;
+        let mut beans = self.store().beans(Some(false)).await?;
+        // The hub's carousel expects PocketBase's order: oldest first.
+        beans.sort_by(|a, b| a.row.created_at.cmp(&b.row.created_at).then(a.row.id.cmp(&b.row.id)));
+        let beans: Vec<StateBean> = beans
+            .into_iter()
+            .map(|b| StateBean {
+                image: b.cutout_sha.as_ref().map(|sha| format!("/hub/beans/{}/image?v={}", b.row.id, &sha[..12])),
+                id: b.row.id,
+                name: b.row.name,
+                origin: b.row.origin,
+                target_g: b.row.target_g,
+                added_at: b.row.created_at,
+                last_pulled_at: b.last_pulled_at,
+            })
+            .collect();
+        let pick = hub.pick_bean_id.clone().map(|bean_id| StatePick { bean_id, at: hub.pick_at });
+        let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick };
+        let mut v = serde_json::to_value(&st).map_err(|e| Error::Internal(e.to_string()))?;
+        if let Some(o) = v.as_object_mut() {
+            o.remove("version");
+            o.remove("server_time");
+        }
+        st.version = rules::state_version(&v);
+        Ok(st)
+    }
+
+    pub async fn hub_create_shot(&self, shot: HubShot) -> Result<ShotOutcome> {
+        let id = shot.0.id.clone();
+        match self.store().create_brew(&shot.0).await? {
+            Created::New { bean_missing } => {
+                self.emit(Event::ShotCreated(id.clone()));
+                Ok(ShotOutcome::Created { id, bean_missing })
+            }
+            Created::Again => Ok(ShotOutcome::Again { id }),
+        }
+    }
+
+    /// `PATCH /hub/shots/{id}`: `bean_id` and/or `yield_dg`. Returns `bean_missing`.
+    pub async fn hub_patch_shot(&self, hub: &Device, id: &str, body: &Value) -> Result<bool> {
+        let b = body.as_object().ok_or_else(|| Error::Invalid("body must be a JSON object.".into()))?;
+        let bean = match b.get("bean_id") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::String(s)) => Some(Some(s.clone())),
+            Some(_) => return Err(Error::Invalid("bean_id must be a string or null.".into())),
+        };
+        let yield_dg = if b.contains_key("yield_dg") { int(b, "yield_dg", false)? } else { None };
+        let missing = self.store().hub_patch(&hub.id, id, bean, yield_dg).await?;
+        self.emit(Event::ShotChanged(id.to_owned()));
+        Ok(missing)
+    }
+
+    /// `PUT /hub/pick` (next hub release): the hub's swipe; last change wins.
+    pub async fn hub_put_pick(&self, hub: &Device, body: &Value) -> Result<Value> {
+        let b = body.as_object().ok_or_else(|| Error::Invalid("body must be a JSON object.".into()))?;
+        let bean = match b.get("bean_id") {
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(Value::Null) => None,
+            _ => return Err(Error::Invalid("bean_id must be a string or null.".into())),
+        };
+        let at = int(b, "at", true)?.unwrap_or_else(now);
+        if let Some(bean) = bean
+            && !self.store().bean_exists(bean).await?
+        {
+            return Err(Error::NotFound);
+        }
+        let applied = self.store().set_pick(&hub.id, bean, at, Some(&hub.id)).await?;
+        if applied {
+            self.emit(Event::PickChanged(hub.id.clone()));
+        }
+        let h = self.store().hub(&hub.id).await?;
+        Ok(json!({ "applied": applied, "pick": h.pick_bean_id.map(|id| json!({ "bean_id": id, "at": h.pick_at })) }))
+    }
+}

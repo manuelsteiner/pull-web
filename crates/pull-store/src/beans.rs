@@ -1,0 +1,297 @@
+use pull_domain::{Invalid, new_id};
+use sqlx::FromRow;
+
+use crate::{Error, Result, Store, now};
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Roaster {
+    pub id: String,
+    pub name: String,
+    pub url: Option<String>,
+    pub note: String,
+}
+
+/// A bag as stored.
+#[derive(Debug, Clone, FromRow)]
+pub struct BeanRow {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+    pub roaster_id: Option<String>,
+    pub target_g: i64,
+    pub dose_dg: Option<i64>,
+    pub roast_date: Option<String>,
+    pub bag_g: Option<i64>,
+    pub url: Option<String>,
+    pub note: String,
+    pub archived_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// A bag with what the screens need next to it.
+#[derive(Debug, Clone, FromRow)]
+pub struct Bean {
+    #[sqlx(flatten)]
+    pub row: BeanRow,
+    pub roaster_name: Option<String>,
+    pub shots: i64,
+    pub used_dg: i64,
+    pub last_pulled_at: Option<i64>,
+    pub cover_id: Option<String>,
+    pub cover_sha: Option<String>,
+    pub cutout_id: Option<String>,
+    pub cutout_sha: Option<String>,
+    pub last_grind: Option<String>,
+}
+
+/// Fields a client may set on a bag. `None` = leave as is (on update).
+#[derive(Debug, Clone, Default)]
+pub struct BeanInput {
+    pub name: Option<String>,
+    pub origin: Option<String>,
+    /// Roaster by name; created if new. `Some("")` clears it.
+    pub roaster: Option<String>,
+    pub target_g: Option<i64>,
+    pub dose_dg: Option<Option<i64>>,
+    pub roast_date: Option<Option<String>>,
+    pub bag_g: Option<Option<i64>>,
+    pub url: Option<Option<String>>,
+    pub note: Option<String>,
+}
+
+const BEAN_SELECT: &str = "
+SELECT b.*, r.name AS roaster_name,
+  (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS shots,
+  (SELECT COALESCE(SUM(s.dose_dg), 0) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS used_dg,
+  (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS last_pulled_at,
+  (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'photo' ORDER BY i.position, i.created_at LIMIT 1) AS cover_id,
+  (SELECT i.sha256 FROM images i WHERE i.bean_id = b.id AND i.role = 'photo' ORDER BY i.position, i.created_at LIMIT 1) AS cover_sha,
+  (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_id,
+  (SELECT i.sha256 FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_sha,
+  (SELECT s.grind FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.grind != ''
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 1) AS last_grind
+FROM beans b LEFT JOIN roasters r ON r.id = b.roaster_id";
+
+fn check_date(d: &str) -> Result<()> {
+    let ok = d.len() == 10
+        && d.as_bytes()[4] == b'-'
+        && d.as_bytes()[7] == b'-'
+        && d.split('-').all(|p| p.bytes().all(|c| c.is_ascii_digit()))
+        && d[5..7].parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
+        && d[8..10].parse::<u8>().is_ok_and(|x| (1..=31).contains(&x));
+    if ok { Ok(()) } else { Err(Invalid::new("roast date must be YYYY-MM-DD").into()) }
+}
+
+fn validate(i: &BeanInput) -> Result<()> {
+    if let Some(n) = &i.name
+        && (n.trim().is_empty() || n.chars().count() > 80)
+    {
+        return Err(Invalid::new("name must be 1 to 80 characters").into());
+    }
+    if let Some(o) = &i.origin
+        && o.chars().count() > 120
+    {
+        return Err(Invalid::new("origin must be at most 120 characters").into());
+    }
+    if let Some(t) = i.target_g
+        && !(1..=255).contains(&t)
+    {
+        return Err(Invalid::new("target must be 1 to 255 g").into());
+    }
+    if let Some(Some(d)) = i.dose_dg
+        && !(10..=400).contains(&d)
+    {
+        return Err(Invalid::new("dose must be 1.0 to 40.0 g").into());
+    }
+    if let Some(Some(b)) = i.bag_g
+        && !(0..=5000).contains(&b)
+    {
+        return Err(Invalid::new("bag size must be 0 to 5000 g").into());
+    }
+    if let Some(Some(d)) = &i.roast_date {
+        check_date(d)?;
+    }
+    if let Some(n) = &i.note
+        && n.chars().count() > 2000
+    {
+        return Err(Invalid::new("note must be at most 2000 characters").into());
+    }
+    Ok(())
+}
+
+impl Store {
+    pub async fn roasters(&self) -> Result<Vec<Roaster>> {
+        Ok(sqlx::query_as::<_, Roaster>("SELECT id, name, url, note FROM roasters ORDER BY name COLLATE NOCASE").fetch_all(&self.pool).await?)
+    }
+
+    /// Find a roaster by name (case-insensitive) or create it.
+    pub async fn roaster_by_name(&self, name: &str, create: bool) -> Result<Option<Roaster>> {
+        let name = name.trim();
+        if let Some(r) = sqlx::query_as::<_, Roaster>("SELECT id, name, url, note FROM roasters WHERE name = ? COLLATE NOCASE")
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?
+        {
+            return Ok(Some(r));
+        }
+        if !create || name.is_empty() {
+            return Ok(None);
+        }
+        if name.chars().count() > 80 {
+            return Err(Invalid::new("roaster name must be at most 80 characters").into());
+        }
+        let id = new_id();
+        let t = now();
+        sqlx::query("INSERT INTO roasters (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)")
+            .bind(&id)
+            .bind(name)
+            .bind(t)
+            .bind(t)
+            .execute(&self.pool)
+            .await?;
+        self.change("roaster", &id, "upsert", None).await?;
+        Ok(Some(Roaster { id, name: name.to_owned(), url: None, note: String::new() }))
+    }
+
+    pub async fn bean(&self, id: &str) -> Result<Bean> {
+        sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT} WHERE b.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
+    }
+
+    pub async fn bean_exists(&self, id: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM beans WHERE id = ?").bind(id).fetch_one(&self.pool).await? > 0)
+    }
+
+    /// Bags, newest first. `archived`: `Some(false)` only in use, `Some(true)` only archived.
+    pub async fn beans(&self, archived: Option<bool>) -> Result<Vec<Bean>> {
+        let filter = match archived {
+            Some(false) => " WHERE b.archived_at IS NULL",
+            Some(true) => " WHERE b.archived_at IS NOT NULL",
+            None => "",
+        };
+        Ok(sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT}{filter} ORDER BY b.created_at DESC, b.id")).fetch_all(&self.pool).await?)
+    }
+
+    async fn roaster_id_for(&self, roaster: &Option<String>) -> Result<Option<Option<String>>> {
+        Ok(match roaster {
+            None => None,
+            Some(n) if n.trim().is_empty() => Some(None),
+            Some(n) => Some(self.roaster_by_name(n, true).await?.map(|r| r.id)),
+        })
+    }
+
+    pub async fn create_bean(&self, i: &BeanInput, device: Option<&str>) -> Result<Bean> {
+        validate(i)?;
+        let name = i.name.as_deref().map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| Invalid::new("name is required"))?;
+        let roaster_id = self.roaster_id_for(&i.roaster).await?.flatten();
+        // Defaults from the last bag of the same coffee, else 36 g / 18 g.
+        let prev = sqlx::query_as::<_, (i64, Option<i64>)>(
+            "SELECT target_g, dose_dg FROM beans WHERE name = ? AND roaster_id IS ? ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(name)
+        .bind(&roaster_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let target = i.target_g.or(prev.map(|p| p.0)).unwrap_or(36);
+        let dose = match i.dose_dg {
+            Some(d) => d,
+            None => prev.and_then(|p| p.1).or(Some(180)),
+        };
+        let id = pull_domain::new_id();
+        let t = now();
+        sqlx::query(
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(name)
+        .bind(i.origin.as_deref().unwrap_or("").trim())
+        .bind(&roaster_id)
+        .bind(target)
+        .bind(dose)
+        .bind(i.roast_date.clone().flatten())
+        .bind(i.bag_g.flatten())
+        .bind(i.url.clone().flatten())
+        .bind(i.note.as_deref().unwrap_or(""))
+        .bind(t)
+        .bind(t)
+        .execute(&self.pool)
+        .await?;
+        self.change("bean", &id, "upsert", device).await?;
+        self.bean(&id).await
+    }
+
+    pub async fn update_bean(&self, id: &str, i: &BeanInput, device: Option<&str>) -> Result<Bean> {
+        validate(i)?;
+        let cur = self.bean(id).await?.row;
+        let roaster_id = match self.roaster_id_for(&i.roaster).await? {
+            Some(r) => r,
+            None => cur.roaster_id.clone(),
+        };
+        sqlx::query(
+            "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
+        .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
+        .bind(&roaster_id)
+        .bind(i.target_g.unwrap_or(cur.target_g))
+        .bind(i.dose_dg.unwrap_or(cur.dose_dg))
+        .bind(i.roast_date.clone().unwrap_or(cur.roast_date))
+        .bind(i.bag_g.unwrap_or(cur.bag_g))
+        .bind(i.url.clone().unwrap_or(cur.url))
+        .bind(i.note.as_deref().unwrap_or(&cur.note))
+        .bind(now())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        self.change("bean", id, "upsert", device).await?;
+        self.bean(id).await
+    }
+
+    pub async fn set_archived(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
+        let t = now();
+        let res = sqlx::query("UPDATE beans SET archived_at = ?, updated_at = ? WHERE id = ?")
+            .bind(archived.then_some(t))
+            .bind(t)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        self.change("bean", id, "upsert", device).await
+    }
+
+    /// A rebuy: a new bag copied from `id` with a new roast date.
+    pub async fn rebuy_bean(&self, id: &str, roast_date: Option<String>, device: Option<&str>) -> Result<Bean> {
+        let b = self.bean(id).await?;
+        let input = BeanInput {
+            name: Some(b.row.name),
+            origin: Some(b.row.origin),
+            roaster: Some(b.roaster_name.unwrap_or_default()),
+            target_g: Some(b.row.target_g),
+            dose_dg: Some(b.row.dose_dg),
+            roast_date: Some(roast_date),
+            bag_g: Some(b.row.bag_g),
+            url: Some(b.row.url),
+            note: Some(b.row.note),
+        };
+        self.create_bean(&input, device).await
+    }
+
+    /// Delete a bag without shots; with shots it must be archived instead.
+    pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<Vec<String>> {
+        let shots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE bean_id = ?").bind(id).fetch_one(&self.pool).await?;
+        if shots > 0 {
+            return Err(Error::Conflict("This bag has shots: archive it instead.".into()));
+        }
+        let shas: Vec<String> = sqlx::query_scalar("SELECT sha256 FROM images WHERE bean_id = ?").bind(id).fetch_all(&self.pool).await?;
+        let res = sqlx::query("DELETE FROM beans WHERE id = ?").bind(id).execute(&self.pool).await?;
+        if res.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        self.change("bean", id, "delete", device).await?;
+        Ok(shas)
+    }
+}

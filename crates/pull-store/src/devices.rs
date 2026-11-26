@@ -1,0 +1,193 @@
+use pull_domain::{new_id, new_token, token_hash};
+use sqlx::FromRow;
+
+use crate::{Error, Result, Store, now};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Hub,
+    Phone,
+    Agent,
+}
+
+impl DeviceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeviceKind::Hub => "hub",
+            DeviceKind::Phone => "phone",
+            DeviceKind::Agent => "agent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Device {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub created_at: i64,
+    pub last_seen_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+impl Device {
+    pub fn kind(&self) -> DeviceKind {
+        match self.kind.as_str() {
+            "hub" => DeviceKind::Hub,
+            "phone" => DeviceKind::Phone,
+            _ => DeviceKind::Agent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Hub {
+    pub id: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub last_seen_at: Option<i64>,
+    pub tz_offset_s: i64,
+    pub tz: String,
+    pub pick_bean_id: Option<String>,
+    pub pick_at: Option<i64>,
+    pub pick_by: Option<String>,
+    pub pick_seen_at: Option<i64>,
+}
+
+const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at";
+
+impl Store {
+    /// A new device; returns it and its token (shown once, only the hash is stored).
+    pub async fn create_device(&self, kind: DeviceKind, name: &str) -> Result<(Device, String)> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 {
+            return Err(pull_domain::Invalid::new("name must be 1 to 60 characters").into());
+        }
+        let token = new_token();
+        let id = new_id();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO devices (id, kind, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(&id)
+            .bind(kind.as_str())
+            .bind(name)
+            .bind(token_hash(&token))
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+        if kind == DeviceKind::Hub {
+            sqlx::query("INSERT INTO hubs (device_id) VALUES (?)").bind(&id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok((self.device(&id).await?, token))
+    }
+
+    pub async fn device(&self, id: &str) -> Result<Device> {
+        sqlx::query_as::<_, Device>("SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    pub async fn devices(&self) -> Result<Vec<Device>> {
+        Ok(sqlx::query_as::<_, Device>(
+            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices ORDER BY kind, created_at",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// The device for a bearer token, unless revoked.
+    pub async fn device_by_token(&self, token: &str) -> Result<Option<Device>> {
+        Ok(sqlx::query_as::<_, Device>(
+            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
+        )
+        .bind(token_hash(token))
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn revoke_device(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now()).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub async fn touch_device(&self, id: &str, version: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE devices SET last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
+            .bind(now())
+            .bind(version)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn hub(&self, id: &str) -> Result<Hub> {
+        sqlx::query_as::<_, Hub>(q!("SELECT {HUB_COLS} FROM hubs h JOIN devices d ON d.id = h.device_id WHERE d.id = ?"))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    pub async fn hub_by_name(&self, name: &str) -> Result<Hub> {
+        sqlx::query_as::<_, Hub>(q!("SELECT {HUB_COLS} FROM hubs h JOIN devices d ON d.id = h.device_id WHERE d.name = ?"))
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    pub async fn hubs(&self) -> Result<Vec<Hub>> {
+        Ok(sqlx::query_as::<_, Hub>(q!(
+            "SELECT {HUB_COLS} FROM hubs h JOIN devices d ON d.id = h.device_id WHERE d.revoked_at IS NULL ORDER BY d.created_at"
+        ))
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn set_hub_tz(&self, id: &str, tz_offset_s: Option<i64>, tz: Option<&str>) -> Result<()> {
+        if let Some(tz) = tz
+            && !tz.is_empty()
+            && pull_domain::tz::Tz::parse(tz).is_none()
+        {
+            return Err(pull_domain::Invalid::new("tz must be a POSIX TZ rule like CET-1CEST,M3.5.0,M10.5.0/3").into());
+        }
+        sqlx::query("UPDATE hubs SET tz_offset_s = COALESCE(?, tz_offset_s), tz = COALESCE(?, tz) WHERE device_id = ?")
+            .bind(tz_offset_s)
+            .bind(tz)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        self.change("hub", id, "upsert", None).await
+    }
+
+    /// Set the shared pick; last change wins by `at`. Returns whether it applied.
+    pub async fn set_pick(&self, hub: &str, bean: Option<&str>, at: i64, by: Option<&str>) -> Result<bool> {
+        let res = sqlx::query(
+            "UPDATE hubs SET pick_bean_id = ?, pick_at = ?, pick_by = ?, pick_seen_at = NULL
+             WHERE device_id = ? AND (pick_at IS NULL OR pick_at <= ?)",
+        )
+        .bind(bean)
+        .bind(at)
+        .bind(by)
+        .bind(hub)
+        .bind(at)
+        .execute(&self.pool)
+        .await?;
+        if res.rows_affected() > 0 {
+            self.change("hub", hub, "upsert", by).await?;
+        }
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn mark_pick_seen(&self, hub: &str) -> Result<bool> {
+        let res = sqlx::query("UPDATE hubs SET pick_seen_at = ? WHERE device_id = ? AND pick_bean_id IS NOT NULL AND pick_seen_at IS NULL")
+            .bind(now())
+            .bind(hub)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+}

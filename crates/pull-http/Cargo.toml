@@ -1,0 +1,27 @@
+[package]
+name = "pull-http"
+description = "Axum routers: the hub API (frozen contract), the phone/web JSON API, files."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pull-domain = { workspace = true }
+pull-service = { workspace = true }
+pull-store = { workspace = true }
+pull-media = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+bytes = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+pull-core = { workspace = true }
+tower = { workspace = true }
+http-body-util = "0.1"
+image = { workspace = true }

@@ -1,0 +1,354 @@
+use pull_domain::{Ended, Source, rules};
+use sqlx::FromRow;
+
+use crate::{Error, Result, Store, now};
+
+#[derive(Debug, Clone, FromRow)]
+pub struct Brew {
+    pub id: String,
+    pub method: String,
+    pub bean_id: Option<String>,
+    pub bean_name: Option<String>,
+    pub roaster_name: Option<String>,
+    pub started_at: Option<i64>,
+    pub duration_ds: i64,
+    pub yield_dg: Option<i64>,
+    pub target_g: Option<i64>,
+    pub source: Option<String>,
+    pub ended: Option<String>,
+    pub dose_dg: Option<i64>,
+    pub grind: String,
+    pub rating: Option<i64>,
+    pub note: String,
+    pub device_id: Option<String>,
+    pub device_name: Option<String>,
+    pub device_kind: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+impl Brew {
+    /// Start time, or the server's receive time when the clock wasn't set.
+    pub fn when(&self) -> i64 {
+        self.started_at.unwrap_or(self.created_at)
+    }
+}
+
+/// A shot as a device uploads it.
+#[derive(Debug, Clone)]
+pub struct NewBrew {
+    pub id: String,
+    pub device_id: Option<String>,
+    pub started_at: Option<i64>,
+    pub duration_ds: i64,
+    pub yield_dg: Option<i64>,
+    pub target_g: Option<i64>,
+    pub bean_id: Option<String>,
+    pub source: Option<Source>,
+    pub ended: Ended,
+    pub rating: Option<i64>,
+    pub grind: Option<String>,
+    pub dose_dg: Option<i64>,
+    pub note: Option<String>,
+}
+
+/// An edit from the phone, web or MCP. `None` = unchanged.
+#[derive(Debug, Clone, Default)]
+pub struct BrewEdit {
+    pub bean_id: Option<Option<String>>,
+    pub dose_dg: Option<Option<i64>>,
+    pub grind: Option<String>,
+    pub rating: Option<Option<i64>>,
+    pub note: Option<String>,
+    pub yield_dg: Option<Option<i64>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ShotQuery {
+    pub bean_id: Option<String>,
+    /// Cursor: shots strictly before this (when, id).
+    pub before: Option<(i64, String)>,
+    pub limit: i64,
+}
+
+const SELECT: &str = "
+SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s.started_at, s.duration_ds, s.yield_dg,
+  s.target_g, s.source, s.ended, s.dose_dg, s.grind, s.rating, s.note, s.device_id, d.name AS device_name, d.kind AS device_kind,
+  s.created_at, s.updated_at, s.deleted_at
+FROM brews s
+LEFT JOIN beans b ON b.id = s.bean_id
+LEFT JOIN roasters r ON r.id = b.roaster_id
+LEFT JOIN devices d ON d.id = s.device_id";
+
+/// Outcome of a device upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Created {
+    /// Stored; `bean_missing` when the bean id was unknown and dropped.
+    New { bean_missing: bool },
+    /// This device already sent this id.
+    Again,
+}
+
+impl Store {
+    pub async fn brew(&self, id: &str) -> Result<Brew> {
+        sqlx::query_as::<_, Brew>(q!("{SELECT} WHERE s.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
+    }
+
+    /// Dose from the bean, grind from the last shot of this bag, else of the
+    /// same coffee (name + roaster).
+    pub async fn defaults_for(&self, bean_id: &str, except: &str) -> Result<(Option<i64>, String)> {
+        let row = sqlx::query_as::<_, (Option<i64>, String, Option<String>)>("SELECT dose_dg, name, roaster_id FROM beans WHERE id = ?")
+            .bind(bean_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some((dose, name, roaster)) = row else { return Ok((None, String::new())) };
+        let same_bag: Option<String> = sqlx::query_scalar(
+            "SELECT grind FROM brews WHERE bean_id = ? AND grind != '' AND id != ? AND deleted_at IS NULL
+             ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
+        )
+        .bind(bean_id)
+        .bind(except)
+        .fetch_optional(&self.pool)
+        .await?;
+        let same_coffee: Option<String> = sqlx::query_scalar(
+            "SELECT s.grind FROM brews s JOIN beans b ON b.id = s.bean_id
+             WHERE b.name = ? AND b.roaster_id IS ? AND s.grind != '' AND s.id != ? AND s.deleted_at IS NULL
+             ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1",
+        )
+        .bind(&name)
+        .bind(&roaster)
+        .bind(except)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok((dose, rules::default_grind(same_bag, same_coffee)))
+    }
+
+    /// A device upload, idempotent per device: the same id again from the
+    /// same device is `Again`; from another device a `Conflict`.
+    pub async fn create_brew(&self, b: &NewBrew) -> Result<Created> {
+        if let Some((device,)) = sqlx::query_as::<_, (Option<String>,)>("SELECT device_id FROM brews WHERE id = ?").bind(&b.id).fetch_optional(&self.pool).await? {
+            return if device == b.device_id { Ok(Created::Again) } else { Err(Error::Conflict("Shot id already used by another device.".into())) };
+        }
+        let mut bean_missing = false;
+        let bean = match &b.bean_id {
+            Some(id) if !id.is_empty() => {
+                if self.bean_exists(id).await? {
+                    Some(id.clone())
+                } else {
+                    bean_missing = true;
+                    None
+                }
+            }
+            _ => None,
+        };
+        let (dose, grind) = match &bean {
+            Some(id) => self.defaults_for(id, &b.id).await?,
+            None => (None, String::new()),
+        };
+        let t = now();
+        sqlx::query(
+            "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
+               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&b.id)
+        .bind(&bean)
+        .bind(b.started_at)
+        .bind(b.duration_ds)
+        .bind(b.yield_dg)
+        .bind(b.target_g)
+        .bind(b.source.map(Source::as_str))
+        .bind(b.ended.as_str())
+        .bind(b.dose_dg.or(dose))
+        .bind(b.grind.clone().unwrap_or(grind))
+        .bind(b.rating)
+        .bind(b.note.as_deref().unwrap_or(""))
+        .bind(&b.device_id)
+        .bind(t)
+        .bind(t)
+        .bind(b.grind.is_some() as i64)
+        .bind(b.dose_dg.is_some() as i64)
+        .execute(&self.pool)
+        .await?;
+        self.change("brew", &b.id, "upsert", b.device_id.as_deref()).await?;
+        Ok(Created::New { bean_missing })
+    }
+
+    /// The hub's own correction: bean (its done-screen swipe) and/or the late
+    /// yield. A bean change takes the new bean's dose and grind for fields
+    /// nobody typed. Only shots this device saved. Returns `bean_missing`.
+    pub async fn hub_patch(&self, device: &str, id: &str, bean: Option<Option<String>>, yield_dg: Option<i64>) -> Result<bool> {
+        let row = sqlx::query_as::<_, (Option<String>, i64, i64)>("SELECT device_id, grind_set_by_hand, dose_set_by_hand FROM brews WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some((Some(owner), grind_hand, dose_hand)) = row else { return Err(Error::NotFound) };
+        if owner != device {
+            return Err(Error::NotFound);
+        }
+        let mut bean_missing = false;
+        if let Some(bean) = bean {
+            let bean = match bean {
+                Some(b) if !b.is_empty() => {
+                    if self.bean_exists(&b).await? {
+                        Some(b)
+                    } else {
+                        bean_missing = true;
+                        None
+                    }
+                }
+                _ => None,
+            };
+            let (dose, grind) = match &bean {
+                Some(b) => self.defaults_for(b, id).await?,
+                None => (None, String::new()),
+            };
+            sqlx::query(
+                "UPDATE brews SET bean_id = ?,
+                   dose_dg = CASE WHEN ? THEN dose_dg ELSE ? END,
+                   grind = CASE WHEN ? THEN grind ELSE ? END,
+                   updated_at = ? WHERE id = ?",
+            )
+            .bind(&bean)
+            .bind(dose_hand != 0)
+            .bind(dose)
+            .bind(grind_hand != 0)
+            .bind(grind)
+            .bind(now())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        }
+        if let Some(y) = yield_dg {
+            sqlx::query("UPDATE brews SET yield_dg = ?, updated_at = ? WHERE id = ?").bind(y).bind(now()).bind(id).execute(&self.pool).await?;
+        }
+        self.change("brew", id, "upsert", Some(device)).await?;
+        Ok(bean_missing)
+    }
+
+    /// An edit from the phone, web or MCP. A bean correction fills dose and
+    /// grind from the new bean only where nobody typed a value.
+    pub async fn edit_brew(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {
+        let cur = self.brew(id).await?;
+        // Reads first: the transaction below holds the only connection in tests.
+        let defaults = match &e.bean_id {
+            Some(Some(b)) => {
+                if !self.bean_exists(b).await? {
+                    return Err(pull_domain::Invalid::new("unknown bean").into());
+                }
+                Some(self.defaults_for(b, id).await?)
+            }
+            Some(None) => Some((None, String::new())),
+            None => None,
+        };
+        let mut tx = self.pool.begin().await?;
+        if let (Some(bean), Some((dose, grind))) = (&e.bean_id, defaults) {
+            sqlx::query(
+                "UPDATE brews SET bean_id = ?,
+                   dose_dg = CASE WHEN dose_set_by_hand = 1 THEN dose_dg ELSE ? END,
+                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?",
+            )
+            .bind(bean)
+            .bind(dose)
+            .bind(grind)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(d) = e.dose_dg {
+            if let Some(v) = d
+                && !(0..=400).contains(&v)
+            {
+                return Err(pull_domain::Invalid::new("dose must be 0 to 40.0 g").into());
+            }
+            sqlx::query("UPDATE brews SET dose_dg = ?, dose_set_by_hand = 1 WHERE id = ?").bind(d).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(g) = &e.grind {
+            if g.chars().count() > 40 {
+                return Err(pull_domain::Invalid::new("grind must be at most 40 characters").into());
+            }
+            sqlx::query("UPDATE brews SET grind = ?, grind_set_by_hand = 1 WHERE id = ?").bind(g.trim()).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(r) = e.rating {
+            if let Some(v) = r {
+                pull_domain::Rating::new(v)?;
+            }
+            sqlx::query("UPDATE brews SET rating = ? WHERE id = ?").bind(r).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(n) = &e.note {
+            if n.chars().count() > 2000 {
+                return Err(pull_domain::Invalid::new("note must be at most 2000 characters").into());
+            }
+            sqlx::query("UPDATE brews SET note = ? WHERE id = ?").bind(n).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(y) = e.yield_dg {
+            sqlx::query("UPDATE brews SET yield_dg = ? WHERE id = ?").bind(y).bind(id).execute(&mut *tx).await?;
+        }
+        sqlx::query("UPDATE brews SET updated_at = ? WHERE id = ?").bind(now()).bind(&cur.id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        self.change("brew", id, "upsert", device).await?;
+        self.brew(id).await
+    }
+
+    pub async fn delete_brew(&self, id: &str, undo: bool, device: Option<&str>) -> Result<()> {
+        let res = sqlx::query("UPDATE brews SET deleted_at = ?, updated_at = ? WHERE id = ?")
+            .bind((!undo).then(now))
+            .bind(now())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if res.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        self.change("brew", id, if undo { "upsert" } else { "delete" }, device).await
+    }
+
+    /// Shots, newest first, not deleted.
+    pub async fn shots(&self, q: &ShotQuery) -> Result<Vec<Brew>> {
+        let mut sql = format!("{SELECT} WHERE s.deleted_at IS NULL AND s.method = 'espresso'");
+        if q.bean_id.is_some() {
+            sql.push_str(" AND s.bean_id = ?");
+        }
+        if q.before.is_some() {
+            sql.push_str(" AND (COALESCE(s.started_at, s.created_at), s.id) < (?, ?)");
+        }
+        sql.push_str(" ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.id DESC LIMIT ?");
+        let mut query = sqlx::query_as::<_, Brew>(sqlx::AssertSqlSafe(sql));
+        if let Some(b) = &q.bean_id {
+            query = query.bind(b);
+        }
+        if let Some((w, id)) = &q.before {
+            query = query.bind(*w).bind(id);
+        }
+        Ok(query.bind(if q.limit > 0 { q.limit } else { 50 }).fetch_all(&self.pool).await?)
+    }
+
+    /// A hub-saved shot matching a phone's view of it: identical duration,
+    /// start within `window_s` (or, without a start, received within it).
+    pub async fn match_shots(&self, duration_ds: i64, started_at: Option<i64>, ended_after: Option<i64>, window_s: i64) -> Result<Vec<Brew>> {
+        let window = window_s.clamp(0, 600);
+        let rows = if let Some(t) = started_at {
+            sqlx::query_as::<_, Brew>(q!(
+                "{SELECT} WHERE s.deleted_at IS NULL AND s.duration_ds = ? AND s.started_at BETWEEN ? AND ? AND d.kind = 'hub' ORDER BY s.started_at"
+            ))
+            .bind(duration_ds)
+            .bind(t - window)
+            .bind(t + window)
+            .fetch_all(&self.pool)
+            .await?
+        } else if let Some(t) = ended_after {
+            sqlx::query_as::<_, Brew>(q!(
+                "{SELECT} WHERE s.deleted_at IS NULL AND s.duration_ds = ? AND s.created_at BETWEEN ? AND ? AND d.kind = 'hub' ORDER BY s.created_at"
+            ))
+            .bind(duration_ds)
+            .bind(t)
+            .bind(t + window)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            Vec::new()
+        };
+        Ok(rows)
+    }
+}

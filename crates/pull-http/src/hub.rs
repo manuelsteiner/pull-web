@@ -1,0 +1,161 @@
+//! `/hub/*`: the contract in pull-hub/docs/hub-api.md. Status codes, field
+//! names and the event stream format must not change.
+
+use std::{convert::Infallible, time::Duration};
+
+use axum::{
+    Json, Router,
+    body::{Body, Bytes},
+    extract::{FromRequestParts, Path, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    response::{IntoResponse, Response},
+    routing::{get, patch, post, put},
+};
+use pull_service::{Device, DeviceKind, Event, HubShot, Pull, ShotOutcome};
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep_until};
+
+use crate::ApiError;
+
+pub fn router() -> Router<Pull> {
+    Router::new()
+        .route("/hub/state", get(state))
+        .route("/hub/shots", post(create_shot))
+        .route("/hub/shots/{id}", patch(patch_shot))
+        .route("/hub/events", get(events))
+        .route("/hub/beans/{id}/image", get(bean_image))
+        .route("/hub/pick", put(put_pick))
+}
+
+/// The hub for `Authorization: Bearer <hub token>`, or a 401.
+pub struct HubAuth(pub Device);
+
+impl FromRequestParts<Pull> for HubAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, pull: &Pull) -> Result<Self, ApiError> {
+        let token = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .ok_or_else(|| ApiError::unauthorized("Missing bearer token."))?;
+        match pull.device_by_token(token).await? {
+            Some(d) if d.kind() == DeviceKind::Hub => Ok(HubAuth(d)),
+            _ => Err(ApiError::unauthorized("Unknown hub token.")),
+        }
+    }
+}
+
+/// A JSON body; anything unreadable is a 400 (the hub's queue then drops it).
+async fn json_body(body: Bytes) -> Result<Value, ApiError> {
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(&body).map_err(|_| ApiError::bad("Body must be JSON."))
+}
+
+async fn state(State(pull): State<Pull>, HubAuth(hub): HubAuth, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let fw = headers.get("X-Firmware-Version").and_then(|v| v.to_str().ok());
+    let st = pull.hub_state(&hub, fw).await?;
+    Ok(Json(serde_json::to_value(st).map_err(|_| ApiError::bad("state"))?))
+}
+
+async fn create_shot(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Response, ApiError> {
+    let body = json_body(body).await?;
+    let shot = HubShot::parse(&hub, &body)?;
+    Ok(match pull.hub_create_shot(shot).await? {
+        ShotOutcome::Created { id, bean_missing } => {
+            (StatusCode::CREATED, Json(json!({ "id": id, "created": true, "bean_missing": bean_missing }))).into_response()
+        }
+        ShotOutcome::Again { id } => (StatusCode::OK, Json(json!({ "id": id, "created": false }))).into_response(),
+    })
+}
+
+async fn patch_shot(State(pull): State<Pull>, HubAuth(hub): HubAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
+    // 404 before validation: a shot that isn't this hub's doesn't exist for it.
+    match pull.shot(&id).await {
+        Ok(s) if s.device_id.as_deref() == Some(hub.id.as_str()) => {}
+        _ => return Err(ApiError::not_found("Unknown shot.")),
+    }
+    let body = json_body(body).await?;
+    let missing = pull.hub_patch_shot(&hub, &id, &body).await?;
+    Ok(Json(json!({ "id": id, "bean_missing": missing })))
+}
+
+async fn put_pick(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Json<Value>, ApiError> {
+    let body = json_body(body).await?;
+    Ok(Json(pull.hub_put_pick(&hub, &body).await?))
+}
+
+async fn bean_image(State(pull): State<Pull>, HubAuth(_): HubAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    let bean = pull.bean(&id).await.map_err(|_| ApiError::not_found("Unknown bean."))?;
+    let cutout = bean.cutout_id.ok_or_else(|| ApiError::not_found("No image."))?;
+    let img = pull.image(&cutout).await?;
+    let (bytes, _) = pull.image_bytes(&img, Some(pull_media::Variant::Hub)).await?;
+    let mut h = HeaderMap::new();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+    Ok((h, bytes).into_response())
+}
+
+/// Server-sent events: `retry: 3000`, then `event: state` with the version
+/// whenever it changes, `: ping` after 15 s of silence; ends after 10 minutes.
+async fn events(State(pull): State<Pull>, HubAuth(hub): HubAuth) -> Response {
+    let mut rx = pull.subscribe();
+    let (tx, body_rx) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(8);
+    tokio::spawn(async move {
+        pull.hub_stream(&hub.id, true);
+        let end = Instant::now() + Duration::from_secs(600);
+        let send = |s: String| {
+            let tx = tx.clone();
+            async move { tx.send(Ok(Bytes::from(s))).await.is_ok() }
+        };
+        let mut last = String::new();
+        let mut alive = send("retry: 3000\n\n".into()).await;
+        let mut last_write = Instant::now();
+        let mut recheck = Instant::now();
+        while alive && Instant::now() < end {
+            if let Ok(st) = pull.hub_state_body(&hub.id).await
+                && st.version != last
+            {
+                last = st.version;
+                alive = send(format!("event: state\ndata: {}\n\n", json!({ "version": last }))).await;
+                last_write = Instant::now();
+            }
+            recheck = recheck.max(Instant::now()) + Duration::from_secs(30);
+            // Wait for an event that can change the state, a ping, the safety recheck, or the end.
+            loop {
+                let ping_at = last_write + Duration::from_secs(15);
+                let wake = ping_at.min(recheck).min(end);
+                tokio::select! {
+                    ev = rx.recv() => match ev {
+                        Ok(Event::BeanChanged(_) | Event::ShotCreated(_) | Event::ShotChanged(_)) => break,
+                        Ok(Event::PickChanged(h)) if h == hub.id => break,
+                        Ok(_) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
+                        Err(_) => { alive = false; break }
+                    },
+                    _ = sleep_until(wake) => {
+                        if Instant::now() >= ping_at && Instant::now() < recheck && Instant::now() < end {
+                            alive = send(": ping\n\n".into()).await;
+                            last_write = Instant::now();
+                            if !alive { break }
+                            continue;
+                        }
+                        break;
+                    }
+                    _ = tx.closed() => { alive = false; break }
+                }
+            }
+        }
+        pull.hub_stream(&hub.id, false);
+    });
+    let stream = tokio_stream::wrappers::ReceiverStream::new(body_rx);
+    let mut h = HeaderMap::new();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert("X-Accel-Buffering", HeaderValue::from_static("no"));
+    (StatusCode::OK, h, Body::from_stream(stream)).into_response()
+}
