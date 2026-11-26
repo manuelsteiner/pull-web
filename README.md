@@ -62,6 +62,17 @@ Other commands (`pull-server --help`):
 | `backup <file>` | (`VACUUM INTO`) |
 | `seed` | |
 
+## Docker Compose (the web VM)
+
+```sh
+docker compose up -d --build        # data in ./data (owned by uid 1000)
+docker compose exec pull pull-server backup /data/backup-$(date +%F).db
+```
+
+Set `PULL_PUBLIC_URL` in `compose.yaml` to the address the TLS proxy serves.
+The image build drops the `pull-core` test dependency (it lives in
+`../pull-hub`), so run `cargo test` outside Docker.
+
 ## Test instance (Incus)
 
 Container `pull-web` (Debian 13), data and binary on the host in
@@ -114,4 +125,4 @@ Built:
 
 Not yet (see docs/): APNs, a stats page across bags, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
-reads (everything is sqlx for now), Docker Compose.
+reads (everything is sqlx for now).

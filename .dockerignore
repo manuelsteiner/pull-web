@@ -1,0 +1,6 @@
+target
+dev-data
+data
+.git
+*.db
+*.db-*
