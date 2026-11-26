@@ -278,3 +278,38 @@ async fn stats_over_every_bag() {
     let (_, all) = call(&app, "GET", "/api/v1/stats", Some(&token), None).await;
     assert_eq!(all["summary"]["shots"], 3);
 }
+
+#[tokio::test]
+async fn machines_and_their_token() {
+    let (app, pull) = setup().await;
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (_, agent) = pull.create_device(pull_service::DeviceKind::Agent, "Assistant").await.unwrap();
+    let token = "x".repeat(64);
+
+    let (s, e) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(json!({"name": "Micra", "ble_token": "too short"}))).await;
+    assert_eq!(s, 400);
+    assert!(!e.to_string().contains("too short"), "{e}");
+
+    let (s, m) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(json!({"name": "Micra", "model": "Linea Micra", "serial": "MR000000", "ble_token": token}))).await;
+    assert_eq!(s, 201, "{m}");
+    assert_eq!(m["has_ble_token"], true);
+    assert!(m.get("ble_token").is_none());
+    let id = m["id"].as_str().unwrap().to_owned();
+
+    let (_, list) = call(&app, "GET", "/api/v1/machines", Some(&phone), None).await;
+    assert_eq!(list[0]["name"], "Micra");
+    assert!(!list.to_string().contains(&token));
+
+    let (s, t) = call(&app, "GET", &format!("/api/v1/machines/{id}/ble-token"), Some(&phone), None).await;
+    assert_eq!((s, t["ble_token"].as_str()), (200, Some(token.as_str())));
+
+    // An assistant token never gets near it.
+    for (m, p) in [("GET", "/api/v1/machines".to_owned()), ("GET", format!("/api/v1/machines/{id}/ble-token"))] {
+        assert_eq!(call(&app, m, &p, Some(&agent), None).await.0, 403, "{p}");
+    }
+
+    let (s, m) = call(&app, "PATCH", &format!("/api/v1/machines/{id}"), Some(&phone), Some(json!({"ble_token": null}))).await;
+    assert_eq!((s, &m["has_ble_token"]), (200, &json!(false)));
+    assert_eq!(call(&app, "DELETE", &format!("/api/v1/machines/{id}"), Some(&phone), None).await.0, 204);
+    assert_eq!(call(&app, "GET", &format!("/api/v1/machines/{id}/ble-token"), Some(&phone), None).await.0, 404);
+}

@@ -133,6 +133,7 @@ async fn events(State(pull): State<Pull>, HubAuth(hub): HubAuth) -> Response {
                     ev = rx.recv() => match ev {
                         Ok(Event::BeanChanged(_) | Event::ShotCreated(_) | Event::ShotChanged(_)) => break,
                         Ok(Event::PickChanged(h)) if h == hub.id => break,
+                        Ok(Event::MachineChanged(_)) => break,
                         Ok(_) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
                         Err(_) => { alive = false; break }

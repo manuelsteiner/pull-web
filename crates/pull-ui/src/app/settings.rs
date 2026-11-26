@@ -2,6 +2,7 @@
 //! appearance). Who you are and how you sign in is in Account.
 
 pub mod hubs;
+pub mod machines;
 pub mod pair;
 
 use serde::Deserialize;
@@ -31,6 +32,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let token = query_params::<TokenQuery>(cx)?.clone().token.and_then(|k| take_token(&k));
     let zone = p.time_zone().await;
     let hubs = p.hubs().await?;
+    let machines = p.machines().await?;
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let (phones, agents): (Vec<pull_service::Device>, Vec<pull_service::Device>) = devices.into_iter().partition(|d| d.kind == "phone");
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
@@ -78,6 +80,53 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             zone_select(id: "hub-zone", name: "zone", selected: zone.clone())
                         </div>
                         <div class="actions"><button class="pill main" type="submit">"Add hub"</button></div>
+                    </form>
+                </details>
+            </section>
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "machine") "Machines"</h2></div>
+                if machines.is_empty() {
+                    <p class="secondary">"Add your espresso machine and its BLE token, so the hub and the app can talk to it."</p>
+                }
+                <ul class="list">
+                    for m in &machines {
+                        <li>
+                            <a href=(format!("/settings/machines/{}", m.id))>
+                                <span class="what"><span>(&m.name)</span>
+                                    <span class="secondary">
+                                        if !m.model.is_empty() { (&m.model) " · " }
+                                        if m.ble_token.is_some() { <span class="dot green"></span> "Token set" } else { <span class="dot amber"></span> "No token" }
+                                    </span>
+                                </span>
+                                icon(name: "next")
+                            </a>
+                        </li>
+                    }
+                </ul>
+                <details class="add">
+                    <summary class="pill small">icon(name: "plus") "Add a machine"</summary>
+                    <form class="form" method="post" action="/settings/add-machine">
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="m-name">"Name"</label>
+                                <input id="m-name" name="name" required="" maxlength="60" placeholder="Micra">
+                            </div>
+                            <div class="field">
+                                <label for="m-model">"Model"</label>
+                                <input id="m-model" name="model" maxlength="60" value="Linea Micra">
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="m-serial">"Serial number"</label>
+                            <input id="m-serial" name="serial" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                        </div>
+                        <div class="field">
+                            <label for="m-token">"BLE token"</label>
+                            crate::ui::ble_token_input(id: "m-token", required: false)
+                            <span class="help">"From Apollo 2's lmtoken. Only the hub and the app get it; it changes only when the machine is paired again. Can be added later."</span>
+                        </div>
+                        <div class="actions"><button class="pill main" type="submit">"Add machine"</button></div>
                     </form>
                 </details>
             </section>
@@ -235,6 +284,28 @@ pub async fn add_hub(cx: &Cx, Form(f): Form<AddHubForm>) -> Result<SeeOther> {
             let key = stash_token(&d.name, token);
             Ok(see_other(format!("/settings/hubs/{}?token={key}", d.id)))
         }
+        Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AddMachineForm {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    serial: String,
+    #[serde(default)]
+    ble_token: String,
+}
+
+#[route(POST "./add-machine")]
+pub async fn add_machine(cx: &Cx, Form(f): Form<AddMachineForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)) };
+    match pull(cx).create_machine(&input).await {
+        Ok(m) => Ok(see_other(format!("/settings/machines/{}?saved=Machine+added", m.id))),
         Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
     }
 }

@@ -15,6 +15,8 @@ pub struct HubState {
     pub tz: String,
     pub beans: Vec<StateBean>,
     pub pick: Option<StatePick>,
+    /// The machine this hub controls, with its BLE token (null without one).
+    pub machine: Option<StateMachine>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +28,22 @@ pub struct StateBean {
     pub added_at: i64,
     pub last_pulled_at: Option<i64>,
     pub image: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct StateMachine {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    pub serial: String,
+    /// Secret; the hub keeps a copy and never sends it back.
+    pub ble_token: Option<String>,
+}
+
+impl std::fmt::Debug for StateMachine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StateMachine").field("id", &self.id).field("name", &self.name).field("ble_token", &self.ble_token.as_ref().map(|_| "<set>")).finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,7 +145,8 @@ impl Pull {
             })
             .collect();
         let pick = hub.pick_bean_id.clone().map(|bean_id| StatePick { bean_id, at: hub.pick_at });
-        let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick };
+        let machine = self.hub_machine(hub.machine_id.as_deref()).await?.map(|m| StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token });
+        let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick, machine };
         let mut v = serde_json::to_value(&st).map_err(|e| Error::Internal(e.to_string()))?;
         if let Some(o) = v.as_object_mut() {
             o.remove("version");

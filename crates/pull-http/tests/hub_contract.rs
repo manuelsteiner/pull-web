@@ -410,3 +410,41 @@ async fn a_web_bean_correction_keeps_typed_values() {
     // Dose was never typed: it follows the new bean. Grind was typed: it stays.
     assert_eq!((s.dose_dg, s.grind.as_str()), (Some(200), "2.0"));
 }
+
+/// The machine and its BLE token ride along in the state; the hub's parser
+/// still reads it, and a new token changes the version (the hub refetches).
+#[tokio::test]
+async fn the_state_carries_the_machine_token() {
+    let t = setup().await;
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(v["machine"], Value::Null);
+    let before = t.state(&t.kitchen).await.version;
+
+    let token = "k".repeat(64);
+    let m = t
+        .pull
+        .create_machine(&pull_service::MachineInput { name: Some("Micra".into()), model: Some("Linea Micra".into()), ble_token: Some(Some(token.clone())), ..Default::default() })
+        .await
+        .unwrap();
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(v["machine"]["id"], m.id.as_str());
+    assert_eq!(v["machine"]["ble_token"], token.as_str());
+    let with = t.state(&t.kitchen).await.version;
+    assert_ne!(before, with);
+
+    t.pull.update_machine(&m.id, &pull_service::MachineInput { ble_token: Some(Some("n".repeat(64))), ..Default::default() }).await.unwrap();
+    assert_ne!(t.state(&t.kitchen).await.version, with);
+
+    // Two machines: only a hub that picked one gets it.
+    let other = t.pull.create_machine(&pull_service::MachineInput { name: Some("Second".into()), ..Default::default() }).await.unwrap();
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["machine"], Value::Null);
+    t.pull.set_hub_machine(&t.kitchen_id, Some(&other.id)).await.unwrap();
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!((v["machine"]["name"].as_str(), &v["machine"]["ble_token"]), (Some("Second"), &Value::Null));
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.office), None).await;
+    assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["machine"], Value::Null);
+}

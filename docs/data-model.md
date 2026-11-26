@@ -266,6 +266,37 @@ time). It is an additive field in `/hub/state`, which today's firmware
 ignores, so it can land before the hub reads it. The hub-side spec comes
 first, in pull-hub's `docs/hub-api.md`.
 
+### Machines (built 26 Nov)
+
+```sql
+CREATE TABLE machines (
+  id            TEXT PRIMARY KEY CHECK (length(id) = 15),
+  name          TEXT NOT NULL,             -- 'Micra'
+  model         TEXT NOT NULL DEFAULT '',  -- 'Linea Micra'
+  serial        TEXT NOT NULL DEFAULT '',
+  ble_token     TEXT CHECK (ble_token IS NULL OR length(ble_token) = 64),
+  token_set_at  INTEGER,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+ALTER TABLE hubs ADD COLUMN machine_id TEXT REFERENCES machines(id) ON DELETE SET NULL;
+```
+
+The BLE token is what every controller (hub, iOS app) needs to talk to the
+La Marzocco Micra over Bluetooth, and the Micra doesn't hand it out
+(pull-hub `docs/micra.md`, "Where things live"). The owner pastes it in
+Settings → Machines; it comes from Apollo 2's `lmtoken` and only changes
+when the machine is paired again. It is a secret: the web never shows it
+back, lists and the event stream carry only `has_ble_token`, `Debug`
+redacts it, and only the hub (`/hub/state` `machine`) and phone tokens
+(`GET /api/v1/machines/{id}/ble-token`) can read it. Assistant tokens get
+a 403. A hub with no `machine_id` gets the only machine if there is
+exactly one.
+
+Not stored here: the machine's own settings (coffee temperature, steam,
+smart standby) live on the Micra and are read and written there, and the
+hub's Wi-Fi, server URL and hub token stay on the hub.
+
 ## Rules (all in `pull-domain`)
 
 - **Dose default**: a new shot (or a bean correction) copies the bean's

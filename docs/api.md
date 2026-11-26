@@ -17,7 +17,7 @@ ids 15 characters `[a-z0-9]`.
 
 | Route | pull-web notes |
 |---|---|
-| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). |
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). |
 | `PATCH /hub/shots/{id}` | `bean_id` and/or `yield_dg`; `200 {"id", "bean_missing"}`, `400`, `404` when the id is not one this hub saved (`device_id`). |
@@ -353,19 +353,26 @@ DELETE /images/{id}
 GET    /roasters                  POST {name, url}; PATCH /roasters/{id}; DELETE (409 while used)
 POST   /shots/{id}/delete         soft delete; POST /shots/{id}/restore undoes it
 POST   /hubs                      {name, time_zone (IANA)} → 201 {id, name, token}
-PATCH  /hubs/{id}                 {name, time_zone}; DELETE removes the hub
+PATCH  /hubs/{id}                 {name, time_zone, machine_id (null: the only machine)}; DELETE removes the hub
 POST   /hubs/{id}/token           a new token (the old one stops working)
 DELETE /hubs/{id}/pick            clear the pick
 GET    /devices                   POST {name, kind: phone|agent} → 201 with token; DELETE /devices/{id} revokes
 POST   /pairing-codes             → 201 {code, expires_at}: pair another phone
 GET    /settings                  {time_zone}; PATCH {time_zone}
 GET    /time-zones                [{name, city, region}]
+GET    /machines                  phone only (assistant tokens: 403): [{id, name, model, serial, has_ble_token, token_set_at}], never the token
+POST   /machines                  {name, model, serial, ble_token} → 201; PATCH /machines/{id} same fields, ble_token null clears; DELETE → 204
+GET    /machines/{id}/ble-token   phone only: {id, ble_token, token_set_at}, Cache-Control: no-store; the app fetches it after sign-in
 GET    /stats?days=90             every bag: summary, coffee_g, shots per week (month past 26 weeks), shots by hour, rating by days off roast, per-bag lines; no days = all
 GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot)
 ```
 
 Shot deletes use `POST …/delete` rather than `DELETE /shots/{id}` so a
 restore has its own verb. Photo order keeps only the cover for now.
+
+The event stream sends `machine.changed {id}` (never the token) when a
+machine, its token or a hub's machine changes; the app fetches the token
+again.
 
 ### Web Push (built 26 Nov)
 

@@ -43,6 +43,9 @@ pub fn router() -> Router<Pull> {
         .route("/pairing-codes", post(pairing_code))
         .route("/settings", get(settings).patch(update_settings))
         .route("/time-zones", get(time_zones))
+        .route("/machines", get(machines).post(create_machine))
+        .route("/machines/{id}", axum::routing::patch(update_machine).delete(delete_machine))
+        .route("/machines/{id}/ble-token", get(machine_token))
         .route("/stats", get(overview))
         .route("/stats/beans/{id}", get(bean_stats))
 }
@@ -253,8 +256,12 @@ async fn update_hub(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Stri
     if let Some(Some(zone)) = field::<String>(b, "time_zone")? {
         pull.set_hub_zone(&h.id, &zone).await?;
     }
+    // null: the only machine, if there is one.
+    if let Some(m) = field::<String>(b, "machine_id")? {
+        pull.set_hub_machine(&h.id, m.as_deref().filter(|m| !m.is_empty())).await?;
+    }
     let h = pull.hub(&id).await?;
-    Ok(Json(json!({ "id": h.id, "name": h.name, "time_zone": h.tz_name, "tz": h.tz })))
+    Ok(Json(json!({ "id": h.id, "name": h.name, "time_zone": h.tz_name, "tz": h.tz, "machine_id": h.machine_id })))
 }
 
 async fn remove_hub(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
@@ -337,6 +344,56 @@ fn summary_json(s: &Summary) -> Value {
         "shots": s.shots, "time_s": s.time_s, "ratio": s.ratio, "rating": s.rating, "rated": s.rated,
         "grind": s.grind.map(|(a, b)| json!({ "min": a, "max": b })),
     })
+}
+
+/// Machines are the owner's phones' business only: an assistant token gets a 403.
+fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
+    if d.kind() == DeviceKind::Phone { Ok(()) } else { Err(ApiError(StatusCode::FORBIDDEN, "Only the app can do this.".into())) }
+}
+
+/// A machine without its token: lists never carry it.
+fn machine_json(m: &pull_service::Machine) -> Value {
+    json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at, "created_at": m.created_at, "updated_at": m.updated_at })
+}
+
+fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, ApiError> {
+    Ok(pull_service::MachineInput {
+        name: field::<String>(b, "name")?.map(Option::unwrap_or_default),
+        model: field::<String>(b, "model")?.map(Option::unwrap_or_default),
+        serial: field::<String>(b, "serial")?.map(Option::unwrap_or_default),
+        ble_token: field::<String>(b, "ble_token")?,
+    })
+}
+
+async fn machines(State(pull): State<Pull>, ClientAuth(d): ClientAuth) -> Result<Json<Value>, ApiError> {
+    phone_only(&d)?;
+    Ok(Json(json!(pull.machines().await?.iter().map(machine_json).collect::<Vec<_>>())))
+}
+
+async fn create_machine(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(v): Json<Value>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let m = pull.create_machine(&machine_input(body_object(&v)?)?).await?;
+    Ok((StatusCode::CREATED, Json(machine_json(&m))).into_response())
+}
+
+async fn update_machine(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    phone_only(&d)?;
+    Ok(Json(machine_json(&pull.update_machine(&id, &machine_input(body_object(&v)?)?).await?)))
+}
+
+async fn delete_machine(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    phone_only(&d)?;
+    pull.delete_machine(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The secret itself, on its own path so nothing else ever carries it.
+async fn machine_token(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let m = pull.machine(&id).await?;
+    let mut r = Json(json!({ "id": m.id, "ble_token": m.ble_token, "token_set_at": m.token_set_at })).into_response();
+    r.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    Ok(r)
 }
 
 #[derive(Deserialize)]

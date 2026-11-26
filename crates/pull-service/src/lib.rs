@@ -13,6 +13,7 @@ mod oidc;
 mod passkey;
 mod push;
 mod stats;
+mod machines;
 
 use std::{path::Path, sync::Arc};
 
@@ -27,6 +28,8 @@ pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
 pub use push::Notice;
 pub use pull_store::PushSubscription;
+pub use machines::{MachineInput, check_ble_token};
+pub use pull_store::Machine;
 pub use stats::{AgeBucket, BeanLine, BeanStats, Day, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
@@ -51,6 +54,8 @@ pub enum Event {
     PickChanged(String),
     PickSeen(String),
     HubOnline(String, bool),
+    /// A machine, its token, or a hub's machine changed (the hub state carries it).
+    MachineChanged(String),
 }
 
 #[derive(Debug, thiserror::Error)]

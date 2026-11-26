@@ -54,9 +54,10 @@ pub struct Hub {
     pub pick_at: Option<i64>,
     pub pick_by: Option<String>,
     pub pick_seen_at: Option<i64>,
+    pub machine_id: Option<String>,
 }
 
-const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.tz_name, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at";
+const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.tz_name, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at, h.machine_id";
 
 impl Store {
     /// A new device; returns it and its token (shown once, only the hash is stored).

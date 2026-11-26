@@ -209,6 +209,21 @@ pub async fn password_input(cx: &Cx, id: &'static str, autocomplete: &'static st
     })
 }
 
+/// The BLE token field: never filled in, never shown back.
+#[component]
+pub async fn ble_token_input(cx: &Cx, id: &'static str, required: bool) -> Result<impl View> {
+    Ok(view! {
+        <div class="pw">
+            <input id=(id) name="ble_token" type="password" autocomplete="off" data-1p-ignore="" data-lpignore="true" required=(required) minlength="64" maxlength="64"
+                autocapitalize="none" spellcheck="false" placeholder="64 characters">
+            <button type="button" class="eye" aria-controls=(id) aria-label="Show token" aria-pressed="false" hidden="">
+                <svg class="open" viewBox="0 0 24 24" aria-hidden="true"><path d=(EYE)></path><circle cx="12" cy="12" r="3"></circle></svg>
+                <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d=(EYE)></path><circle cx="12" cy="12" r="3"></circle><path d="M4 4 L20 20"></path></svg>
+            </button>
+        </div>
+    })
+}
+
 /// Line icons in the hub's style: 24 box, 1.5 stroke, round ends, currentColor.
 pub fn icon_paths(name: &str) -> &'static str {
     match name {
@@ -228,6 +243,7 @@ pub fn icon_paths(name: &str) -> &'static str {
         "rebuy" => r#"<path d="M5 12a7 7 0 0 1 12-4.9M19 12a7 7 0 0 1-12 4.9"/><path d="M17.5 3.5v4h-4M6.5 20.5v-4h4"/>"#,
         "signout" => r#"<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>"#,
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
+        "machine" => r#"<path d="M5 4.5h14v4H5z"/><path d="M6.5 8.5v11h11v-11"/><path d="M10 11.5h4l-.5 3h-3z"/><path d="M9 19.5h6"/>"#,
         "hub" => r#"<rect x="5" y="3.5" width="14" height="17" rx="4"/><path d="M10 15.5h4"/>"#,
         "phone" => r#"<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>"#,
         "agent" => r#"<path d="M12 3.5v3M7 8.5h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"/><circle cx="9.5" cy="13.5" r="1"/><circle cx="14.5" cy="13.5" r="1"/>"#,
