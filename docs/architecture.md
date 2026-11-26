@@ -46,7 +46,7 @@ A Cargo workspace in `pull-web/`, edition 2024.
 | `pull-service` | Use cases: `HubService` (state, create/patch shot), `BeanService`, `ShotService`, `PickService`, `DeviceService` (tokens, pairing), `MediaService`. Authorization lives here. Emits `DomainEvent`s on a `tokio::sync::broadcast` bus after commit. | domain, store, media, push | axum, topcoat |
 | `pull-http` | Axum routers: `hub` (the contract), `api` (v1 JSON, SSE), `files`. Auth extractors (hub token, device token, web session cookie). | service | topcoat |
 | `pull-ui` | Topcoat app: pages, components, shards, live regions. Calls `pull-service`. | service, `topcoat = "=0.12.1"` | sqlx, axum internals |
-| `pull-mcp` | MCP server (`rmcp`, Streamable HTTP) at `/mcp`: bean, shot and hub tools over `pull-service` ([mcp.md](mcp.md)). | service, `rmcp` | sqlx, topcoat |
+| `pull-mcp` | MCP server (`rmcp`, Streamable HTTP) at `/mcp`: bean, shot and hub tools over `pull-service`, plus the OAuth authorization server endpoints it needs ([mcp.md](mcp.md)). | service, `rmcp` | sqlx, topcoat |
 | `pull-push` | APNs client (token auth with a `.p8` key, HTTP/2), Live Activity payloads. Later. | an APNs crate or `reqwest` with HTTP/2 | |
 | `pull-server` | `main`: config, opens the store, runs migrations, builds the Axum router with Topcoat as fallback, spawns background tasks. CLI subcommands (below). | everything | |
 
@@ -265,7 +265,11 @@ Both stages:
 - **Ports**: one HTTP port. The hub talks plain HTTP on the LAN, as today.
   Browsers, the phone and MCP clients go through the reverse proxy with TLS
   on a host name (passkeys, OIDC and iOS need HTTPS).
-- **Outside the home**: not exposed; the phone is always on the VPN.
+- **Outside the home**: the hub, phone and web APIs are not exposed; the
+  phone is always on the VPN. The exception is the MCP connector: claude.ai
+  connects from Anthropic's cloud, so `/mcp` and the OAuth endpoints need a
+  public route on the existing TLS host name (you set it up; Q25), see
+  [mcp.md](mcp.md#exposure).
 - **Config**: a TOML file plus env vars for secrets (session key, OIDC
   client secret, APNs key path, team and key ids).
 

@@ -24,6 +24,9 @@ ids 15 characters `[a-z0-9]`.
 | `GET /hub/events` | `retry: 3000`, `event: state` + `{"version"}` on change, `: ping` after 15 s idle, ends after 10 minutes. Event-driven instead of a 1 s poll. |
 | `PUT /hub/pick` *(new, next hub release)* | The hub posts its swipe: `{"bean_id": "…", "at": 1795158000}` (`at` in the hub's clock, which it sets from `server_time`). Last change wins: if `at` is older than the stored pick, `200 {"applied": false, "pick": {…current…}}`, else `200 {"applied": true, "pick": {…}}`. `400` malformed, `404` unknown bean (queue: reject). The hub sends it when the carousel settles (no posting every page while swiping) and at the latest when a shot starts; an offline hub keeps only its latest swipe in the queue. |
 
+The OAuth endpoints for MCP clients (`/oauth/*`, `/.well-known/oauth-*`)
+are described in [mcp.md](mcp.md#oauth).
+
 Errors keep PocketBase's shape loosely (`{"status": 400, "message": "…"}`);
 the hub only reads the status code (`core::api::outcome`).
 

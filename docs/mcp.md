@@ -16,14 +16,12 @@ in the bag, the roaster and the images.
 - **A thin adapter, like the other front doors:** a crate `pull-mcp` whose
   tools call `pull-service`. The same rules, validation and events as the
   web and the phone. An MCP edit shows up live on the web and the phone.
-- **Auth**: a bearer token for a device of kind `agent` (the same `devices`
-  table and token format as hubs and phones), created on the web's Devices
-  page and revocable there. That works for Claude Code and any client that
-  can send a header. A claude.ai connector needs OAuth instead; with Pocket
-  ID as the identity provider, pull-web can act as the OAuth resource server
-  and Pocket ID as the authorization server, if Pocket ID supports what
-  those clients need (dynamic client registration). Q24.
-- **Reachable** like the web UI: through the reverse proxy, on the VPN.
+- **Auth: OAuth from the start** (decided 26 Nov, Q24), so the claude.ai
+  connector works on the web and on the phone's Claude app. Details below.
+- **Reachable from the internet, at least partly.** claude.ai connects to
+  remote MCP servers from Anthropic's cloud, not from your browser, so the
+  connector can't reach a server that is only on the LAN or the VPN. See
+  [Exposure](#exposure); this changes the Q9 answer for the MCP paths.
 
 ## Tools
 
@@ -47,8 +45,13 @@ grams in, in tenths: 18.5 g is 185").
 | `add_bean_photo` | from an `image_url` (the server downloads it) or base64 bytes | server-side fetch: http(s) only, no private or loopback addresses, 10 MB, JPEG/PNG/WebP only |
 | `set_bean_cutout` | the hub cutout, from a URL or bytes | must be PNG/WebP; the result says whether it has transparency, and gives the hub-fitted size |
 | `preview_bean_on_hub` | returns the hub's view as an image: the bag in the 132 × 112 slot, name and origin as the hub would cut them | lets the assistant check its own work |
+| `delete_bean` | delete a bag | only a bag without shots; with shots it fails with "archive it instead" (same rule as the API, so no history disappears). `destructiveHint: true` |
+| `delete_bean_photo` | remove one photo | `destructiveHint: true` |
+| `delete_roaster` | remove a roaster no bag uses | `destructiveHint: true` |
 
-No `delete_bean` tool: deleting stays on the web, behind a confirmation.
+Delete tools are in (decided 26 Nov, Q23). Their descriptions tell the model
+to confirm with you first and to name what will be deleted; clients that
+honour `destructiveHint` ask anyway.
 
 ### Shots
 
@@ -57,6 +60,7 @@ No `delete_bean` tool: deleting stays on the web, behind a confirmation.
 | `list_shots` | newest first; filter by bean or date range |
 | `get_shot` | one shot |
 | `update_shot` | rating, note, grind, dose, bean correction (same rules as the phone and web) |
+| `delete_shot` | soft delete (the web can undo it for a while); `destructiveHint: true` |
 | `shot_stats` | per bag: shots, mean time, mean ratio, ratings, grinds over the days since roast (later, with the stats page) |
 
 ### Hubs
@@ -74,6 +78,74 @@ No `delete_bean` tool: deleting stays on the web, behind a confirmation.
   fields, add the shop photos, set a cutout if one is available, show the
   hub preview, and ask before saving when something is a guess (roast date,
   bag size).
+
+## OAuth
+
+The MCP authorization spec (2025-11-25): the MCP server is an OAuth 2.1
+resource server and advertises its authorization server through Protected
+Resource Metadata (RFC 9728); clients register by Client ID Metadata
+Documents, with Dynamic Client Registration as the fallback. Claude's
+connectors support DCR, use the redirect `https://claude.ai/api/mcp/auth_callback`
+(and the `claude.com` one), and also accept a manually entered client id and
+secret for servers without DCR.
+
+**Proposal: pull-web is its own authorization server.**
+
+- Endpoints: `/.well-known/oauth-protected-resource` (for `/mcp`),
+  `/.well-known/oauth-authorization-server`, `/oauth/authorize`,
+  `/oauth/token`, `/oauth/register` (DCR). Client ID Metadata Documents
+  accepted too (the server fetches the client's metadata URL, with the same
+  safeguards as image downloads).
+- Authorization code flow with PKCE (S256 only), short-lived access tokens
+  (1 h) bound to the `/mcp` resource (`resource` parameter, RFC 8707),
+  rotating refresh tokens (30 days). Tokens stored as hashes.
+- `/oauth/authorize` uses the normal sign-in (password, passkey, or Pocket ID
+  through OIDC), then a consent page in the PULL design: "Claude wants to
+  manage your beans and shots", Allow / Cancel.
+- Each approved client becomes a device of kind `agent` on the Devices page
+  (name from its registration, e.g. "Claude"), with last use and Revoke.
+  Revoking kills its refresh and access tokens.
+- `401` from `/mcp` carries `WWW-Authenticate: Bearer resource_metadata=…`
+  so clients find the metadata.
+- Claude Code and other local clients use the same OAuth flow; a static
+  token per agent stays available on the Devices page for scripts.
+
+Why not Pocket ID as the authorization server: it would have to support DCR
+or Client ID Metadata Documents and audience-bound tokens for this resource;
+I haven't verified that it does. With pull-web as the authorization server,
+Pocket ID still plays its part as the sign-in at `/oauth/authorize`, and
+the connector doesn't depend on Pocket ID's feature set. Implementation:
+OAuth helper crates for the server side are thin in Rust; the subset above
+(code + PKCE, refresh, DCR, metadata) is small enough to write in
+`pull-service` with tests against the spec, or with a library chosen at
+scaffold time.
+
+Known rough edges, from user reports on Anthropic's connector issue tracker
+(not confirmed bugs): flows that registered fine but never called the token
+endpoint, or never sent the token afterwards. Test with the real connector
+early.
+
+## Exposure
+
+The claude.ai connector needs these reachable from Anthropic's cloud:
+`/mcp`, `/oauth/token`, `/oauth/register`, `/.well-known/oauth-*`, and (for
+DCR/CIMD) the authorization server's metadata. `/oauth/authorize` and the
+sign-in page are opened in *your* browser, so they only need to be
+reachable from where you are (on the VPN, that's already fine; from a
+browser outside it, they'd need to be public too).
+
+Proposal:
+- A public host name on the reverse proxy that **only** routes the paths
+  above (plus `/oauth/authorize` and `/login` if you want to approve from
+  outside the VPN). Everything else (`/hub`, `/api/v1`, the web pages,
+  `/files`) answers `404` on that name and stays LAN/VPN only.
+- Rate limits and failed-login delays on the public paths; HTTPS only.
+- Or a tunnel (e.g. Cloudflare Tunnel) that publishes only those paths
+  without opening a port.
+Decided 26 Nov (Q25): you set this up on the existing public host name,
+which already has TLS. pull-web needs a `public_url` setting so the OAuth
+metadata and `WWW-Authenticate` header carry the external URLs, and it
+trusts `X-Forwarded-*` only from the proxy.
 
 ## The bean flow, step by step
 
@@ -93,7 +165,8 @@ No `delete_bean` tool: deleting stays on the web, behind a confirmation.
 ## Safety
 
 - Single user, but tools still go through `pull-service`'s authorization:
-  an `agent` token can't use the hub or phone APIs.
+  an `agent` token can't use the hub or phone APIs, and OAuth access tokens
+  are only valid for the `/mcp` resource.
 - Writes are logged with the device (`agent`) in the change feed, so the web
   shows "added by assistant".
 - Image downloads: size and type checked before decoding, redirects

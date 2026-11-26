@@ -204,7 +204,7 @@ silently.
 
 Five drops, 6 px apart in the list (11 px wide), 10 apart in the panel (22
 wide). Two states: empty (`--hairline` outline), full (`--text`). The
-phone guide still draws half drops; it should follow this decision too. Whole drops only (decided 26 Nov, Q14). Click drop *n* sets
+phone guide uses the same rule (pull-app, 26 Nov). Whole drops only (decided 26 Nov, Q14). Click drop *n* sets
 *n*; a click on the current value clears it.
 
 Accessibility: a `role="radiogroup"` labelled "Rating" with five radio
