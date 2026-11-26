@@ -3,7 +3,7 @@
 
 pub mod edit;
 
-use pull_store::{Brew, ShotQuery};
+use pull_store::Brew;
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -124,6 +124,90 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
     })
 }
 
+/// Grind against shot time, one dot per shot with a numeric grind. One
+/// series: no legend; the day table and the shot list are the table view.
+#[topcoat::view::component]
+async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Result<impl View> {
+    let pts: Vec<(f64, f64, String)> = {
+        let today = tz.day(pull_service::now());
+        shots
+            .iter()
+            .filter_map(|s| {
+                let g = pull_service::grind_number(&s.grind)?;
+                let t = s.duration_ds as f64 / 10.0;
+                Some((g, t, format!("Grind {}: {} s, {}", s.grind.trim(), tenths(s.duration_ds), crate::ui::day_label(tz.day(s.when()), today))))
+            })
+            .collect()
+    };
+    let (glo, ghi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let pad = ((ghi - glo) * 0.1).max(0.5);
+    let (glo, ghi) = (glo - pad, ghi + pad);
+    let (tlo, thi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    let (tlo, thi) = ((tlo - 2.0).floor().max(0.0), (thi + 2.0).ceil());
+    let (tlo, thi) = if thi - tlo < 6.0 { ((tlo - 2.0).max(0.0), thi + 2.0) } else { (tlo, thi) };
+    let x = move |g: f64| 2.0 + 96.0 * (g - glo) / (ghi - glo);
+    let y = move |v: f64| 100.0 * (1.0 - (v - tlo) / (thi - tlo));
+    let ystep = ((thi - tlo) / 3.0).ceil().max(1.0);
+    let mut yticks: Vec<(f64, String)> = Vec::new();
+    let mut v = (tlo / ystep).ceil() * ystep;
+    while v <= thi {
+        yticks.push((y(v), format!("{v:.0}")));
+        v += ystep;
+    }
+    // About four grind ticks on a 0.1 / 0.5 / 1 / 2 / 5 step.
+    let raw = (ghi - glo) / 4.0;
+    let gstep = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0].into_iter().find(|s| *s >= raw).unwrap_or(10.0);
+    let mut xticks: Vec<(f64, String)> = Vec::new();
+    let mut g = (glo / gstep).ceil() * gstep;
+    while g <= ghi {
+        xticks.push((x(g), if gstep < 1.0 { format!("{g:.1}") } else { format!("{g:.0}") }));
+        g += gstep;
+    }
+    let dots: Vec<(String, String)> = pts.iter().map(|(g, t, l)| (format!("left:{:.2}%;top:{:.2}%", x(*g), y(*t)), l.clone())).collect();
+    let aria = format!("Grind against shot time, {} shots", pts.len());
+    Ok(view! {
+        <figure class="chart scatter" role="img" aria-label=(aria)>
+            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">"seconds by grind setting"</span></figcaption>
+            <div class="plot">
+                <div class="yaxis" aria-hidden="true">
+                    for (ty, tl) in &yticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
+                </div>
+                <div class="area">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        for (ty, _) in &yticks { <line class="grid" x1="0" x2="100" y1=(*ty) y2=(*ty)></line> }
+                    </svg>
+                    for (style, label) in &dots {
+                        <span class="pt" style=(style) tabindex="0" data-tip=(label) aria-label=(label)><span class="dot"></span></span>
+                    }
+                </div>
+            </div>
+            <div class="xaxis ticks" aria-hidden="true">
+                for (tx, tl) in &xticks { <span style=(format!("left:{tx:.2}%"))>(tl)</span> }
+            </div>
+        </figure>
+    })
+}
+
+fn fmt_time(v: Option<f64>) -> String {
+    v.map(|t| format!("{t:.1} s")).unwrap_or_else(|| "–".into())
+}
+
+fn fmt_ratio(v: Option<f64>) -> String {
+    v.map(|r| format!("1:{r:.1}")).unwrap_or_else(|| "–".into())
+}
+
+fn fmt_rating(s: &pull_service::Summary) -> String {
+    s.rating.map(|r| format!("{r:.1}")).unwrap_or_else(|| "–".into())
+}
+
+fn fmt_grind(s: &pull_service::Summary) -> String {
+    match s.grind {
+        Some((a, b)) if (a - b).abs() < 1e-9 => format!("{a}"),
+        Some((a, b)) => format!("{a}–{b}"),
+        None => "–".into(),
+    }
+}
+
 #[page]
 pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
@@ -138,7 +222,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let images = p.images(&id).await?;
     let photos: Vec<pull_store::Image> = images.iter().filter(|i| i.role == "photo").cloned().collect();
     let cutout: Option<pull_store::Image> = images.iter().find(|i| i.role == "cutout").cloned();
-    let shots = p.shots(&ShotQuery { bean_id: Some(id.clone()), before: None, limit: 30 }).await?;
+    let stats = p.bean_stats(&b, &tz).await?;
+    let shots: Vec<Brew> = stats.shots.iter().take(30).cloned().collect();
+    let numeric_grinds = stats.shots.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()).count();
+    let summary = stats.summary.clone();
+    let days = stats.days.clone();
+    let previous = stats.previous.clone();
+    let all_shots = stats.shots.clone();
     let msg = query_params::<Msg>(cx)?.clone();
     let meta = bag_meta(&tz, &b);
     let r = b.row.clone();
@@ -228,6 +318,47 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </ul>
                     }
                 </section>
+
+                if summary.shots >= 2 {
+                    <section class="card">
+                        <div class="section-head"><h2>"Dial-in"</h2></div>
+                        if numeric_grinds >= 2 {
+                            grind_chart(shots: all_shots.clone(), tz: tz.clone())
+                        }
+                        if days.len() >= 2 {
+                            <table class="stat-table">
+                                <caption>"By days off roast"</caption>
+                                <thead><tr><th scope="col">"Day"</th><th scope="col">"Shots"</th><th scope="col">"Time"</th><th scope="col">"Ratio"</th><th scope="col">"Rating"</th></tr></thead>
+                                <tbody>
+                                    for d in &days {
+                                        <tr>
+                                            <th scope="row">(d.days_off_roast)</th>
+                                            <td>(d.summary.shots)</td>
+                                            <td>(fmt_time(d.summary.time_s))</td>
+                                            <td>(fmt_ratio(d.summary.ratio))</td>
+                                            <td>(fmt_rating(&d.summary))</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                        <table class="stat-table compare">
+                            <caption>if previous.is_some() { "This bag and the last one" } else { "This bag" }</caption>
+                            <thead><tr><th scope="col"></th><th scope="col">"This bag"</th>
+                                if let Some((pb, _)) = &previous {
+                                    <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>(pb.row.roast_date.clone().map(|d| format!("Roasted {d}")).unwrap_or_else(|| "Last bag".into()))</a></th>
+                                }
+                            </tr></thead>
+                            <tbody>
+                                <tr><th scope="row">"Shots"</th><td>(summary.shots)</td> if let Some((_, ps)) = &previous { <td>(ps.shots)</td> }</tr>
+                                <tr><th scope="row">"Mean time"</th><td>(fmt_time(summary.time_s))</td> if let Some((_, ps)) = &previous { <td>(fmt_time(ps.time_s))</td> }</tr>
+                                <tr><th scope="row">"Mean ratio"</th><td>(fmt_ratio(summary.ratio))</td> if let Some((_, ps)) = &previous { <td>(fmt_ratio(ps.ratio))</td> }</tr>
+                                <tr><th scope="row">"Mean rating"</th><td>(fmt_rating(&summary))</td> if let Some((_, ps)) = &previous { <td>(fmt_rating(ps))</td> }</tr>
+                                <tr><th scope="row">"Grind"</th><td>(fmt_grind(&summary))</td> if let Some((_, ps)) = &previous { <td>(fmt_grind(ps))</td> }</tr>
+                            </tbody>
+                        </table>
+                    </section>
+                }
 
                 <section class="card">
                     <div class="section-head"><h2>"On the hub"</h2></div>

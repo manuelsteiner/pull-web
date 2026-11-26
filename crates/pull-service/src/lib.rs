@@ -11,6 +11,7 @@ mod hub;
 mod oauth;
 mod oidc;
 mod passkey;
+mod stats;
 
 use std::{path::Path, sync::Arc};
 
@@ -23,6 +24,7 @@ pub use hub::{HubShot, HubState, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
 pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
+pub use stats::{BeanStats, Day, Summary, grind_number, summarize};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
 /// WebAuthn types the web pages exchange with the browser.

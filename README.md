@@ -88,7 +88,9 @@ Built:
   scrolling down) and its own dropdowns (a searchable list; a sheet on
   phones; the native select stays as the no-script fallback):
   - Beans: cards; a bean page (cutout, figures, a shot-time chart, recent
-    shots, the hub preview, photos) and a separate edit page (details,
+    shots, a dial-in section with grind against time, the days off roast and
+    a comparison with the last bag of the same coffee, the hub preview,
+    photos) and a separate edit page (details,
     cutout, photos, delete); new bag, finish.
   - Shots: by day; a shot page and a separate edit page (whole-drop rating).
   - Settings: hubs (status, shared pick, name, time zone picked as a city,
@@ -110,6 +112,6 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): APNs, stats beyond the per-bag chart, firmware
+Not yet (see docs/): APNs, a stats page across bags, firmware
 update files, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now), Docker Compose.

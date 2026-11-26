@@ -41,12 +41,44 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
             d.id
         }
     };
+    let now = pull_service::now();
+    let kitchen = pull.store().device(&hub).await.map_err(|x| e(x.into()))?;
+    // An earlier, finished bag of the first coffee, to compare with.
+    let old = pull
+        .create_bean(
+            &BeanInput {
+                name: Some("Hartume".into()),
+                origin: Some("Ethiopia, natural".into()),
+                roaster: Some("Example Roasters".into()),
+                target_g: Some(40),
+                dose_dg: Some(Some(180)),
+                roast_date: Some(Some("2026-10-06".into())),
+                bag_g: Some(Some(250)),
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .map_err(e)?;
+    for k in 0..6i64 {
+        let id = pull_domain::new_id();
+        let at = now - (32 - k * 2) * 86400;
+        let shot = pull_service::HubShot::parse(
+            &kitchen,
+            &serde_json::json!({ "id": id, "started_at": at, "duration_ds": 300 - k * 6, "yield_dg": 398 + k, "target_g": 40, "bean_id": old.row.id, "stopped_by": "stopper" }),
+        )
+        .map_err(e)?;
+        pull.hub_create_shot(shot).await.map_err(e)?;
+        let grind = format!("2.{}", 8 - k.min(4));
+        pull.edit_shot(&id, &BrewEdit { grind: Some(grind), rating: Some(Some([3, 3, 4, 4, 4, 3][k as usize])), ..Default::default() }, None).await.map_err(e)?;
+    }
+    pull.archive_bean(&old.row.id, true, None).await.map_err(e)?;
+
     let bags = [
         ("Hartume", "Ethiopia, natural", "Example Roasters", 40, 180, "2026-11-10", 250, [178, 92, 60]),
         ("Kigeyo", "Rwanda, washed", "Example Roasters", 38, 185, "2026-11-12", 250, [72, 104, 126]),
         ("Santa Bárbara", "Colombia, washed", "Little Drum", 34, 170, "2026-11-03", 500, [120, 130, 86]),
     ];
-    let now = pull_service::now();
     for (i, (name, origin, roaster, target, dose, roasted, bag, rgb)) in bags.into_iter().enumerate() {
         let b = pull
             .create_bean(
@@ -69,21 +101,21 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
             pull.add_image(&b.row.id, bag_png(rgb, 300, 420), true).await.map_err(e)?;
         }
         // A few shots over the last days, as the hub would have saved them.
-        for k in 0..(4 - i as i64) {
+        for k in 0..(8 - 2 * i as i64) {
             let id = pull_domain::new_id();
             let at = now - (k * 86400 + 3600 * (i as i64 + 1) + 600);
             let shot = pull_service::HubShot::parse(
-                &pull.store().device(&hub).await.map_err(|x| e(x.into()))?,
-                &serde_json::json!({ "id": id, "started_at": at, "duration_ds": 262 + k * 9 + i as i64 * 7, "yield_dg": target * 10 + k * 3 - 2,
+                &kitchen,
+                &serde_json::json!({ "id": id, "started_at": at, "duration_ds": 262 + (k % 4) * 9 + i as i64 * 7, "yield_dg": target * 10 + k * 3 - 2,
                                       "target_g": target, "bean_id": b.row.id, "stopped_by": "stopper" }),
             )
             .map_err(e)?;
             pull.hub_create_shot(shot).await.map_err(e)?;
-            let grind = format!("2.{}", 4 + i as i64 - k.min(2));
-            let rating = [4, 3, 5, 4][k as usize];
+            let grind = format!("2.{}", 4 + i as i64 - (k % 4).min(2));
+            let rating = [4, 3, 5, 4][(k % 4) as usize];
             pull.edit_shot(&id, &BrewEdit { grind: Some(grind), rating: Some(Some(rating)), ..Default::default() }, None).await.map_err(e)?;
         }
     }
-    println!("added 3 made-up bags with shots");
+    println!("added 4 made-up bags with shots (one finished)");
     Ok(())
 }

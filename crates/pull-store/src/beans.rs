@@ -193,6 +193,20 @@ impl Store {
         sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT} WHERE b.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
     }
 
+    /// The bag of the same coffee (name and roaster) bought before this one.
+    pub async fn previous_bag(&self, id: &str) -> Result<Option<Bean>> {
+        let cur = self.bean(id).await?.row;
+        Ok(sqlx::query_as::<_, Bean>(q!(
+            "{BEAN_SELECT} WHERE b.name = ? COLLATE NOCASE AND b.roaster_id IS ? AND b.id != ? AND b.created_at <= ? ORDER BY b.created_at DESC LIMIT 1"
+        ))
+        .bind(&cur.name)
+        .bind(&cur.roaster_id)
+        .bind(id)
+        .bind(cur.created_at)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     pub async fn bean_exists(&self, id: &str) -> Result<bool> {
         Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM beans WHERE id = ?").bind(id).fetch_one(&self.pool).await? > 0)
     }
