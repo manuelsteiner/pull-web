@@ -471,9 +471,15 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 }
 
 /* Long-press / right-click menus: a sheet on phones, a popover elsewhere. */
-[data-menu] { -webkit-touch-callout: none; }
+/* No text selection or link preview on the cards (iOS starts a selection on
+   a long press otherwise), and none anywhere while a press is running. */
+[data-menu], [data-menu] * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+html.pressing, html.pressing * { -webkit-user-select: none !important; user-select: none !important; }
 [data-menu].pressing { transform: scale(0.98); background: var(--hover); }
-@media (hover: none) { [data-menu] { -webkit-user-select: none; user-select: none; } }
+/* An open sheet holds the page still. */
+html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: none; }
+.menu-sheet, .pick-pop { overscroll-behavior: contain; touch-action: pan-y; }
+.menu-sheet:focus { outline: none; }
 .menu-scrim { position: fixed; inset: 0; z-index: 59; background: transparent; }
 .menu-sheet { position: fixed; z-index: 60; min-width: 230px; max-width: min(320px, calc(100vw - 24px)); background: var(--card); border: 1px solid var(--card-border);
               border-radius: 14px; box-shadow: var(--float-shadow); padding: 6px; animation: pop-in 140ms var(--ease-standard); }

@@ -6,6 +6,47 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   var phone = window.matchMedia("(max-width: 599px)");
 
+  // ---- Bottom sheets (phones): the page behind stays put, and a sheet can
+  //      be dragged down to close. `scroller` is a list inside that scrolls
+  //      on its own; dragging starts there only when it's at the top. ----
+  var locks = 0;
+  function lockPage(on) {
+    locks = Math.max(0, locks + (on ? 1 : -1));
+    root.classList.toggle("sheet-open", locks > 0);
+  }
+  function noScroll(e) { e.preventDefault(); }
+  function sheetDrag(sheet, scrim, scroller, close) {
+    scrim.addEventListener("touchmove", noScroll, { passive: false });
+    var y0 = null, dy = 0, t0 = 0, inList = false;
+    sheet.addEventListener("touchstart", function (e) {
+      if (!phone.matches || e.touches.length > 1) return;
+      inList = !!(scroller && scroller.contains(e.target) && scroller.scrollHeight > scroller.clientHeight);
+      if (inList && scroller.scrollTop > 0) { y0 = null; return; }
+      y0 = e.touches[0].clientY; dy = 0; t0 = Date.now();
+    }, { passive: true });
+    sheet.addEventListener("touchmove", function (e) {
+      if (y0 === null) { if (!inList) e.preventDefault(); return; }
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0 && inList) { y0 = null; sheet.style.transform = ""; return; }
+      e.preventDefault();
+      sheet.style.transition = "none";
+      sheet.style.transform = "translateY(" + Math.max(0, dy) + "px)";
+    }, { passive: false });
+    function end() {
+      if (y0 === null) return;
+      y0 = null;
+      sheet.style.transition = "transform 220ms cubic-bezier(.2, .8, .2, 1)";
+      var fast = dy / Math.max(1, Date.now() - t0) > 0.5;
+      if (dy > 90 || (fast && dy > 24)) {
+        sheet.style.transform = "translateY(110%)";
+        scrim.style.transition = "opacity 220ms"; scrim.style.opacity = "0";
+        setTimeout(close, 200);
+      } else sheet.style.transform = "";
+    }
+    sheet.addEventListener("touchend", end);
+    sheet.addEventListener("touchcancel", end);
+  }
+
   // ---- Appearance (Settings → General): Auto, Dark, Light; per browser ----
   function current() { return root.dataset.theme === "dark" || root.dataset.theme === "light" ? root.dataset.theme : "auto"; }
   document.querySelectorAll("[data-theme-pick]").forEach(function (seg) {
@@ -61,6 +102,7 @@
     function close(focusBtn) {
       if (!pop) return;
       pop.remove(); scrim.remove(); pop = null;
+      lockPage(false);
       btn.setAttribute("aria-expanded", "false");
       if (focusBtn) btn.focus();
     }
@@ -125,6 +167,8 @@
       pop.appendChild(list);
       document.body.appendChild(scrim);
       document.body.appendChild(pop);
+      lockPage(true);
+      sheetDrag(pop, scrim, list, function () { close(false); });
       render("");
       var r = btn.getBoundingClientRect();
       if (!phone.matches) {
@@ -221,6 +265,7 @@
     if (!openMenu) return;
     var m = openMenu; openMenu = null;
     m.sheet.classList.add("out"); m.scrim.classList.add("out");
+    lockPage(false);
     setTimeout(function () { m.sheet.remove(); m.scrim.remove(); }, 200);
     if (m.from) m.from.focus({ preventScroll: true });
   }
@@ -273,6 +318,9 @@
       sheet.style.top = Math.min(y, innerHeight - h - 12) + "px";
     }
     scrim.addEventListener("click", closeMenu);
+    lockPage(true);
+    sheetDrag(sheet, scrim, null, closeMenu);
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
     sheet.addEventListener("keydown", function (e) {
       var items = Array.prototype.slice.call(sheet.querySelectorAll("a, button"));
       var i = items.indexOf(document.activeElement);
@@ -281,8 +329,11 @@
       else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
     });
     openMenu = { sheet: sheet, scrim: scrim, from: card };
+    // Keyboard and mouse: focus the first item. On touch, a highlighted
+    // "Open" would just look pressed.
     var first = sheet.querySelector("a, button");
-    if (first) first.focus({ preventScroll: true });
+    if (first && !phone.matches) first.focus({ preventScroll: true });
+    else sheet.tabIndex = -1, sheet.focus({ preventScroll: true });
     if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
   }
   document.querySelectorAll("[data-menu]").forEach(function (card) {
@@ -292,15 +343,17 @@
       fired = false;
       var t = e.touches[0]; sx = t.clientX; sy = t.clientY;
       card.classList.add("pressing");
-      timer = setTimeout(function () { fired = true; card.classList.remove("pressing"); showMenu(card, sx, sy); }, 480);
+      root.classList.add("pressing");
+      timer = setTimeout(function () { fired = true; card.classList.remove("pressing"); root.classList.remove("pressing"); showMenu(card, sx, sy); }, 450);
     }, { passive: true });
-    function cancel() { clearTimeout(timer); card.classList.remove("pressing"); }
+    function cancel() { clearTimeout(timer); card.classList.remove("pressing"); root.classList.remove("pressing"); }
     card.addEventListener("touchmove", function (e) {
       var t = e.touches[0];
       if (Math.abs(t.clientX - sx) > 8 || Math.abs(t.clientY - sy) > 8) cancel();
     }, { passive: true });
     card.addEventListener("touchend", function (e) { cancel(); if (fired) e.preventDefault(); });
     card.addEventListener("touchcancel", cancel);
+    card.addEventListener("selectstart", function (e) { e.preventDefault(); });
     card.addEventListener("click", function (e) { if (fired) { e.preventDefault(); fired = false; } });
     // Keyboard: Shift+F10 or the context-menu key.
     card.addEventListener("keydown", function (e) {
