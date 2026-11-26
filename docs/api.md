@@ -1,0 +1,327 @@
+# API
+
+Status: **proposal**, with the answers of 26 Nov worked in. Two APIs on one server:
+
+- **`/hub/*`**: frozen except for two additive changes, both used by the
+  next hub release after pull-web is live: `source` + `ended` accepted next
+  to `stopped_by`, and a new `PUT /hub/pick` for the shared pick. The contract is `pull-hub/docs/hub-api.md`;
+  this file records how pull-web implements it.
+- **`/api/v1/*`**: new, for the phone and the browser. Ours to change, with
+  a version in the path.
+
+Conventions shared by both: JSON, Unix seconds, tenths of a second
+(`_ds`), tenths of a gram (`_dg`), whole grams for targets (`target_g`),
+ids 15 characters `[a-z0-9]`.
+
+## Hub API (unchanged)
+
+| Route | pull-web notes |
+|---|---|
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). |
+| `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
+| `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). |
+| `PATCH /hub/shots/{id}` | `bean_id` and/or `yield_dg`; `200 {"id", "bean_missing"}`, `400`, `404` when the id is not one this hub saved (`device_id`). |
+| `GET /hub/events` | `retry: 3000`, `event: state` + `{"version"}` on change, `: ping` after 15 s idle, ends after 10 minutes. Event-driven instead of a 1 s poll. |
+| `PUT /hub/pick` *(new, next hub release)* | The hub posts its swipe: `{"bean_id": "…", "at": 1795158000}` (`at` in the hub's clock, which it sets from `server_time`). Last change wins: if `at` is older than the stored pick, `200 {"applied": false, "pick": {…current…}}`, else `200 {"applied": true, "pick": {…}}`. `400` malformed, `404` unknown bean (queue: reject). The hub sends it when the carousel settles (no posting every page while swiping) and at the latest when a shot starts; an offline hub keeps only its latest swipe in the queue. |
+
+Errors keep PocketBase's shape loosely (`{"status": 400, "message": "…"}`);
+the hub only reads the status code (`core::api::outcome`).
+
+## Phone and web API (`/api/v1`)
+
+### Auth
+
+- Phone: `Authorization: Bearer <device token>`. Get one by pairing.
+- Browser: the session cookie, plus `X-Pull: 1` on every non-GET request.
+- `401` with `{"error": "unauthorized"}`; a revoked device gets the same.
+
+```
+POST /api/v1/pair            {"code": "4K7Q-9MXD", "name": "Phone", "app_version": "0.1.0"}
+→ 201 {"device_id": "p8d2…", "token": "…40 chars, shown once…"}
+GET  /api/v1/me              → {"device_id", "kind": "phone", "name", "server_time"}
+```
+
+Pairing codes are made in the web UI (Devices page, shown as a QR code
+`pull://pair?host=…&code=…`), single use, 5 minutes.
+
+### Errors
+
+```json
+{"error": "validation", "message": "rating must be a whole number from 1 to 5", "field": "rating"}
+```
+
+`error` is one of `unauthorized`, `forbidden`, `not_found`, `validation`,
+`conflict`, `too_large`, `unsupported_media`, `internal`.
+
+### Beans
+
+```
+GET    /api/v1/beans?archived=false            list (bags), newest first
+GET    /api/v1/beans/{id}
+POST   /api/v1/beans                           create
+PATCH  /api/v1/beans/{id}                      partial update
+POST   /api/v1/beans/{id}/rebuy                copy as a new bag {"roast_date": "2026-11-24"} → 201 new bean
+POST   /api/v1/beans/{id}/archive              / DELETE …/archive to bring back
+DELETE /api/v1/beans/{id}                      only without shots, else 409 (archive instead)
+```
+
+A bean as the phone sees it (made-up data):
+
+```json
+{
+  "id": "h7a2kq9x0m3b5c1",
+  "name": "Hartume",
+  "origin": "Ethiopia, natural",
+  "roaster": {"id": "r1x…", "name": "Example Roasters"},
+  "target_g": 40,
+  "dose_dg": 180,
+  "roast_date": "2026-11-10",
+  "bag_g": 250,
+  "url": "https://example.com/hartume",
+  "note": "",
+  "archived_at": null,
+  "created_at": 1795100000,
+  "updated_at": 1795100400,
+  "last_pulled_at": 1795150000,
+  "shots": 7,
+  "shots_left": 6,
+  "last_grind": "2.5",
+  "cover": {"id": "i9…", "url": "/files/i9…?v=3f2a…", "width": 3024, "height": 4032},
+  "photos": [{"id": "i9…", "url": "…", "width": 3024, "height": 4032}],
+  "cutout": {"id": "c4…", "url": "/files/c4…?v=…", "width": 600, "height": 900}
+}
+```
+
+`shots_left` and `last_grind` are derived (null when unknown). The phone's
+bean picker needs exactly these: name, roaster, days off roast (from
+`roast_date`), shots left, target, cutout thumbnail.
+
+### Images
+
+```
+POST   /api/v1/beans/{id}/photos               multipart, field "file"; 201 image
+PATCH  /api/v1/beans/{id}/photos               {"order": ["i9…", "i3…"]}   first = cover
+DELETE /api/v1/images/{image_id}
+PUT    /api/v1/beans/{id}/cutout               multipart PNG/WebP with transparency; replaces
+DELETE /api/v1/beans/{id}/cutout
+GET    /files/{image_id}?v=…&w=400|800|1600&fit=cover|contain   bytes; immutable cache headers
+```
+
+`415` for anything but JPEG, PNG, WebP; `413` over 10 MB; `409` past 10
+photos. A cutout without any transparent pixel is accepted with a
+`"warning": "no_transparency"` in the response (the hub would show a
+rectangle).
+
+### Roasters, grinders
+
+```
+GET/POST /api/v1/roasters        PATCH/DELETE /api/v1/roasters/{id}   (DELETE only when no bean uses it)
+GET/POST /api/v1/grinders        PATCH/DELETE /api/v1/grinders/{id}
+```
+
+### Shots
+
+```
+GET   /api/v1/shots?bean_id=&before=<cursor>&limit=50     newest first, cursor = "started_at:id"
+GET   /api/v1/shots/{id}                                   by canonical id or any client id
+POST  /api/v1/shots                                        phone upload (idempotent)
+PATCH /api/v1/shots/{id}                                   edits
+DELETE /api/v1/shots/{id}                                  soft delete
+GET   /api/v1/shots/match?duration_ds=286&started_at=1795150000&window_s=5   find a hub-saved shot (below)
+POST  /api/v1/shots/manual                                 typed in on the web (a lost paddle shot); device_id null
+```
+
+A shot:
+
+```json
+{
+  "id": "k3v9q2m7x1a8b4c",
+  "method": "espresso",
+  "bean": {"id": "h7a2kq9x0m3b5c1", "name": "Hartume", "roaster": "Example Roasters"},
+  "started_at": 1795150000,
+  "duration_ds": 286,
+  "yield_dg": 362,
+  "target_g": 40,
+  "source": "hub",
+  "ended": "auto",
+  "dose_dg": 180,
+  "grind": "2.5",
+  "rating": 4,
+  "note": "sweeter than yesterday",
+  "ratio": 2.01,
+  "device": {"id": "x2k8…", "name": "kitchen", "kind": "hub"},
+  "created_at": 1795150032,
+  "updated_at": 1795150900
+}
+```
+
+Phone upload, only for shots the phone started (whoever starts a shot
+saves it). Same shape and statuses as `POST /hub/shots`, so the phone can
+reuse the hub's queue logic:
+
+```json
+POST /api/v1/shots
+{"id": "q0w9e8r7t6y5u4i", "started_at": 1795150000, "duration_ds": 286,
+ "yield_dg": 362, "target_g": 40, "bean_id": "h7a2kq9x0m3b5c1",
+ "source": "phone", "ended": "auto", "rating": 4}
+```
+
+| Status | Meaning |
+|---|---|
+| `201 {"id", "created": true, "bean_missing"}` | stored |
+| `200 {"id", "created": false}` | this phone already sent this id |
+| `400` | malformed, or `source` other than `phone` |
+| `409` | id used by another device |
+
+The phone may include `rating`, `grind`, `dose_dg` and `note` in the first
+upload, since it is the only writer. Later corrections go through `PATCH`.
+
+### Finding a hub-saved shot
+
+When the hub saved the shot the phone just watched, the phone holds its
+rating until it finds the hub's record ([data-model.md](data-model.md#a-phone-rating-on-a-hub-saved-shot)).
+
+Usually from the event stream: `shot.created` carries what's needed to
+match without a query:
+
+```
+event: shot.created
+data: {"id": "k3v9q2m7x1a8b4c", "source": "hub", "device": "kitchen",
+       "duration_ds": 286, "started_at": 1795150000, "created_at": 1795150032}
+```
+
+When the phone was in the background or offline, it asks:
+
+```
+GET /api/v1/shots/match?duration_ds=286&started_at=1795150000&window_s=5
+GET /api/v1/shots/match?duration_ds=286&ended_after=1795150020&window_s=120   (rare: the hub had no clock; match on created_at)
+→ 200 {"shots": [ …shot… ]}      0 or 1 in practice; more than 1: the phone asks the user
+```
+
+Only espresso shots, not deleted, saved by a hub. Then the phone
+`PATCH`es the rating onto the returned `id`.
+
+Edit (any subset; `null` clears; last write wins per field):
+
+```json
+PATCH /api/v1/shots/k3v9q2m7x1a8b4c
+{"bean_id": "h7a2kq9x0m3b5c1", "dose_dg": 185, "grind": "2.4", "rating": 4, "note": "a bit sour"}
+→ 200 shot
+```
+
+A bean change here takes the new bean's dose and grind only for fields the
+request does not set, and never replaces a grind or dose typed by hand
+(decided, Q13). Only the hub's own correction (its done-screen bean swipe,
+`PATCH /hub/shots/{id}`) re-applies the new bean's defaults to fields
+nobody typed.
+
+### Hubs and the pick
+
+**One shared pick per hub** (decided 26 Nov). A pick on the phone or the web
+goes to the hub through `/hub/state` `pick`, as today; a swipe on the hub
+comes back through `PUT /hub/pick`. Last change wins, by the time the pick
+was made. Reason: the ShotStopper stops at FF11, which only the hub writes,
+from its bean. With one pick, the hub's bean and the target in FF11 always
+belong to the bean a phone start will save.
+
+```
+GET  /api/v1/hubs              [{"id", "name", "online", "last_seen_at", "version", "tz",
+                                 "pick": {"bean_id", "target_g", "at", "by", "seen_at"}}]
+PUT  /api/v1/hubs/{id}/pick    {"bean_id": "h7a2…"}  → 200 {"pick": {…, "seen_at": null}}
+DELETE /api/v1/hubs/{id}/pick
+PATCH /api/v1/hubs/{id}        {"name", "tz", "tz_offset_s"}   (web)
+POST /api/v1/hubs              {"name", "tz"} → 201 {"id", "token"}   (web; token shown once)
+```
+
+- `online`: the hub has an open `/hub/events` stream (tracked in memory),
+  or was seen in the last 60 s.
+- `seen_at`: set when the hub fetches a `/hub/state` whose version contains
+  this pick. The event `pick.seen` tells the phone.
+- `pick.changed` fires for every change, including the hub's own swipes, so
+  the phone and web follow the hub.
+
+#### When a phone start can use the new target
+
+Right after a pick changes on the phone, the hub needs a moment: SSE event →
+`GET /hub/state` → FF11 write (only when its cached value differs). A phone
+"Hold to start" in that moment would stop at the old target. Proposal, no
+ShotStopper change:
+
+1. **The phone checks FF11 itself.** FF11 is a readable `u8` in grams
+   (`core/src/stopper.rs`), and the phone is a BLE client of the ShotStopper
+   anyway. Before it sends FF17 op 1, it reads FF11 and compares it with the
+   pick's `target_g`. Equal: start. This is the ground truth; the server can
+   only say the hub *fetched* the pick, not that FF11 was written.
+2. **Not equal, hub `online`:** the hub is about to write it. FF11 doesn't
+   notify, so the phone re-reads it every 250 ms for up to 3 s, showing a
+   muted "Setting 40 g…" in the bottom slot, then starts. Still different
+   after 3 s: the amber refusal "The hub hasn't set 40 g yet" (4 s, like the
+   other refusals). `pick.seen` arriving shortens the wait in practice.
+3. **Not equal, hub not `online`** (asleep, unplugged): nobody will write
+   FF11. The phone writes FF11 itself, reads it back, then starts. This is
+   safe with today's hub firmware because the hub reads FF11 on every
+   connect (`READ_ON_CONNECT` in `stopper.rs`) and so learns the new value.
+   To check on the board: whether the hub keeps its ShotStopper connection
+   while asleep. If it does, the phone must not write FF11 behind its back
+   (the hub's cached value would be stale), and step 3 becomes "refuse, wake
+   the hub".
+4. **Fallback, not planned:** the target in FF17 op 1's spare bytes
+   (`a`, `b`, `c` are ignored for op 1 today). That would make every remote
+   start self-contained, at the price of a fork change.
+
+The picker sheet's green check keeps its meaning ("the server stored it");
+the "Setting 40 g…" step covers the hub. Q22 in open-questions.md.
+
+### Change feed
+
+For the phone's offline cache ("last synced 07:41"):
+
+```
+GET /api/v1/changes?since=1042&limit=500
+→ {"changes": [{"seq": 1043, "entity": "brew", "id": "k3v9…", "op": "upsert"}, …],
+   "next": 1188, "more": false}
+```
+
+The phone fetches the changed entities (or `?include=1` inlines them).
+`since=0` is a full sync. Deleted shots and archived beans come through as
+`op: "delete"` / `upsert` with `archived_at`.
+
+### Events
+
+```
+GET /api/v1/events          SSE; Last-Event-ID resumes from a change seq
+id: 1043
+event: shot.created
+data: {"id": "k3v9q2m7x1a8b4c", "bean_id": "h7a2…", "source": "hub", "device": "kitchen",
+       "duration_ds": 286, "started_at": 1795150000, "created_at": 1795150032}
+```
+
+Event names: `bean.changed`, `bean.image`, `shot.created`, `shot.changed`,
+`shot.deleted`, `pick.changed`, `pick.seen`, `hub.online`, `hub.seen`. Pings every 15 s. The phone uses
+`shot.created` to find the hub's record of a shot it watched but didn't
+start.
+
+### Push (later)
+
+```
+POST   /api/v1/push/apns                 {"token": "<device token hex>", "env": "sandbox|production"}
+POST   /api/v1/push/live-activity        {"push_token": "…", "shot_id": "q0w9…"}   per activity
+POST   /api/v1/push/live-activity-start  {"token": "…"}   push-to-start token (iOS 17.2+)
+DELETE /api/v1/push/{id}
+```
+
+Decided 26 Nov (Q10): **result-only push.** The server hears about a shot
+only when the device that started it uploads it, after it ended, so push
+updates or ends a Live Activity with the result ("36.2 g · Hartume",
+"Saved"). The running part stays BLE-driven while the app is open. No live
+"run started" report from the hub.
+
+### Stats (later)
+
+```
+GET /api/v1/stats/beans/{id}     per day since roast: shots, mean time, mean ratio, ratings, grinds
+GET /api/v1/stats/summary?from=&to=
+```
+
+Plain SQL aggregates in `pull-store`; shape decided when the web UI's stats
+page is designed.

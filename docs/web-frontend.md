@@ -1,0 +1,148 @@
+# Web frontend
+
+Status: **proposal**. Built with Topcoat (see [decision.md](decision.md)),
+calling `pull-service` directly. The visual rules are in
+[../design/](../design/README.md).
+
+## What it is for
+
+The hub is for pulling shots; the phone (if built) is for the shot you just
+pulled. The web UI is for **everything that needs a keyboard, a big screen
+or a file**: bags with photos and cutouts, editing history, and later
+looking at it. It replaces the PocketBase admin UI.
+
+## First version, in this order
+
+### 1. Beans (bags)
+
+- **List**: cards for the bags on the hub (not archived), newest first,
+  then a collapsed "Archived" section. A card: cover photo (or cutout on the
+  card colour), name, roaster, "17 days off roast · 6 shots left", target
+  ("40 g"), last grind.
+- **Add / edit**: name, origin line (with a live preview of how the hub
+  shows name + origin, truncated where the hub would), roaster (pick or
+  type a new one), target, dose, roast date, bag size, URL, note.
+- **Photos**: drag and drop or file picker, up to 10, reorder by drag (first
+  is the cover), delete. Upload progress per file.
+- **Cutout**: upload a transparent PNG/WebP. Shown on a **hub preview**: a
+  368 × 448 rounded rectangle in the hub's palette with the bag in the
+  132 × 112 slot, dark and light side by side, exactly as the hub fits it
+  (using the server's `hub` variant, not a CSS approximation). Warn in the
+  hint line (muted, not amber) when the image has no transparency.
+- **Rebuy**: "New bag" on a card copies it with today's date as roast date
+  and archives nothing; a second action "Finish bag" archives the old one.
+  The two stay separate because sometimes both bags are open.
+- **Roasters**: inline in the bean form; a small Roasters page for renames
+  and URLs.
+
+### 2. Shots
+
+- **History**: grouped by day ("Today", "Yesterday", "Mon 23 Nov"), one row
+  per shot: time of day, bean, "36.2 g · 28.6 s · 1:2.0 · grind 2.5",
+  rating drops if rated. Filter by bean (from a bean card: "Shots").
+  Infinite scroll by cursor.
+- **New rows appear live** when the hub uploads (Topcoat `live!` region fed
+  by `shot.created`), with the spec's rise (6 px, 600 ms) and nothing else.
+- **Edit in place**: click a row to open it in a side panel (desktop) or a
+  sheet (phone width): bean (correction), dose, grind, rating drops, note.
+  Saves per field on blur / Enter; a green check + "Saved" in the panel
+  header when the server confirms. Keyboard: `j`/`k` to move between shots,
+  `1`–`5` to rate, `0` to clear, `e` to edit grind.
+- **Add a shot by hand**: for the case nobody saved (a paddle shot while
+  the hub was unplugged): time, yield, bean, and the usual fields.
+- **Delete** with undo (soft delete, 10 s toast).
+
+### 3. Hubs and devices
+
+- Hubs: name, last seen, firmware, time zone (a city picker that fills the
+  POSIX rule, plus a raw field), the current shared pick (also when it was swiped on the hub) with "Pick for next shot".
+- Add a hub: shows the token once, with copy button.
+- Phones: pair (QR code), list, revoke.
+- Sign-in: password change, passkeys (add, rename, remove), OIDC provider
+  (e.g. Pocket ID: issuer, client id, test sign-in).
+- Assistants (MCP): create a token for an `agent` device, list, revoke;
+  shows the `/mcp` URL to paste into the client.
+
+### 4. Beans through an assistant
+
+The MCP server ([mcp.md](mcp.md)) makes "add this bag" a sentence instead
+of a form. The web shows what an assistant added ("added by assistant" in
+the bean's history) and is where you fix it.
+
+### 5. Later
+
+- **Firmware updates** (noted 26 Nov, for later): manage the signed update
+  files for the hub and the ShotStopper on the web: upload a release made by
+  `tools/ota-release.sh` (the `.bin` and its signed `manifest.json`), see
+  which build each channel serves (`hub/`, `hub/dev/`, `shotstopper/`), and
+  promote a dev build to stable by copying it. Maybe later pull-web also
+  *serves* them, replacing the separate update host. Constraints to keep:
+  - The signing key never comes to the server. Releases are signed on your
+    machine; the server only stores and serves them, and the devices check
+    the signature, so a compromised server still can't install anything.
+  - Upload the `.bin` first, the manifest last; serve with `Content-Length`.
+  - The ShotStopper fetches over HTTPS with only the Let's Encrypt roots
+    pinned (HTTP as fallback), and the hub uses its update host setting, so
+    serving them from pull-web needs a Let's Encrypt certificate on a name
+    the devices can reach from the Wi-Fi.
+  - The hub's `/hub/state` could then hand out the update host through the
+    planned backend settings.
+- **Stats**, from the hub thread's wish list: a bag across the days since
+  roast (time, ratio, rating per day), grind vs. time per bag, "how does this
+  coffee compare to its last bag". Charts in the same palette: crema is not
+  a chart colour (it means "running"); series use text/muted/hairline
+  tones, with green and amber kept for their meanings.
+- **Export / import**: JSON of everything; a Beanconqueror import.
+- **Filter brews** (AeroPress, pour-over) once `method` is used.
+- **Hub settings** from the backend (update host, brightness, sleep), when
+  the hub reads them.
+
+## Pages
+
+| Path | Page |
+|---|---|
+| `/` | Beans (the default page; history is one click away) |
+| `/beans/new`, `/beans/{id}` | Bean editor |
+| `/shots`, `/shots?bean={id}`, `/shots/{id}` | History, with the edit panel |
+| `/roasters` | Roasters |
+| `/hubs`, `/devices` | Hubs; phones, assistants (MCP), sign-in methods |
+| `/login` | Sign-in: username + password, passkey, or the OIDC provider |
+
+Navigation: a top bar with the drop + "PULL", then "Beans", "Shots",
+"Hubs", and the appearance switch. No sidebar.
+
+## How it follows the PULL design language
+
+Details and CSS in [../design/](../design/README.md). The short version:
+
+- The same tokens, dark (pure black) and light (warm paper), switched by
+  `prefers-color-scheme` with a manual Dark / Light / Auto switch.
+- One family (Inter, as on the hub) in two weights, tabular numbers, units
+  on the baseline. One big number per view at most (the shot time in the
+  detail panel).
+- Crema only for a run in progress (the web rarely has one: a "Shot running
+  on kitchen" line if the hub ever reports it live). Green only for "the
+  server confirmed". Amber only for problems (a hub not seen for a day, a
+  failed upload). An empty status area means all is well.
+- Motion only with meaning: the rise for new content, the check drawing in
+  on save, the drop drawing in once on the sign-in page. No spinners where a
+  progress bar or a muted "Saving…" says more.
+- Cards like the hub's tiles (18 px radius, card fill, card border); one
+  filled pill per view for the main action; hairline pills for the rest;
+  inputs sunk in the background colour.
+
+## Built with Topcoat: what goes where
+
+- Pages and components: `#[page]`, `#[component]`, `view!`.
+- Edit panel fields: `#[shard]` per field group, so a save re-renders only
+  that part; authorization checked inside `pull-service`, since shard
+  requests skip page guards.
+- Rating drops, drag-to-reorder photos, the hub preview's theme toggle:
+  small `$(...)` expressions; anything heavier uses the Alpine or htmx
+  escape hatch rather than fighting the expression subset.
+- Uploads: a plain `<form enctype="multipart/form-data">` posting to
+  `/api/v1/beans/{id}/photos` (Axum), with `fetch` for progress; the page
+  re-renders its photo shard afterwards. Keeps big bodies out of Topcoat.
+- Live rows: `live!` regions subscribed to the event bus.
+- Assets: `asset!` for CSS, the drop SVG and the self-hosted Inter
+  (Topcoat's `font` module).
