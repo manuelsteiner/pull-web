@@ -3206,6 +3206,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-util",
+ "hex",
  "http-body-util",
  "image",
  "pull-core",

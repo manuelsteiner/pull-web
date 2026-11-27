@@ -327,6 +327,26 @@ older curve again at startup from the stored samples. Curves come for every
 shot the hub records, paddle-stopped ones included. No live relay: the
 phone may subscribe to the ShotStopper itself.
 
+### Firmware releases (built 27 Nov)
+
+```sql
+firmware_releases (
+  id, product ('hub' | 'shotstopper'), version, build (1..65535),
+  file, size, sha256,
+  manifest     TEXT,     -- the uploaded manifest.json, byte for byte (the signature covers its values)
+  notes, uploaded_at,
+  UNIQUE (product, build), UNIQUE (product, file)
+)
+firmware_channels (
+  channel ('hub' | 'hub/dev' | 'shotstopper') PRIMARY KEY,
+  release_id → firmware_releases (RESTRICT),
+  set_at, manifest_fetched_at, image_fetched_at
+)
+```
+
+The image is stored in the data directory at `files/firmware/<sha256>`. No
+channel row: the folder serves nothing.
+
 ## Rules (all in `pull-domain`)
 
 - **Dose default**: a new shot (or a bean correction) copies the bean's

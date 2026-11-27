@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod curve;
+pub mod firmware;
 pub mod id;
 pub mod rules;
 pub mod shot;

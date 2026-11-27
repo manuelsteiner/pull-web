@@ -41,7 +41,7 @@ phone's FF11 write.
 
 ## Later (notes, not questions)
 
-- **Firmware update files on the web**: upload signed releases, see what
+- **Firmware update files on the web** (built 27 Nov, Settings → Firmware): upload signed releases, see what
   each channel serves, promote dev to stable; maybe serve them from pull-web
   instead of the separate update host. The signing key stays off the server.
   See [web-frontend.md](web-frontend.md), "Later".

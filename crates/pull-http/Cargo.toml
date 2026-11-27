@@ -28,6 +28,7 @@ tower = { workspace = true }
 http-body-util = "0.1"
 image = { workspace = true }
 sha2 = { workspace = true }
+hex = { workspace = true }
 url = { workspace = true }
 pull-domain = { workspace = true }
 pull-media = { workspace = true }

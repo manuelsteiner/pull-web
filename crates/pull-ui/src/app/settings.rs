@@ -1,6 +1,7 @@
 //! Settings: the app (hubs, phones, assistants, notifications, time zone,
 //! appearance). Who you are and how you sign in is in Account.
 
+pub mod firmware;
 pub mod hubs;
 pub mod machines;
 pub mod pair;
@@ -33,6 +34,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let zone = p.time_zone().await;
     let hubs = p.hubs().await?;
     let machines = p.machines().await?;
+    let fw = p.firmware().await?;
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let (phones, agents): (Vec<pull_service::Device>, Vec<pull_service::Device>) = devices.into_iter().partition(|d| d.kind == "phone");
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
@@ -129,6 +131,25 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">"Add machine"</button></div>
                     </form>
                 </details>
+            </section>
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
+                <ul class="list">
+                    <li>
+                        <a href="/settings/firmware">
+                            <span class="what"><span>"Updates for the hub and the ShotStopper"</span>
+                                <span class="secondary">
+                                    for (i, (ch, label)) in [("hub", "Hub"), ("hub/dev", "Test"), ("shotstopper", "ShotStopper")].into_iter().enumerate() {
+                                        if i > 0 { " · " }
+                                        (label) " " (fw.serving(ch).map(|(_, r)| r.version.clone()).unwrap_or_else(|| "–".into()))
+                                    }
+                                </span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
+                </ul>
             </section>
 
             <section class="card">

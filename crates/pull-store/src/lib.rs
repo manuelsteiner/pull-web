@@ -12,6 +12,7 @@ mod beans;
 mod brews;
 mod curves;
 mod devices;
+mod firmware;
 mod images;
 mod machines;
 mod oauth;
@@ -30,6 +31,7 @@ use sqlx::{
 pub use beans::{Bean, BeanInput, BeanRow, Roaster};
 pub use brews::{Brew, BrewEdit, Created, NewBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
+pub use firmware::{Channel, Release};
 pub use curves::{CurveFacts, CurveRow};
 pub use images::{Image, NewImage};
 pub use machines::Machine;

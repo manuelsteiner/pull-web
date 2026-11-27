@@ -1,5 +1,6 @@
 //! The machine-facing front doors: `/hub/*` (the frozen hub contract,
-//! pull-hub/docs/hub-api.md), `/api/v1/*` (phone and assistants), `/files/*`.
+//! pull-hub/docs/hub-api.md), `/api/v1/*` (phone and assistants), `/files/*`,
+//! and the devices' update host (`/hub/manifest.json`, `/shotstopper/…`).
 #![forbid(unsafe_code)]
 
 mod api;
@@ -7,6 +8,7 @@ mod error;
 mod hub;
 mod manage;
 mod oauth;
+mod updates;
 
 use axum::{
     Router,
@@ -24,6 +26,7 @@ pub use error::ApiError;
 pub fn router(pull: Pull) -> Router {
     Router::new()
         .merge(hub::router())
+        .merge(updates::router())
         .merge(oauth::router(pull.clone()))
         .nest("/api/v1", api::router().merge(manage::router()))
         .route("/files/{id}", get(file))

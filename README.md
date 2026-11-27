@@ -115,6 +115,12 @@ Built:
     sign-on through Pocket ID or any OIDC provider (set up and linked in
     Settings; callback `<base>/oidc/callback`). Sign-in returns to the page
     you came from.
+  - Firmware (Settings → Firmware): pull-web is the update host for the hub
+    and the ShotStopper. Drop in what `tools/ota-release.sh` wrote (the
+    `.bin` and its signed `manifest.json`); the upload is checked against
+    the device's public release key (`keys/`) and served at
+    `/hub/`, `/hub/dev/` and `/shotstopper/`. Release a test build to every
+    hub with one button. The signing keys never come to the server.
 - Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
   the POSIX rule the hub reads; every rule is tested against `pull-core`.
 - `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick,
@@ -126,6 +132,5 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): APNs for the native app, a stats page across bags, firmware
-update files, the ported Python contract suite, Toasty for the web pages'
+Not yet (see docs/): APNs for the native app, the ported Python contract suite, Toasty for the web pages'
 reads (everything is sqlx for now).

@@ -71,7 +71,8 @@ the bean's history) and is where you fix it.
 
 ### 5. Later
 
-- **Firmware updates** (noted 26 Nov, for later): manage the signed update
+- **Firmware updates** (built 27 Nov: Settings → Firmware; pull-web serves
+  the files itself, see api.md → Update host). The note as written: manage the signed update
   files for the hub and the ShotStopper on the web: upload a release made by
   `tools/ota-release.sh` (the `.bin` and its signed `manifest.json`), see
   which build each channel serves (`hub/`, `hub/dev/`, `shotstopper/`), and

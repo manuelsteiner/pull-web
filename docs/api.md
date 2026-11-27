@@ -30,6 +30,31 @@ are described in [mcp.md](mcp.md#oauth).
 Errors keep PocketBase's shape loosely (`{"status": 400, "message": "…"}`);
 the hub only reads the status code (`core::api::outcome`).
 
+## Update host (built 27 Nov)
+
+pull-web serves the signed firmware the devices fetch, in the layout of a
+static update host (pull-hub `docs/updates.md`, AcaiaArduinoBLE `FORK.md`).
+No auth: the devices send no token, and the signature, checked on the
+device with its compiled-in key, is what makes an image trusted.
+
+| Route | |
+|---|---|
+| `GET /hub/manifest.json`, `/hub/dev/manifest.json`, `/shotstopper/manifest.json` | The manifest that folder serves, byte for byte as uploaded (`Cache-Control: no-store`); `404` when the folder serves nothing. |
+| `GET /hub/{file}`, `/hub/dev/{file}`, `/shotstopper/{file}` | Any uploaded release of that product by its file name, with `Content-Length`. A device that read the manifest just before it changed still gets its file. `404` otherwise. |
+
+Releases are uploaded in the web UI (Settings → Firmware), both files at
+once. Refused: a manifest that doesn't parse, another product than the
+folder's, an image whose size or SHA-256 differs, a signature that doesn't
+verify with `keys/<product>-ota.pub.pem`, a build that is not higher than
+the one the folder serves (devices only install higher builds), a build
+or file name already used by another image. "Release to every hub" serves
+the `hub/dev` release from `hub/` too (the signature covers the file name,
+not the folder). A served release can't be deleted. The page shows when a
+device last read the manifest and the image.
+
+The routes sit next to the hub API under `/hub/`; the hub's own routes
+(`/hub/state`, `/hub/shots`, …) are unchanged.
+
 ## Phone and web API (`/api/v1`)
 
 ### Auth
