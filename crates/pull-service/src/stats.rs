@@ -90,6 +90,25 @@ pub struct Period {
     pub shots: usize,
 }
 
+/// Means over the weight curves of a set of shots.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FlowSummary {
+    pub curves: usize,
+    pub first_drops_s: Option<f64>,
+    pub mean_flow: Option<f64>,
+    pub peak_flow: Option<f64>,
+}
+
+fn flow_summary(shots: &[Brew], facts: &std::collections::HashMap<String, pull_store::CurveFacts>) -> FlowSummary {
+    let f: Vec<&pull_store::CurveFacts> = shots.iter().filter_map(|s| facts.get(&s.id)).collect();
+    FlowSummary {
+        curves: f.len(),
+        first_drops_s: mean(f.iter().filter_map(|c| c.first_drops_ds.map(|d| d as f64 / 10.0))),
+        mean_flow: mean(f.iter().filter_map(|c| c.mean_flow)),
+        peak_flow: mean(f.iter().filter_map(|c| c.peak_flow)),
+    }
+}
+
 /// Rating by how old the beans were.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgeBucket {
@@ -97,6 +116,7 @@ pub struct AgeBucket {
     /// Inclusive; `None` for the last, open bucket.
     pub to: Option<i64>,
     pub summary: Summary,
+    pub flow: FlowSummary,
 }
 
 /// One bag's shots in the range.
@@ -115,6 +135,8 @@ pub struct Overview {
     pub from_day: i64,
     pub to_day: i64,
     pub summary: Summary,
+    /// Over the shots with a weight curve.
+    pub flow: FlowSummary,
     /// Grams of coffee in, over the shots with a dose.
     pub coffee_g: f64,
     pub days_with_shots: usize,
@@ -152,6 +174,7 @@ impl Pull {
         let shots: Vec<Brew> = all.into_iter().filter(|s| from.is_none_or(|f| tz.day(s.when()) >= f)).collect();
         let from_day = from.unwrap_or_else(|| shots.last().map(|s| tz.day(s.when())).unwrap_or(today));
         let beans: std::collections::HashMap<String, Bean> = self.beans(None).await?.into_iter().map(|b| (b.row.id.clone(), b)).collect();
+        let facts: std::collections::HashMap<String, pull_store::CurveFacts> = self.store().curve_facts().await?.into_iter().map(|f| (f.shot_id.clone(), f)).collect();
 
         let monthly = today - from_day > 26 * 7;
         let start = |d: i64| if monthly { month_start(d) } else { week_start(d) };
@@ -193,12 +216,13 @@ impl Pull {
             from_day,
             to_day: today,
             summary: summarize(&shots),
+            flow: flow_summary(&shots, &facts),
             coffee_g: shots.iter().filter_map(|s| s.dose_dg).sum::<i64>() as f64 / 10.0,
             days_with_shots: active.len(),
             monthly,
             periods,
             hours,
-            ages: AGES.iter().zip(by_age).filter(|(_, v)| !v.is_empty()).map(|((lo, hi), v)| AgeBucket { from: *lo, to: *hi, summary: summarize(&v) }).collect(),
+            ages: AGES.iter().zip(by_age).filter(|(_, v)| !v.is_empty()).map(|((lo, hi), v)| AgeBucket { from: *lo, to: *hi, summary: summarize(&v), flow: flow_summary(&v, &facts) }).collect(),
             beans: lines,
         })
     }

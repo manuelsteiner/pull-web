@@ -448,3 +448,59 @@ async fn the_state_carries_the_machine_token() {
     let (_, raw) = t.req("GET", "/hub/state", Some(&t.office), None).await;
     assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["machine"], Value::Null);
 }
+
+/// The weight curve: a PATCH after the shot's POST (or on the POST itself).
+/// A bad curve is `samples_ignored`, never a 400 that would drop the shot.
+#[tokio::test]
+async fn weight_curves_ride_along_and_never_cost_the_shot() {
+    let t = setup().await;
+    let id = pull_domain::new_id();
+    let (s, b) = t.req("POST", "/hub/shots", Some(&t.kitchen), Some(json!({"id": id, "source": "paddle", "ended": "manual", "duration_ds": 280}).to_string())).await;
+    assert_eq!(s, 201);
+    assert!(serde_json::from_slice::<Value>(&b).unwrap().get("samples_ignored").is_none());
+
+    let samples: Vec<[i64; 2]> = (0..=280).map(|t| [t, if t < 40 { 0 } else { (t - 40) * 3 / 2 }]).collect();
+    let (s, b) = t.req("PATCH", &format!("/hub/shots/{id}"), Some(&t.kitchen), Some(json!({"samples": samples, "samples_total": 290}).to_string())).await;
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!((s, &v["samples_ignored"]), (200, &json!(false)), "{v}");
+
+    let c = t.pull.curve(&id).await.unwrap().unwrap();
+    assert_eq!((c.n, c.samples_total, c.algo), (281, 290, pull_domain::curve::ALGO));
+    assert_eq!(c.first_drops_ds, Some(47));
+    assert_eq!(c.mean_flow, Some(1.5));
+
+    // Garbage: the shot stays, the curve stays as it was.
+    let (s, b) = t.req("PATCH", &format!("/hub/shots/{id}"), Some(&t.kitchen), Some(json!({"samples": [[5, 0], [3, 1]]}).to_string())).await;
+    assert_eq!((s, serde_json::from_slice::<Value>(&b).unwrap()["samples_ignored"].clone()), (200, json!(true)));
+    assert_eq!(t.pull.curve(&id).await.unwrap().unwrap().n, 281);
+
+    // On the POST, with a broken curve: the shot is saved anyway.
+    let id2 = pull_domain::new_id();
+    let (s, b) = t.req("POST", "/hub/shots", Some(&t.kitchen), Some(json!({"id": id2, "source": "hub", "ended": "auto", "duration_ds": 250, "samples": "nope"}).to_string())).await;
+    assert_eq!((s, serde_json::from_slice::<Value>(&b).unwrap()["samples_ignored"].clone()), (201, json!(true)));
+    assert!(t.pull.shot(&id2).await.is_ok());
+
+    // The app reads it.
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (s, b) = t.req("GET", &format!("/api/v1/shots/{id}/curve"), Some(&phone), None).await;
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!((s, v["samples_received"].as_i64(), v["samples_total"].as_i64()), (200, Some(281), Some(290)));
+    assert_eq!(v["samples"][100], json!([100, 90]));
+    assert_eq!(t.req("GET", &format!("/api/v1/shots/{id2}/curve"), Some(&phone), None).await.0, 404);
+}
+
+/// The hub's own `Op::SetCurve` request is what the server stores, and the
+/// answer maps to `Ack` in the hub's queue.
+#[tokio::test]
+async fn the_hubs_curve_op_is_stored() {
+    let t = setup().await;
+    let (id, create) = shot(None, Some(1795150000), StoppedBy::Paddle);
+    assert_eq!(t.op(&t.kitchen, &create).await.0, 201);
+    let samples: Vec<(u16, i16)> = (0..=250u16).map(|t| (t, if t < 50 { -1 } else { ((t - 50) * 2) as i16 })).collect();
+    let op = Op::SetCurve { id: id.clone(), curve: pull_core::curve::CurveData { samples, total: 255 } };
+    let (s, v) = t.op(&t.kitchen, &op).await;
+    assert_eq!(api::outcome(Some(s)), Outcome::Ack);
+    assert_eq!(v["samples_ignored"], json!(false), "{v}");
+    let c = t.pull.curve(id.as_str()).await.unwrap().unwrap();
+    assert_eq!((c.n, c.samples_total, c.mean_flow), (251, 255, Some(2.0)));
+}

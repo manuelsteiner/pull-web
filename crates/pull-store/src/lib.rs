@@ -10,6 +10,7 @@ macro_rules! q {
 
 mod beans;
 mod brews;
+mod curves;
 mod devices;
 mod images;
 mod machines;
@@ -29,6 +30,7 @@ use sqlx::{
 pub use beans::{Bean, BeanInput, BeanRow, Roaster};
 pub use brews::{Brew, BrewEdit, Created, NewBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
+pub use curves::{CurveFacts, CurveRow};
 pub use images::{Image, NewImage};
 pub use machines::Machine;
 pub use signin::{OidcIdentity, PasskeyRow};

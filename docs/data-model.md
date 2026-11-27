@@ -297,6 +297,36 @@ Not stored here: the machine's own settings (coffee temperature, steam,
 smart standby) live on the Micra and are read and written there, and the
 hub's Wi-Fi, server URL and hub token stay on the hub.
 
+### Weight curves (built 27 Nov)
+
+```sql
+CREATE TABLE shot_curves (
+  shot_id         TEXT PRIMARY KEY REFERENCES brews(id) ON DELETE CASCADE,
+  samples         TEXT NOT NULL,     -- JSON [[t_ds, w_dg], ...]
+  n               INTEGER NOT NULL,  -- samples received
+  samples_total   INTEGER NOT NULL,  -- samples the ShotStopper produced (n of total; the rest were lost over BLE)
+  algo            INTEGER NOT NULL,  -- pull_domain::curve::ALGO of the derived values
+  first_drops_ds  INTEGER, mean_flow REAL, peak_flow REAL, end_flow REAL,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+) STRICT;
+```
+
+Its own table, so shot lists, stats and sync stay light; the app reads it
+from `GET /api/v1/shots/{id}/curve`. Derived on save (`pull_domain::curve`,
+algorithm 1), flows in g/s:
+
+- **First drops**: the first sample at ≥ 1 g that stays ≥ 1 g for a second.
+- **Mean flow**: from first drops to the last sample.
+- **Peak flow**: the highest flow after first drops, as a least-squares
+  slope over ±1 s (10 Hz scale noise makes anything shorter jumpy).
+- **Flow at the end**: the slope over the last 2 s.
+
+When the algorithm changes, `ALGO` goes up and the server derives every
+older curve again at startup from the stored samples. Curves come for every
+shot the hub records, paddle-stopped ones included. No live relay: the
+phone may subscribe to the ShotStopper itself.
+
 ## Rules (all in `pull-domain`)
 
 - **Dose default**: a new shot (or a bean correction) copies the bean's

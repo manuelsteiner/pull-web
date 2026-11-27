@@ -13,6 +13,7 @@ mod oidc;
 mod passkey;
 mod push;
 mod stats;
+mod curves;
 mod machines;
 
 use std::{path::Path, sync::Arc};
@@ -29,8 +30,8 @@ pub use passkey::PasskeyInfo;
 pub use push::Notice;
 pub use pull_store::PushSubscription;
 pub use machines::{MachineInput, check_ble_token};
-pub use pull_store::Machine;
-pub use stats::{AgeBucket, BeanLine, BeanStats, Day, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
+pub use pull_store::{CurveFacts, CurveRow, Machine};
+pub use stats::{AgeBucket, BeanLine, BeanStats, Day, FlowSummary, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
 /// WebAuthn types the web pages exchange with the browser.

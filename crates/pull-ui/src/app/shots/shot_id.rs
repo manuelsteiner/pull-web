@@ -25,6 +25,69 @@ pub fn source_label(s: Option<&str>) -> &'static str {
     }
 }
 
+/// A nice step (1 / 2 / 5 × 10^k) for about `n` gridlines up to `max`.
+fn nice_step(max: f64, n: f64) -> f64 {
+    let raw = (max / n).max(1e-6);
+    let mag = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * mag).find(|s| *s >= raw).unwrap_or(10.0 * mag)
+}
+
+/// One series over the shot's clock: a line in an SVG stretched to the plot,
+/// gridlines, an optional dashed marker (first drops), and hover points once
+/// a second. One series per chart: weight and flow get a chart each.
+#[topcoat::view::component]
+async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, marker: Option<(f64, String)>, tips: Vec<(f64, f64, String)>) -> Result<impl View> {
+    let y_lo = pts.iter().map(|p| p.1).fold(0.0, f64::min);
+    let y_hi = pts.iter().map(|p| p.1).fold(f64::MIN, f64::max).max(y_lo + 1.0);
+    let ystep = nice_step(y_hi - y_lo, 3.0);
+    // Scale noise around zero doesn't earn a gridline below it.
+    let y_lo = if y_lo > -0.25 * ystep { 0.0 } else { y_lo };
+    let (y_lo, y_hi) = ((y_lo / ystep).floor() * ystep, (y_hi / ystep).ceil() * ystep);
+    let x_max = x_max.max(1.0);
+    let x = move |v: f64| 100.0 * v / x_max;
+    let y = move |v: f64| 100.0 * (1.0 - (v - y_lo) / (y_hi - y_lo));
+    let mut yticks = Vec::new();
+    let mut v = y_lo;
+    while v <= y_hi + 1e-9 {
+        yticks.push((y(v), if ystep < 1.0 { format!("{v:.1}") } else { format!("{v:.0}") }, v.abs() < 1e-9));
+        v += ystep;
+    }
+    let xstep = nice_step(x_max, 5.0);
+    let mut xticks = Vec::new();
+    let mut t = 0.0;
+    while t <= x_max + 1e-9 {
+        xticks.push((x(t), format!("{t:.0}")));
+        t += xstep;
+    }
+    let line: String = pts.iter().enumerate().map(|(i, (a, b))| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { "L" }, x(*a), y(*b))).collect();
+    let mark = marker.map(|(t, l)| (x(t), l));
+    let dots: Vec<(String, String)> = tips.iter().map(|(a, b, l)| (format!("left:{:.2}%;top:{:.2}%", x(*a), y(*b)), l.clone())).collect();
+    Ok(view! {
+        <figure class="chart curve" role="img" aria-label=(format!("{title} over the shot, in {unit}"))>
+            <figcaption><span class="chart-title">(title)</span>" " <span class="dim">"in " (unit)</span></figcaption>
+            <div class="plot">
+                <div class="yaxis" aria-hidden="true">
+                    for (ty, tl, _) in &yticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
+                </div>
+                <div class="area">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        for (ty, _, zero) in &yticks { <line class=(if *zero { "grid base" } else { "grid" }) x1="0" x2="100" y1=(*ty) y2=(*ty)></line> }
+                        if let Some((mx, _)) = &mark { <line class="marker" x1=(*mx) x2=(*mx) y1="0" y2="100"></line> }
+                        <path class="series" d=(line)></path>
+                    </svg>
+                    if let Some((mx, ml)) = &mark { <span class="mark-label" style=(format!("left:{mx:.2}%"))>(ml)</span> }
+                    for (style, label) in &dots {
+                        <span class="pt ghost" style=(style) data-tip=(label)><span class="dot"></span></span>
+                    }
+                </div>
+            </div>
+            <div class="xaxis ticks" aria-hidden="true">
+                for (tx, tl) in &xticks { <span style=(format!("left:{tx:.2}%"))>(tl)</span> }
+            </div>
+        </figure>
+    })
+}
+
 #[page]
 pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
@@ -42,6 +105,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let msg = query_params::<Msg>(cx)?.clone();
     let today = tz.day(pull_service::now());
     let when = format!("{}, {}", crate::ui::day_label(tz.day(s.when()), today), hm(&tz, s.when()));
+    let curve = p.curve(&id).await?;
+    let pts: Vec<(i64, i64)> = curve.as_ref().map(|c| c.points()).unwrap_or_default();
+    let flow: Vec<(i64, f64)> = curve.as_ref().map(|c| pull_domain::curve::flow_series(&pts, c.first_drops_ds.unwrap_or(0))).unwrap_or_default();
+    let x_max = pts.last().map(|p| p.0 as f64 / 10.0).unwrap_or(0.0);
+    let flow_at = |t: i64| flow.iter().min_by_key(|(u, _)| (u - t).abs()).map(|(_, f)| *f);
+    // Hover points about once a second.
+    let w_tips: Vec<(f64, f64, String)> = pts
+        .iter()
+        .scan(-10i64, |last, (t, w)| Some(if *t - *last >= 10 { *last = *t; Some((*t, *w)) } else { None }))
+        .flatten()
+        .map(|(t, w)| {
+            let f = flow_at(t).filter(|_| curve.as_ref().and_then(|c| c.first_drops_ds).is_some_and(|d| t >= d)).map(|f| format!(" · {f:.1} g/s")).unwrap_or_default();
+            (t as f64 / 10.0, w as f64 / 10.0, format!("{} s · {} g{f}", tenths(t), tenths(w)))
+        })
+        .collect();
+    let f_tips: Vec<(f64, f64, String)> = flow.iter().step_by(10).map(|(t, f)| (*t as f64 / 10.0, *f, format!("{} s · {f:.1} g/s", tenths(*t)))).collect();
+    let marker = curve.as_ref().and_then(|c| c.first_drops_ds).map(|d| (d as f64 / 10.0, format!("First drops {} s", tenths(d))));
+    let fmt_flow = |f: Option<f64>| f.map(|f| format!("{f:.1} g/s")).unwrap_or_else(|| "–".into());
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
@@ -86,6 +167,27 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
                     }
                 </div>
+                if let Some(c) = &curve {
+                    <section class="card">
+                        curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, marker: marker.clone(), tips: w_tips.clone())
+                        if flow.len() >= 2 {
+                            curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, marker: None, tips: f_tips.clone())
+                        }
+                        <div class="rows">
+                            <div class="r"><span class="l">"First drops"</span><span>(c.first_drops_ds.map(|d| format!("{} s", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
+                            <div class="r"><span class="l">"Mean flow"</span><span>(fmt_flow(c.mean_flow))</span></div>
+                            <div class="r"><span class="l">"Peak flow"</span><span>(fmt_flow(c.peak_flow))</span></div>
+                            <div class="r"><span class="l">"Flow at the end"</span><span>(fmt_flow(c.end_flow))</span></div>
+                            <div class="r"><span class="l">"Samples"</span>
+                                <span>
+                                    if c.samples_total > c.n { <span class=(if (c.samples_total - c.n) * 20 > c.samples_total { "dot amber" } else { "dot green" })></span> }
+                                    (c.n) " of " (c.samples_total)
+                                    if c.samples_total > c.n { <span class="muted">" · " (c.samples_total - c.n) " lost over Bluetooth"</span> }
+                                </span>
+                            </div>
+                        </div>
+                    </section>
+                }
                 if !s.note.is_empty() {
                     <div class="card"><span class="label">"Note"</span><p class="note">(&s.note)</p></div>
                 }

@@ -65,12 +65,12 @@ async fn state(State(pull): State<Pull>, HubAuth(hub): HubAuth, headers: HeaderM
 async fn create_shot(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Response, ApiError> {
     let body = json_body(body).await?;
     let shot = HubShot::parse(&hub, &body)?;
-    Ok(match pull.hub_create_shot(shot).await? {
-        ShotOutcome::Created { id, bean_missing } => {
-            (StatusCode::CREATED, Json(json!({ "id": id, "created": true, "bean_missing": bean_missing }))).into_response()
-        }
-        ShotOutcome::Again { id } => (StatusCode::OK, Json(json!({ "id": id, "created": false }))).into_response(),
-    })
+    let (status, mut out) = match pull.hub_create_shot(shot).await? {
+        ShotOutcome::Created { id, bean_missing } => (StatusCode::CREATED, json!({ "id": id, "created": true, "bean_missing": bean_missing })),
+        ShotOutcome::Again { id } => (StatusCode::OK, json!({ "id": id, "created": false })),
+    };
+    curve_reply(&pull, &body, &mut out).await?;
+    Ok((status, Json(out)).into_response())
 }
 
 async fn patch_shot(State(pull): State<Pull>, HubAuth(hub): HubAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
@@ -81,7 +81,21 @@ async fn patch_shot(State(pull): State<Pull>, HubAuth(hub): HubAuth, Path(id): P
     }
     let body = json_body(body).await?;
     let missing = pull.hub_patch_shot(&hub, &id, &body).await?;
-    Ok(Json(json!({ "id": id, "bean_missing": missing })))
+    let mut out = json!({ "id": id, "bean_missing": missing });
+    curve_reply(&pull, &body, &mut out).await?;
+    Ok(Json(out))
+}
+
+/// A curve in the body (`samples`, `samples_total`) is stored, or ignored
+/// with `"samples_ignored": true`, never a 400: the hub's queue would drop
+/// the shot with it. No `samples`, no field.
+async fn curve_reply(pull: &Pull, body: &Value, out: &mut Value) -> Result<(), ApiError> {
+    if let (Some(b), Some(id)) = (body.as_object(), out["id"].as_str().map(str::to_owned))
+        && let Some(ignored) = pull.attach_curve(&id, b).await?
+    {
+        out["samples_ignored"] = json!(ignored);
+    }
+    Ok(())
 }
 
 async fn put_pick(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Json<Value>, ApiError> {

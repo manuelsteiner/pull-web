@@ -1,0 +1,100 @@
+//! Weight curves (see `pull_domain::curve`).
+
+use pull_domain::curve::{Curve, Derived};
+use sqlx::FromRow;
+
+use crate::{Result, Store, now};
+
+#[derive(Debug, Clone, FromRow)]
+pub struct CurveRow {
+    pub shot_id: String,
+    /// JSON `[[t_ds, w_dg], …]`.
+    pub samples: String,
+    pub n: i64,
+    pub samples_total: i64,
+    pub algo: i64,
+    pub first_drops_ds: Option<i64>,
+    pub mean_flow: Option<f64>,
+    pub peak_flow: Option<f64>,
+    pub end_flow: Option<f64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl CurveRow {
+    pub fn points(&self) -> Vec<(i64, i64)> {
+        serde_json::from_str(&self.samples).unwrap_or_default()
+    }
+}
+
+/// The derived values only, for stats over many shots.
+#[derive(Debug, Clone, FromRow)]
+pub struct CurveFacts {
+    pub shot_id: String,
+    pub first_drops_ds: Option<i64>,
+    pub mean_flow: Option<f64>,
+    pub peak_flow: Option<f64>,
+    pub end_flow: Option<f64>,
+}
+
+const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, updated_at";
+
+impl Store {
+    /// Store or replace a shot's curve.
+    pub async fn put_curve(&self, shot_id: &str, c: &Curve, algo: i64, d: &Derived) -> Result<()> {
+        let json = serde_json::to_string(&c.samples.iter().map(|(t, w)| [*t, *w]).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+        let t = now();
+        sqlx::query(
+            "INSERT INTO shot_curves (shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (shot_id) DO UPDATE SET samples = excluded.samples, n = excluded.n, samples_total = excluded.samples_total,
+               algo = excluded.algo, first_drops_ds = excluded.first_drops_ds, mean_flow = excluded.mean_flow,
+               peak_flow = excluded.peak_flow, end_flow = excluded.end_flow, updated_at = excluded.updated_at",
+        )
+        .bind(shot_id)
+        .bind(json)
+        .bind(c.samples.len() as i64)
+        .bind(c.total)
+        .bind(algo)
+        .bind(d.first_drops_ds)
+        .bind(d.mean_flow)
+        .bind(d.peak_flow)
+        .bind(d.end_flow)
+        .bind(t)
+        .bind(t)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn curve(&self, shot_id: &str) -> Result<Option<CurveRow>> {
+        Ok(sqlx::query_as::<_, CurveRow>(q!("SELECT {COLS} FROM shot_curves WHERE shot_id = ?")).bind(shot_id).fetch_optional(&self.pool).await?)
+    }
+
+    /// Derived values of every curve of a live shot.
+    pub async fn curve_facts(&self) -> Result<Vec<CurveFacts>> {
+        Ok(sqlx::query_as::<_, CurveFacts>(
+            "SELECT c.shot_id, c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow FROM shot_curves c JOIN brews b ON b.id = c.shot_id WHERE b.deleted_at IS NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Curves derived by an older algorithm.
+    pub async fn stale_curves(&self, algo: i64) -> Result<Vec<CurveRow>> {
+        Ok(sqlx::query_as::<_, CurveRow>(q!("SELECT {COLS} FROM shot_curves WHERE algo < ?")).bind(algo).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn set_curve_derived(&self, shot_id: &str, algo: i64, d: &Derived) -> Result<()> {
+        sqlx::query("UPDATE shot_curves SET algo = ?, first_drops_ds = ?, mean_flow = ?, peak_flow = ?, end_flow = ? WHERE shot_id = ?")
+            .bind(algo)
+            .bind(d.first_drops_ds)
+            .bind(d.mean_flow)
+            .bind(d.peak_flow)
+            .bind(d.end_flow)
+            .bind(shot_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}

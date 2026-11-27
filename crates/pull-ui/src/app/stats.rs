@@ -191,6 +191,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let range_label = RANGES.iter().find(|(k, _, _)| *k == key).map(|(_, l, _)| *l).unwrap_or("");
     let period_aria = format!("Shots per {}, {} to {}", if o.monthly { "month" } else { "week" }, short_day(o.from_day), short_day(o.to_day));
     let beans = o.beans.clone();
+    let flow_ages: Vec<pull_service::AgeBucket> = o.ages.iter().filter(|a| a.flow.curves > 0).cloned().collect();
     let max_bean = beans.first().map(|b| b.summary.shots).unwrap_or(1).max(1);
     Ok(view! {
         <main id="main">
@@ -230,6 +231,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <span class="num-unit mid"><span class="n">(fmt_time(&s))</span><span class="unit">"s"</span></span>
                         <span class="secondary">"Mean shot time"</span>
                     </div>
+                    if o.flow.curves > 0 {
+                        <div class="kpi">
+                            <span class="label">"Flow"</span>
+                            <span class="num-unit mid"><span class="n">(o.flow.mean_flow.map(|f| format!("{f:.1}")).unwrap_or_else(|| "–".into()))</span><span class="unit">"g/s"</span></span>
+                            <span class="secondary">"First drops " (o.flow.first_drops_s.map(|f| format!("{f:.1} s")).unwrap_or_else(|| "–".into()))</span>
+                        </div>
+                    }
                     <div class="kpi">
                         <span class="label">"Coffee"</span>
                         <span class="num-unit mid"><span class="n">(&coffee)</span><span class="unit">(coffee_unit)</span></span>
@@ -269,6 +277,26 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </section>
                 </div>
+
+                if flow_ages.len() >= 2 {
+                    <section class="card">
+                        <div class="table-scroll"><table class="stat-table flush">
+                            <caption><span class="chart-title">"Flow by bean age"</span>" " <span class="dim">"from " (plural(o.flow.curves, "weight curve", "weight curves"))</span></caption>
+                            <thead><tr><th scope="col">"Days off roast"</th><th scope="col">"Curves"</th><th scope="col">"First drops"</th><th scope="col">"Mean flow"</th><th scope="col">"Peak flow"</th></tr></thead>
+                            <tbody>
+                                for a in &flow_ages {
+                                    <tr>
+                                        <th scope="row">(age_label(a.from, a.to))</th>
+                                        <td>(a.flow.curves)</td>
+                                        <td>(a.flow.first_drops_s.map(|f| format!("{f:.1} s")).unwrap_or_else(|| "–".into()))</td>
+                                        <td>(a.flow.mean_flow.map(|f| format!("{f:.1} g/s")).unwrap_or_else(|| "–".into()))</td>
+                                        <td>(a.flow.peak_flow.map(|f| format!("{f:.1} g/s")).unwrap_or_else(|| "–".into()))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    </section>
+                }
 
                 <section class="card">
                     <div class="section-head"><h2>"Beans"</h2><span class="secondary">"Most shots first"</span></div>

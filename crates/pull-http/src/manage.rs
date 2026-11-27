@@ -339,6 +339,10 @@ async fn time_zones(_: ClientAuth) -> Json<Value> {
     Json(json!({ "time_zones": list }))
 }
 
+fn flow_json(f: &pull_service::FlowSummary) -> Value {
+    json!({ "curves": f.curves, "first_drops_s": f.first_drops_s, "mean_flow": f.mean_flow, "peak_flow": f.peak_flow })
+}
+
 fn summary_json(s: &Summary) -> Value {
     json!({
         "shots": s.shots, "time_s": s.time_s, "ratio": s.ratio, "rating": s.rating, "rated": s.rated,
@@ -413,11 +417,12 @@ async fn overview(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Overv
     Ok(Json(json!({
         "from": date(o.from_day), "to": date(o.to_day),
         "summary": summary_json(&o.summary),
+        "flow": flow_json(&o.flow),
         "coffee_g": o.coffee_g, "days_with_shots": o.days_with_shots,
         "period": if o.monthly { "month" } else { "week" },
         "periods": o.periods.iter().map(|p| json!({ "start": date(p.start_day), "shots": p.shots })).collect::<Vec<_>>(),
         "hours": o.hours,
-        "days_off_roast": o.ages.iter().map(|a| json!({ "from": a.from, "to": a.to, "summary": summary_json(&a.summary) })).collect::<Vec<_>>(),
+        "days_off_roast": o.ages.iter().map(|a| json!({ "from": a.from, "to": a.to, "summary": summary_json(&a.summary), "flow": flow_json(&a.flow) })).collect::<Vec<_>>(),
         "beans": o.beans.iter().map(|b| json!({ "bean_id": b.bean.as_ref().map(|x| x.row.id.clone()), "name": b.name, "last_at": b.last_at, "summary": summary_json(&b.summary) })).collect::<Vec<_>>(),
     })))
 }

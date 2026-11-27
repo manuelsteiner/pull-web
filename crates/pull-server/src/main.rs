@@ -114,6 +114,12 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
         .route("/static/Inter-Medium-tnum.ttf", asset!("Inter-Medium-tnum.ttf", "font/ttf"))
         .route("/events", get(move || web_shot_events(web_events.clone())))
         .fallback_service(TowerService::new(web));
+    // Weight curves derived by an older algorithm: derive them again.
+    match pull.refresh_curves().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("derived {n} weight curves again"),
+        Err(e) => tracing::warn!("weight curves: {e}"),
+    }
     // One notification per shot a hub saves.
     tokio::spawn(pull.clone().push_shots());
     // Session cleanup, hourly.

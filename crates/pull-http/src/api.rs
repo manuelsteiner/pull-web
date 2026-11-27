@@ -25,6 +25,7 @@ pub fn router() -> Router<Pull> {
         .route("/shots", get(shots).post(create_shot))
         .route("/shots/match", get(match_shots))
         .route("/shots/{id}", get(shot).patch(edit_shot))
+        .route("/shots/{id}/curve", get(shot_curve))
         .route("/hubs", get(hubs))
         .route("/hubs/{id}/pick", put(pick))
         .route("/pair", axum::routing::post(pair))
@@ -197,6 +198,22 @@ pub fn shot_json(s: &Brew) -> Value {
         "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind })),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
+}
+
+/// The weight curve and what was derived from it; 404 without one.
+async fn shot_curve(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.shot(&id).await?;
+    let c = pull.curve(&id).await?.ok_or_else(|| ApiError::not_found("No curve for this shot."))?;
+    let flow = pull_domain::curve::flow_series(&c.points(), c.first_drops_ds.unwrap_or(0));
+    Ok(Json(json!({
+        "shot_id": c.shot_id,
+        "samples": c.points().iter().map(|(t, w)| [*t, *w]).collect::<Vec<_>>(),
+        "samples_received": c.n, "samples_total": c.samples_total,
+        "algo": c.algo,
+        "first_drops_ds": c.first_drops_ds, "mean_flow": c.mean_flow, "peak_flow": c.peak_flow, "end_flow": c.end_flow,
+        "flow": flow.iter().map(|(t, f)| json!([t, f])).collect::<Vec<_>>(),
+        "updated_at": c.updated_at,
+    })))
 }
 
 async fn me(ClientAuth(d): ClientAuth) -> Json<Value> {
