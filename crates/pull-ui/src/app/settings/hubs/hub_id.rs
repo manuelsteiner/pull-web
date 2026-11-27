@@ -10,7 +10,8 @@ use topcoat::{
 
 use crate::{
     app::{Msg, settings::TokenQuery},
-    ui::{back, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
+    app::beans::bean_id::hub_screen,
+    ui::{back, bag_meta, drop_icon, file_url, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
 };
 
 module_param!(pub hub_id: String else bad_request);
@@ -36,6 +37,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (seen_text, seen_dot) = seen(h.last_seen_at);
     let machines = p.machines().await?;
     let machine = p.hub_machine(h.machine_id.as_deref()).await?;
+    let tz = p.local_tz().await;
+    // What the hub shows now: the picked bag, as on its ready screen.
+    let picked = h.pick_bean_id.as_deref().and_then(|pid| beans.iter().find(|b| b.row.id == pid)).cloned();
+    let picked_cutout = match &picked {
+        Some(b) => p.images(&b.row.id).await?.into_iter().find(|i| i.role == "cutout"),
+        None => None,
+    };
+    let fw_serving = p.firmware().await?.serving("hub").map(|(_, r)| (r.version.clone(), r.build));
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
@@ -44,19 +53,82 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             if let Some((_, t)) = &token {
                 token_card(label: h.name.clone(), token: t.clone(), hint: "Shown once. Enter it with this server's address on the hub's setup page.")
             }
-            <section class="card rows">
-                <div class="r"><span class="l">"Status"</span><span>if !seen_dot.is_empty() { <span class=(seen_dot)></span> } (&seen_text) if online { " · listening" }</span></div>
-                <div class="r"><span class="l">"Firmware"</span><span>(h.version.clone().unwrap_or_else(|| "–".into()))</span></div>
-                <div class="r"><span class="l">"Machine"</span>
-                    if let Some(m) = &machine {
-                        <a href=(format!("/settings/machines/{}", m.id))>(&m.name) if m.ble_token.is_none() { " · no token" }</a>
-                    } else if machines.is_empty() {
-                        <a href="/settings">"None yet"</a>
+            <section class="card hub-hero">
+                <div class="hub-hero-screen">
+                    if let Some(b) = &picked {
+                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: if b.shots == 0 { "New bag" } else { "" }, cutout: picked_cutout.clone())
                     } else {
-                        <span>"Pick one below"</span>
+                        hub_screen(light: false, name: "No bean picked".to_owned(), origin: String::new(), target_g: None, tag: "", cutout: None)
                     }
                 </div>
+                <div class="hub-hero-body">
+                    <div class="hub-status">
+                        if !seen_dot.is_empty() { <span class=(seen_dot)></span> }
+                        <span>(if online { "Online, listening".to_owned() } else { capitalize(&seen_text) })</span>
+                    </div>
+                    <div class="rows">
+                        <div class="r"><span class="l">"Next bean"</span>
+                            <span>
+                                if let Some(b) = &picked {
+                                    <a href=(format!("/beans/{}", b.row.id))>(&b.row.name)</a>
+                                    <span class="secondary">(if h.pick_seen_at.is_some() { " · on the hub" } else { " · not fetched yet" })</span>
+                                } else { "None" }
+                            </span>
+                        </div>
+                        <div class="r"><span class="l">"Firmware"</span>
+                            <a href="/settings/firmware">
+                                (h.version.clone().unwrap_or_else(|| "Unknown".into()))
+                                if let (Some(v), Some((sv, _))) = (&h.version, &fw_serving) { if v != sv { <span class="secondary">" · " (sv) " available"</span> } }
+                            </a>
+                        </div>
+                        <div class="r"><span class="l">"Machine"</span>
+                            if let Some(m) = &machine {
+                                <a href=(format!("/settings/machines/{}", m.id))>(&m.name) if m.ble_token.is_none() { <span class="secondary">" · no token"</span> }</a>
+                            } else if machines.is_empty() {
+                                <a href="/settings">"Add one in Settings"</a>
+                            } else {
+                                <span>"Pick one below"</span>
+                            }
+                        </div>
+                        <div class="r"><span class="l">"Time zone"</span><span>(pull_domain::zone::city(&zone))</span></div>
+                    </div>
+                </div>
             </section>
+
+            <section class="card">
+                <div class="section-head"><h2>"Next bean"</h2></div>
+                <p class="secondary">"Shared with the hub: whichever picks last wins."</p>
+                <form method="post" action=(format!("{}/pick", here(&id))) data-autosubmit-form="" class="bean-pick">
+                    <fieldset>
+                        <legend class="visually-hidden">"Next bean"</legend>
+                        for b in &beans {
+                            <label class="choice">
+                                <input type="radio" name="bean_id" value=(&b.row.id) checked=(h.pick_bean_id.as_deref() == Some(b.row.id.as_str()))>
+                                <span class="thumb">
+                                    if let (Some(cid), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
+                                        <img class="cutout" src=(file_url(cid, sha, "hub")) alt="" loading="lazy">
+                                    } else if let (Some(cid), Some(sha)) = (&b.cover_id, &b.cover_sha) {
+                                        <img class="photo" src=(file_url(cid, sha, "thumb")) alt="" loading="lazy">
+                                    } else {
+                                        drop_icon(class: "drop faint")
+                                    }
+                                </span>
+                                <span class="what">
+                                    <span class="name">(&b.row.name)</span>
+                                    <span class="secondary">(b.roaster_name.clone().map(|r| format!("{r} · ")).unwrap_or_default()) (bag_meta(&tz, b))</span>
+                                </span>
+                                <span class="grams"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
+                            </label>
+                        }
+                        <label class="choice none">
+                            <input type="radio" name="bean_id" value="" checked=(h.pick_bean_id.is_none())>
+                            <span class="what"><span class="name">"None"</span></span>
+                        </label>
+                    </fieldset>
+                    <noscript><button class="pill small" type="submit">"Pick"</button></noscript>
+                </form>
+            </section>
+
             if machines.len() >= 2 {
                 <section class="card">
                     <div class="section-head"><h2>"Machine"</h2></div>
@@ -73,23 +145,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </form>
                 </section>
             }
-            <section class="card">
-                <div class="section-head"><h2>"Next bean"</h2></div>
-                <p class="secondary">"Shared with the hub: whichever picks last wins."</p>
-                <form method="post" action=(format!("{}/pick", here(&id))) class="form">
-                    <label class="visually-hidden" for="pick">"Next bean"</label>
-                    <select class="pick" id="pick" name="bean_id" data-autosubmit="" data-search="Search beans">
-                        <option value="">"None"</option>
-                        for b in &beans {
-                            <option value=(&b.row.id) selected=(h.pick_bean_id.as_deref() == Some(b.row.id.as_str())) data-secondary=(format!("{} g", b.row.target_g))>(&b.row.name)</option>
-                        }
-                    </select>
-                    if h.pick_bean_id.is_some() {
-                        <span class="help">if h.pick_seen_at.is_some() { <span class="green">"The hub has it."</span> } else { "The hub hasn't fetched it yet." }</span>
-                    }
-                    <noscript><button class="pill small" type="submit">"Pick"</button></noscript>
-                </form>
-            </section>
+
             <section class="card">
                 <div class="section-head"><h2>"Name and time zone"</h2></div>
                 <form method="post" action=(format!("{}/edit", here(&id))) class="form">
@@ -99,26 +155,28 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="field">
                         <label for="zone">"Time zone"</label>
-                        zone_select(id: "zone", name: "zone", selected: zone)
-                        <span class="help">"The hub follows summer time on its own."</span>
+                        zone_select(id: "zone", name: "zone", selected: zone.clone())
+                        <span class="help">"The hub's clock; it follows summer time on its own."</span>
                     </div>
                     <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                 </form>
             </section>
-            <section class="card">
-                <div class="section-head"><h2>"Token"</h2></div>
-                <p class="secondary">"A new token replaces the old one; the hub needs it entered again."</p>
-                <div class="actions">
-                    <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token?">
-                        <button class="pill small" type="submit">icon(name: "key") "New token"</button>
-                    </form>
-                    <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {}? Its shots stay.", h.name))>
-                        <button class="pill small" type="submit">icon(name: "trash") "Remove hub"</button>
-                    </form>
-                </div>
-            </section>
+
+            <div class="danger-row">
+                <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token? The hub stops syncing until the new one is entered on its setup page.">
+                    <button class="pill small" type="submit">icon(name: "key") "New token"</button>
+                </form>
+                <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {}? Its shots stay.", h.name))>
+                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove hub"</button>
+                </form>
+            </div>
         </main>
     })
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 #[derive(Deserialize)]

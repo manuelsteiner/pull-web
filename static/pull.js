@@ -406,8 +406,8 @@
   });
 
   // ---- Forms that save on change ----
-  document.querySelectorAll("form[data-autosubmit-form] select").forEach(function (sel) {
-    sel.addEventListener("change", function () { sel.form.submit(); });
+  document.querySelectorAll("form[data-autosubmit-form] select, form[data-autosubmit-form] input[type=radio]").forEach(function (el) {
+    el.addEventListener("change", function () { el.form.submit(); });
   });
 
   // ---- Passkeys: add one (Settings), sign in with one ----

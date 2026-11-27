@@ -84,7 +84,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <label for="note">"Note"</label>
                             <textarea id="note" name="note" maxlength="2000">(&r.note)</textarea>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(view_path(&id))>"Cancel"</a></div>
+                        <div class="actions sticky-save"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(view_path(&id))>"Cancel"</a></div>
                     </form>
                 </div>
                 <div>
@@ -107,6 +107,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 </div>
                             </div>
                         }
+                        if cutout.is_some() {
+                            <details class="add">
+                                <summary class="pill small">icon(name: "edit") "Replace cutout"</summary>
                         <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
                             <label class="drop-zone">
                                 <input type="file" name="file" accept="image/png,image/webp">
@@ -116,22 +119,36 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </label>
                             <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
                         </form>
+                            </details>
+                        } else {
+                        <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
+                            <label class="drop-zone">
+                                <input type="file" name="file" accept="image/png,image/webp">
+                                icon(name: "photo")
+                                <span>"Drop the cutout here or " <b>"choose a file"</b></span>
+                                <span class="help">"PNG or WebP with transparency."</span>
+                            </label>
+                            <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                        </form>
+                        }
                         hub_preview(name: r.name.clone(), origin: r.origin.clone(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
                     </section>
                     <section class="card">
                         <div class="section-head"><h2>"Photos"</h2></div>
                         if !photos.is_empty() {
-                            <div class="tiles">
+                            <div class="photo-grid">
                                 for (i, ph) in photos.iter().enumerate() {
-                                    <div class="tile">
-                                        <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt=(format!("Photo {} of {}", i + 1, photos.len())) loading="lazy">
-                                        if i == 0 { <span class="tag">"Cover"</span> }
+                                    <figure class="ph">
+                                        <div class="img">
+                                            <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt=(format!("Photo {} of {}", i + 1, photos.len())) loading="lazy">
+                                            if i == 0 { <span class="badge">"Cover"</span> }
+                                        </div>
                                         <form class="ops" method="post" action=(format!("/beans/{id}/image"))>
                                             <input type="hidden" name="image_id" value=(&ph.id)>
-                                            if i > 0 { <button type="submit" name="action" value="cover">"Cover"</button> }
-                                            <button type="submit" name="action" value="delete" aria-label="Delete photo">icon(name: "trash")</button>
+                                            if i > 0 { <button class="link" type="submit" name="action" value="cover">"Make cover"</button> } else { <span class="dim">"Shown first"</span> }
+                                            <button class="icon-btn small" type="submit" name="action" value="delete" aria-label=(format!("Delete photo {}", i + 1))>icon(name: "trash")</button>
                                         </form>
-                                    </div>
+                                    </figure>
                                 }
                             </div>
                         }
@@ -147,18 +164,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </form>
                         }
                     </section>
-                    <section class="card">
-                        <div class="section-head"><h2>"Delete"</h2></div>
-                        if shots == 0 {
-                            <p class="secondary">"Removes the bag and its photos."</p>
-                            <form method="post" action=(format!("/beans/{id}/delete")) data-confirm=(format!("Delete {}?", r.name))>
-                                <button class="pill small" type="submit">icon(name: "trash") "Delete bag"</button>
-                            </form>
-                        } else {
-                            <p class="secondary">"This bag has shots, so it can't be deleted. Finish it instead: it stays in the history."</p>
-                        }
-                    </section>
                 </div>
+            </div>
+            <div class="danger-row">
+                if shots == 0 {
+                    <form method="post" action=(format!("/beans/{id}/delete")) data-confirm=(format!("Delete {} and its photos?", r.name))>
+                        <button class="pill small danger" type="submit">icon(name: "trash") "Delete bag"</button>
+                    </form>
+                } else {
+                    <p class="secondary center">"This bag has shots, so it stays in the history: finish it instead of deleting."</p>
+                }
             </div>
         </main>
     })

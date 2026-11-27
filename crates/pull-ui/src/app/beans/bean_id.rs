@@ -42,31 +42,42 @@ fn hub_half(c: &pull_store::Image) -> (String, String) {
 /// The hub's ready screen at half size, dark and light, with the bag morph.
 #[topcoat::view::component]
 pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, tag: &'static str, cutout: Option<pull_store::Image>) -> Result<impl View> {
+    let has_bag = cutout.is_some();
     Ok(view! {
         <div class="hub-previews">
             for theme in ["dark", "light"] {
                 <figure class="hub-preview">
-                    <div class=(if theme == "light" { "hub-screen light" } else { "hub-screen" })>
-                        <div class="col">
-                            <div class="htag">(tag)</div>
-                            <div class="hname" data-preview-out="name">(&name)</div>
-                            <div class="horigin" data-preview-out="origin">(&origin)</div>
-                            <div class=(if cutout.is_some() { "slot has-bag" } else { "slot" })>
-                                if let Some(c) = &cutout {
-                                    <img src=(file_url(&c.id, &c.sha256, "hub")) alt="" width=(hub_half(c).0) height=(hub_half(c).1)>
-                                }
-                                <span class="grams"><span class="n" data-preview-out="target">(target_g)</span><span class="unit">"g"</span></span>
-                            </div>
-                        </div>
-                        <div class="hhint">"Move paddle or hold to start"</div>
-                    </div>
+                    hub_screen(light: theme == "light", name: name.clone(), origin: origin.clone(), target_g: Some(target_g), tag: tag, cutout: cutout.clone())
                     <figcaption class="tag">(if theme == "light" { "Light" } else { "Dark" })</figcaption>
                 </figure>
             }
         </div>
-        if cutout.is_some() {
+        if has_bag {
             <button class="pill small" type="button" data-play="">"Play"</button>
         }
+    })
+}
+
+/// One ready screen at half size. `target_g: None`: no bean picked.
+#[topcoat::view::component]
+pub async fn hub_screen(cx: &Cx, light: bool, name: String, origin: String, target_g: Option<i64>, tag: &'static str, cutout: Option<pull_store::Image>) -> Result<impl View> {
+    Ok(view! {
+        <div class=(if light { "hub-screen light" } else { "hub-screen" })>
+            <div class="col">
+                <div class="htag">(tag)</div>
+                <div class="hname" data-preview-out="name">(&name)</div>
+                <div class="horigin" data-preview-out="origin">(&origin)</div>
+                <div class=(if cutout.is_some() { "slot has-bag" } else { "slot" })>
+                    if let Some(c) = &cutout {
+                        <img src=(file_url(&c.id, &c.sha256, "hub")) alt="" width=(hub_half(c).0) height=(hub_half(c).1)>
+                    }
+                    if let Some(t) = target_g {
+                        <span class="grams"><span class="n" data-preview-out="target">(t)</span><span class="unit">"g"</span></span>
+                    }
+                </div>
+            </div>
+            <div class="hhint">"Move paddle or hold to start"</div>
+        </div>
     })
 }
 
