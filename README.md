@@ -134,5 +134,5 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): APNs for the native app, Toasty for the web pages'
-reads (everything is sqlx for now).
+Not yet (see docs/): APNs for the native app. The database stays on sqlx;
+Toasty is deferred (docs/open-questions.md, Q3).

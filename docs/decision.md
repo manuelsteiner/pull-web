@@ -1,6 +1,6 @@
 # Decision: framework and database for pull-web
 
-Status: **decided 2026-11-26**: option A (Axum in front, Topcoat for the web pages). Database layer: sqlx owns the schema and migrations, Toasty maps onto the same tables for the web pages (Q3, 26 Nov). Nothing is built yet.
+Status: **decided 2026-11-26**: option A (Axum in front, Topcoat for the web pages). Database layer: sqlx for the schema, migrations and every query; Toasty, planned for the web pages' reads on 26 Nov, is deferred (Q3, revised 27 Nov).
 
 ## Recommendation
 
@@ -13,11 +13,12 @@ Status: **decided 2026-11-26**: option A (Axum in front, Topcoat for the web pag
 3. **Topcoat for the web frontend**, mounted into the same Axum server as the
    fallback service for every other path. This is where the playground is.
 
-**SQLite** in WAL mode, with plain SQL migrations through **sqlx**, and
-**Toasty** models on the same tables for the web pages' simple reads and
-writes (the playground part; decided 26 Nov, Q3). All of it sits behind
-`pull-store`'s functions, so swapping either way later only touches
-`pull-store`: callers never see sqlx or Toasty types.
+**SQLite** in WAL mode, with plain SQL migrations and queries through
+**sqlx**. Toasty models for the web pages' simple reads were planned
+(26 Nov) and deferred (27 Nov, Q3): the pages only call `pull-service`, so
+they would gain nothing, and a second mapping of every table would have to
+track the migrations. All of it sits behind `pull-store`'s functions, so
+adding Toasty later only touches `pull-store`: callers never see sqlx types.
 
 Short version of why: the hub contract is the one thing that must not break,
 and it needs exact control over status codes, SSE framing and image bytes.

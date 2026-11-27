@@ -18,7 +18,7 @@ The server and web frontend for PULL, to replace the PocketBase backend in
 
 1. One Rust binary on SQLite: **Axum** serves the hub API and the new JSON
    API, **Topcoat** (pinned `=0.12.1`) serves the web pages as Axum's
-   fallback. sqlx owns the schema, Toasty maps onto it for the web pages.
+   fallback. sqlx owns the schema and every query (Toasty deferred, 27 Nov).
    Decided 26 Nov.
 2. All coffee logic in plain crates (`pull-domain`, `pull-store`,
    `pull-media`, `pull-service`); framework code stays thin.
