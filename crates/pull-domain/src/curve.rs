@@ -10,7 +10,9 @@ use serde_json::Value;
 /// At most 300 s at 10 Hz.
 pub const MAX_SAMPLES: usize = 3000;
 /// Bump when [`derive`] changes; stored curves are then derived again.
-pub const ALGO: i64 = 1;
+/// 2 (27 Nov): only the samples up to the stop count (the drip after it
+/// diluted the mean and made the end flow the drip's).
+pub const ALGO: i64 = 2;
 
 const W_MIN: i64 = -1000; // −100.0 g
 const W_MAX: i64 = 20000; // 2000.0 g
@@ -69,16 +71,17 @@ pub fn parse(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -
 }
 
 /// Numbers from a curve (algorithm [`ALGO`]). Flows in g/s: a slope in
-/// 0.1 g per 0.1 s is grams per second.
+/// 0.1 g per 0.1 s is grams per second. All four are `None` without first
+/// drops (as pull-hub's `curves.pb.js`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Derived {
     /// First time the weight reaches 1 g and stays there for a second.
     pub first_drops_ds: Option<i64>,
-    /// From first drops to the last sample.
+    /// From first drops to the stop.
     pub mean_flow: Option<f64>,
-    /// Highest smoothed flow (2 s window) after first drops.
+    /// Highest smoothed flow (2 s window) between first drops and the stop.
     pub peak_flow: Option<f64>,
-    /// Flow over the last 2 s.
+    /// Flow over the last 2 s before the stop.
     pub end_flow: Option<f64>,
 }
 
@@ -106,17 +109,24 @@ pub fn flow_series(s: &[(i64, i64)], from: i64) -> Vec<(i64, f64)> {
     s.iter().filter(|(t, _)| *t >= from).filter_map(|(t, _)| slope(s, t - 10, t + 10).map(|f| (*t, round2(f)))).collect()
 }
 
-pub fn derive(s: &[(i64, i64)]) -> Derived {
-    let Some(&(t_end, w_end)) = s.last() else { return Derived::default() };
-    let first = s.iter().enumerate().find(|(i, (t, w))| *w >= 10 && s[*i..].iter().take_while(|(u, _)| *u <= t + 10).all(|(_, x)| *x >= 10)).map(|(i, _)| i);
-    let first_drops_ds = first.map(|i| s[i].0);
-    let mean_flow = first.and_then(|i| {
-        let (t0, w0) = s[i];
-        (t_end - t0 >= 10).then(|| round2((w_end - w0) as f64 / (t_end - t0) as f64))
-    });
-    let peak_flow = first_drops_ds.and_then(|t0| flow_series(s, t0).into_iter().map(|(_, f)| f).fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f)))));
+/// `stop_ds`: the shot's duration on the ShotStopper's clock. The curve
+/// runs on for ~3 s of drip after it (the ShotStopper sends until FF14), so
+/// only the samples up to the stop count; `0` (unknown) uses all of them.
+pub fn derive(all: &[(i64, i64)], stop_ds: i64) -> Derived {
+    let end = if stop_ds > 0 { all.partition_point(|(t, _)| *t <= stop_ds) } else { all.len() };
+    let s = &all[..end];
+    if s.len() < 2 {
+        return Derived::default();
+    }
+    let Some(first) = s.iter().enumerate().find(|(i, (t, w))| *w >= 10 && s[*i..].iter().take_while(|(u, _)| *u <= t + 10).all(|(_, x)| *x >= 10)).map(|(i, _)| i) else {
+        return Derived::default();
+    };
+    let (t_end, w_end) = s[s.len() - 1];
+    let (t0, w0) = s[first];
+    let mean_flow = (t_end - t0 >= 10).then(|| round2((w_end - w0) as f64 / (t_end - t0) as f64));
+    let peak_flow = flow_series(s, t0).into_iter().map(|(_, f)| f).fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f))));
     let end_flow = slope(s, t_end - 20, t_end).map(round2);
-    Derived { first_drops_ds, mean_flow, peak_flow, end_flow }
+    Derived { first_drops_ds: Some(t0), mean_flow, peak_flow, end_flow }
 }
 
 #[cfg(test)]
@@ -132,7 +142,7 @@ mod tests {
 
     #[test]
     fn derives_first_drops_and_flow() {
-        let d = derive(&shot());
+        let d = derive(&shot(), 300);
         // 1 g at 3.5 s (w = 10 dg).
         assert_eq!(d.first_drops_ds, Some(35));
         assert_eq!(d.mean_flow, Some(2.0));
@@ -144,7 +154,26 @@ mod tests {
     fn a_blip_is_not_first_drops() {
         let mut s = shot();
         s[5].1 = 15; // a bump on the scale at 0.5 s
-        assert_eq!(derive(&s).first_drops_ds, Some(35));
+        assert_eq!(derive(&s, 300).first_drops_ds, Some(35));
+    }
+
+    /// 2 g/s until the stop at 25 s, then 3 s of drip at 0.2 g/s.
+    #[test]
+    fn the_drip_after_the_stop_does_not_count() {
+        let mut s: Vec<(i64, i64)> = (0..=250).map(|t| (t, if t < 30 { 0 } else { (t - 30) * 2 })).collect();
+        let w_stop = s.last().unwrap().1;
+        s.extend((251..=280).map(|t| (t, w_stop + (t - 250) / 5)));
+        let d = derive(&s, 250);
+        assert_eq!((d.mean_flow, d.end_flow, d.peak_flow), (Some(2.0), Some(2.0), Some(2.0)));
+        // Without the stop the drip shows: the end flow is the drip's.
+        let all = derive(&s, 0);
+        assert!(all.end_flow.unwrap() < 0.5 && all.mean_flow.unwrap() < 2.0, "{all:?}");
+    }
+
+    #[test]
+    fn nothing_without_first_drops() {
+        let flat: Vec<(i64, i64)> = (0..=100).map(|t| (t, 3)).collect();
+        assert_eq!(derive(&flat, 100), Derived::default());
     }
 
     #[test]

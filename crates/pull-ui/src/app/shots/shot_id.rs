@@ -33,10 +33,10 @@ fn nice_step(max: f64, n: f64) -> f64 {
 }
 
 /// One series over the shot's clock: a line in an SVG stretched to the plot,
-/// gridlines, an optional dashed marker (first drops), and hover points once
+/// gridlines, dashed markers (first drops, the stop), and hover points once
 /// a second. One series per chart: weight and flow get a chart each.
 #[topcoat::view::component]
-async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, marker: Option<(f64, String)>, tips: Vec<(f64, f64, String)>) -> Result<impl View> {
+async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, markers: Vec<(f64, String)>, tips: Vec<(f64, f64, String)>) -> Result<impl View> {
     let y_lo = pts.iter().map(|p| p.1).fold(0.0, f64::min);
     let y_hi = pts.iter().map(|p| p.1).fold(f64::MIN, f64::max).max(y_lo + 1.0);
     let ystep = nice_step(y_hi - y_lo, 3.0);
@@ -60,7 +60,8 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
         t += xstep;
     }
     let line: String = pts.iter().enumerate().map(|(i, (a, b))| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { "L" }, x(*a), y(*b))).collect();
-    let mark = marker.map(|(t, l)| (x(t), l));
+    // A label near the right edge hangs to the left of its line.
+    let marks: Vec<(f64, String, bool)> = markers.into_iter().map(|(t, l)| (x(t), l, x(t) > 70.0)).collect();
     let dots: Vec<(String, String)> = tips.iter().map(|(a, b, l)| (format!("left:{:.2}%;top:{:.2}%", x(*a), y(*b)), l.clone())).collect();
     Ok(view! {
         <figure class="chart curve" role="img" aria-label=(format!("{title} over the shot, in {unit}"))>
@@ -72,10 +73,10 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
                 <div class="area">
                     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                         for (ty, _, zero) in &yticks { <line class=(if *zero { "grid base" } else { "grid" }) x1="0" x2="100" y1=(*ty) y2=(*ty)></line> }
-                        if let Some((mx, _)) = &mark { <line class="marker" x1=(*mx) x2=(*mx) y1="0" y2="100"></line> }
+                        for (mx, _, _) in &marks { <line class="marker" x1=(*mx) x2=(*mx) y1="0" y2="100"></line> }
                         <path class="series" d=(line)></path>
                     </svg>
-                    if let Some((mx, ml)) = &mark { <span class="mark-label" style=(format!("left:{mx:.2}%"))>(ml)</span> }
+                    for (mx, ml, end) in &marks { <span class=(if *end { "mark-label end" } else { "mark-label" }) style=(format!("left:{mx:.2}%"))>(ml)</span> }
                     for (style, label) in &dots {
                         <span class="pt ghost" style=(style) data-tip=(label)><span class="dot"></span></span>
                     }
@@ -121,7 +122,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         })
         .collect();
     let f_tips: Vec<(f64, f64, String)> = flow.iter().step_by(10).map(|(t, f)| (*t as f64 / 10.0, *f, format!("{} s · {f:.1} g/s", tenths(*t)))).collect();
-    let marker = curve.as_ref().and_then(|c| c.first_drops_ds).map(|d| (d as f64 / 10.0, format!("First drops {} s", tenths(d))));
+    // The flow numbers end at the stop; what follows is the drip.
+    let stop: Vec<(f64, String)> =
+        (curve.is_some() && s.duration_ds > 0 && (s.duration_ds as f64 / 10.0) < x_max - 0.5).then(|| (s.duration_ds as f64 / 10.0, format!("Stop {} s", tenths(s.duration_ds)))).into_iter().collect();
+    let markers: Vec<(f64, String)> = curve.as_ref().and_then(|c| c.first_drops_ds).map(|d| (d as f64 / 10.0, format!("First drops {} s", tenths(d)))).into_iter().chain(stop.iter().cloned()).collect();
     let fmt_flow = |f: Option<f64>| f.map(|f| format!("{f:.1} g/s")).unwrap_or_else(|| "–".into());
     Ok(view! {
         <main id="main" class="narrow">
@@ -169,9 +173,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 if let Some(c) = &curve {
                     <section class="card">
-                        curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, marker: marker.clone(), tips: w_tips.clone())
+                        curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone())
                         if flow.len() >= 2 {
-                            curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, marker: None, tips: f_tips.clone())
+                            curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, markers: stop.clone(), tips: f_tips.clone())
                         }
                         <div class="rows">
                             <div class="r"><span class="l">"First drops"</span><span>(c.first_drops_ds.map(|d| format!("{} s", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>

@@ -618,6 +618,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .chart.curve + .rows, .chart.curve ~ .rows { margin-top: 8px; }
 .chart .marker { stroke: var(--crema); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .chart .mark-label { position: absolute; top: -2px; margin-left: 6px; font-size: 11px; color: var(--crema); white-space: nowrap; }
+.chart .mark-label.end { margin-left: -6px; transform: translateX(-100%); }
 .chart .pt.ghost .dot { background: transparent; box-shadow: none; }
 .chart .pt.ghost:hover .dot { background: var(--text); box-shadow: 0 0 0 2px var(--card); }
 .chart.curve .series { stroke: var(--text); }
