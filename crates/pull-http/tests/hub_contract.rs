@@ -504,3 +504,50 @@ async fn the_hubs_curve_op_is_stored() {
     let c = t.pull.curve(id.as_str()).await.unwrap().unwrap();
     assert_eq!((c.n, c.samples_total, c.mean_flow), (251, 255, Some(2.0)));
 }
+
+/// pull-hub's Python curve cases, as written there: the same body on both
+/// backends gives the same answer and the same numbers.
+#[tokio::test]
+async fn the_python_suites_curve_cases() {
+    let t = setup().await;
+    let (id, op) = shot(None, None, StoppedBy::Stopper); // duration_ds 286
+    t.op(&t.kitchen, &op).await;
+    let p = format!("/hub/shots/{}", id.as_str());
+    let patch = |body: Value| {
+        let t = &t;
+        let p = p.clone();
+        async move {
+            let (s, b) = t.req("PATCH", &p, Some(&t.kitchen), Some(body.to_string())).await;
+            (s, serde_json::from_slice::<Value>(&b).unwrap())
+        }
+    };
+    // w = 2 * (t - 40) dg: 1 g at t = 45, 2 g/s throughout.
+    let samples: Vec<[i64; 2]> = (1..280).map(|t| [t, (t - 40).max(0) * 2]).collect();
+    let (s, v) = patch(json!({"samples": samples, "samples_total": 281})).await;
+    assert_eq!((s, &v["samples_ignored"]), (200, &json!(false)), "{v}");
+    // A repeat replaces it (the hub retries after a lost answer).
+    assert_eq!(patch(json!({"samples": samples, "samples_total": 281})).await.0, 200);
+    let c = t.pull.curve(id.as_str()).await.unwrap().unwrap();
+    assert_eq!((c.n, c.samples_total), (279, 281));
+    assert_eq!((c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow), (Some(45), Some(2.0), Some(2.0), Some(2.0)));
+
+    // A total below the count is ignored; a PATCH without samples has no field.
+    let (s, v) = patch(json!({"samples": [[0, 0], [1, 0]], "samples_total": 1})).await;
+    assert_eq!((s, &v["samples_ignored"]), (200, &json!(true)));
+    let (_, v) = patch(json!({"yield_dg": 360})).await;
+    assert!(v.get("samples_ignored").is_none(), "{v}");
+
+    let too_late = json!([[0, 0], [286 + 101, 0]]); // past duration_ds + 10 s
+    for bad in [json!([]), json!([[1, 0]]), json!([[1, 2, 3], [2, 0]]), json!([[5, 0], [4, 0]]), json!([[1, "x"], [2, 0]]), json!("nope"), too_late, json!([[1, 0], [2, 20001]])] {
+        let (s, v) = patch(json!({"samples": bad})).await;
+        assert_eq!((s, &v["samples_ignored"]), (200, &json!(true)), "{bad}");
+    }
+    assert_eq!(t.pull.curve(id.as_str()).await.unwrap().unwrap().n, 279, "a bad curve never replaces a good one");
+
+    // On the POST, with a short curve.
+    let id2 = pull_domain::new_id();
+    let body = json!({"id": id2, "started_at": 1790000000, "duration_ds": 286, "yield_dg": null, "target_g": 36, "bean_id": null,
+                      "stopped_by": "stopper", "samples": [[0, 0], [10, 20]], "samples_total": 2});
+    let (s, b) = t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await;
+    assert_eq!((s, serde_json::from_slice::<Value>(&b).unwrap()["samples_ignored"].clone()), (201, json!(false)));
+}

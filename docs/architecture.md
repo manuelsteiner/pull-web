@@ -291,24 +291,36 @@ The hub must not notice the change. Two suites guard it:
    router on a temporary database and drives it with
    `tower::ServiceExt::oneshot`, using `pull-core` as described above. Fast,
    runs on every `cargo test`.
-2. **The existing Python suite, ported**: a copy of
-   `pull-hub/backend/tests/test_hub_api.py` in `pull-web/tests/` (pull-hub
-   is not modified). Every hub-facing request and every assertion on a hub
-   response stays as it is. What changes is the PocketBase-specific setup and
-   inspection:
-   - starting the server (`pull-server serve --data <tmp>` instead of
-     `pocketbase serve`),
-   - creating hubs (`pull-server hub-add` prints the same
-     `hub <id> "<name>" token: <token>` line, so the regex keeps working),
-   - creating beans, roasters, uploads and edits (the superuser records API
-     becomes the phone API with a test device token),
-   - reading records back (`su_get`) becomes `GET /api/v1/shots/{id}`; the
-     assertions on PocketBase's own representation (`"started_at":
-     "2026-09-21 14:13:20.000Z"`, `yield_dg == 0`, `bean == ""`) become
-     assertions on the v1 shapes (`started_at: 1790000000`, `yield_dg: null`,
-     `bean_id: null`). These are the only assertions that change, and none
-     of them is something the hub sees. New tests are added for `source` +
-     `ended` and the `stopped_by` mapping; the existing ones keep sending
-     `stopped_by` and keep passing.
-   It runs against PocketBase and pull-web alike through a small adapter, so
-   both can be checked side by side until the cutover.
+2. **The existing Python suite, ported** (done 27 Nov, into the Rust suite
+   instead of a Python copy with an adapter): every test in
+   `pull-hub/backend/tests/test_hub_api.py` has its counterpart in
+   `hub_contract.rs`, with the same hub requests and the same assertions on
+   hub responses, sent through `pull-core` (the hub's own serializer and
+   parsers) rather than hand-written JSON. Only the inspection differs:
+   PocketBase's records (`su_get`) become `pull-service` reads, and the
+   assertions on PocketBase's own representation (`"2026-09-21
+   14:13:20.000Z"`, `yield_dg == 0`, `bean == ""`) become the typed values
+   (`Some(1790000000)`, `None`). The hashed-token check is a `pull-store`
+   test (`the_token_is_stored_hashed`). The weight-curve cases are kept
+   verbatim in `the_python_suites_curve_cases`, so both backends answer the
+   same body the same way and derive the same numbers.
+
+   | Python | Rust |
+   |---|---|
+   | `test_routes_need_a_hub_token` | `routes_need_a_hub_token` |
+   | `test_token_is_stored_hashed` | `pull-store: the_token_is_stored_hashed` |
+   | `test_beans_pick_and_time_zone` | `state_beans_pick_and_time_zone`, `firmware_header_is_stored` |
+   | `test_version_changes_with_the_beans_only` | `version_changes_with_the_content_only` |
+   | `test_state_links_the_image_and_the_route_fits_it` | `bag_images` |
+   | `test_create_is_idempotent_per_hub` | `create_is_idempotent_per_hub` |
+   | `test_unknown_bean_is_dropped_not_rejected` | `unknown_bean_is_dropped_not_rejected` |
+   | `test_a_shot_stopped_on_the_hub` | `stopped_by_maps_to_source_and_ended` |
+   | `test_validation` | `validation` |
+   | `test_patch_bean_and_yield` | `patch_bean_and_yield` |
+   | `test_dose_from_the_bean_grind_from_the_last_shot` | `dose_from_the_bean_grind_from_the_last_shot` |
+   | `test_a_new_bag_starts_from_the_last_grind_of_the_same_coffee` | `a_new_bag_starts_from_the_last_grind_of_the_same_coffee` |
+   | `test_weight_curve_is_stored_and_shown`, `test_a_curve_on_the_post_and_a_short_total`, `test_a_bad_curve_is_ignored_not_refused` | `the_python_suites_curve_cases`, `weight_curves_ride_along_and_never_cost_the_shot`, `the_hubs_curve_op_is_stored` |
+   | `test_patch_is_limited_to_own_shots` | `patch_is_limited_to_own_shots` |
+   | `test_sse_reports_changes` | `sse_reports_changes` |
+
+   When the Python suite gains a test, its counterpart goes here too.

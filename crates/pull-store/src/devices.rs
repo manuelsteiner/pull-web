@@ -226,3 +226,22 @@ impl Store {
         Ok(res.rows_affected() > 0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the SHA-256 of a token is stored (pull-hub's
+    /// `test_token_is_stored_hashed`).
+    #[tokio::test]
+    async fn the_token_is_stored_hashed() {
+        let s = Store::memory().await.unwrap();
+        let (d, token) = s.create_device(DeviceKind::Hub, "kitchen").await.unwrap();
+        let row: (String,) = sqlx::query_as("SELECT token_hash FROM devices WHERE id = ?").bind(&d.id).fetch_one(&s.pool).await.unwrap();
+        // token_hash is the hex SHA-256 (tested in pull-domain).
+        assert_eq!(row.0, token_hash(&token));
+        assert_eq!(row.0.len(), 64);
+        let dump: Vec<(String,)> = sqlx::query_as("SELECT id || name || token_hash FROM devices").fetch_all(&s.pool).await.unwrap();
+        assert!(dump.iter().all(|r| !r.0.contains(&token)));
+    }
+}

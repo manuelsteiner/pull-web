@@ -93,8 +93,9 @@ hub's offline queue drain first; ids from PocketBase mean nothing here.
 
 Built:
 - Hub API, all routes, with the `source` + `ended` fields accepted next to
-  `stopped_by`, and `PUT /hub/pick` for the next hub release. 17 contract
-  tests, driven by `pull-core`.
+  `stopped_by`, and `PUT /hub/pick` for the next hub release. 21 contract
+  tests, driven by `pull-core`, covering every case of pull-hub's Python suite
+  (docs/architecture.md has the mapping).
 - Web, with icon navigation (a floating pill on phones that hides while
   scrolling down) and its own dropdowns (a searchable list; a sheet on
   phones; the native select stays as the no-script fallback):
@@ -133,5 +134,5 @@ Built:
   only), the hub preview, shots, hubs and the pick; deletes included. See
   docs/mcp.md → As built. To connect Claude: Settings shows the URL.
 
-Not yet (see docs/): APNs for the native app, the ported Python contract suite, Toasty for the web pages'
+Not yet (see docs/): APNs for the native app, Toasty for the web pages'
 reads (everything is sqlx for now).
