@@ -31,6 +31,14 @@ pub fn edit_path(id: &str) -> String {
     format!("/beans/{id}/edit")
 }
 
+/// The cutout as the hub shows it (fitted into 132 × 112, never upscaled,
+/// aspect kept), at the preview's half size.
+fn hub_half(c: &pull_store::Image) -> (String, String) {
+    let (w, h) = (c.width.max(1) as f64, c.height.max(1) as f64);
+    let s = (132.0 / w).min(112.0 / h).min(1.0);
+    (format!("{:.1}", w * s / 2.0), format!("{:.1}", h * s / 2.0))
+}
+
 /// The hub's ready screen at half size, dark and light, with the bag morph.
 #[topcoat::view::component]
 pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, tag: &'static str, cutout: Option<pull_store::Image>) -> Result<impl View> {
@@ -45,7 +53,7 @@ pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, t
                             <div class="horigin" data-preview-out="origin">(&origin)</div>
                             <div class=(if cutout.is_some() { "slot has-bag" } else { "slot" })>
                                 if let Some(c) = &cutout {
-                                    <img src=(file_url(&c.id, &c.sha256, "hub")) alt="" width=(c.width.min(132) / 2)>
+                                    <img src=(file_url(&c.id, &c.sha256, "hub")) alt="" width=(hub_half(c).0) height=(hub_half(c).1)>
                                 }
                                 <span class="grams"><span class="n" data-preview-out="target">(target_g)</span><span class="unit">"g"</span></span>
                             </div>
