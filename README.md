@@ -119,8 +119,9 @@ Built:
     and the ShotStopper. Drop in what `tools/ota-release.sh` wrote (the
     `.bin` and its signed `manifest.json`); the upload is checked against
     the device's public release key (`keys/`) and served at
-    `/hub/`, `/hub/dev/` and `/shotstopper/`. Release a test build to every
-    hub with one button. The signing keys never come to the server.
+    `/hub/` (stable), `/hub/<channel>/` (named channels such as `dev` or
+    `beta`, for boards whose update host ends in that folder) and
+    `/shotstopper/`. Release a channel's build to stable with one button. The signing keys never come to the server.
 - Time zones: 311 cities from tzdata (`tools/gen-zones.py`), each mapped to
   the POSIX rule the hub reads; every rule is tested against `pull-core`.
 - `/api/v1`: beans, shots (list, get, edit, phone upload, match), hubs, pick,

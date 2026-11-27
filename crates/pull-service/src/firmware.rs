@@ -38,12 +38,18 @@ pub struct FirmwareOverview {
 impl FirmwareOverview {
     pub fn serving(&self, channel: &str) -> Option<(&Channel, &Release)> {
         let c = self.channels.iter().find(|c| c.channel == channel)?;
-        Some((c, self.releases.iter().find(|r| r.id == c.release_id)?))
+        let id = c.release_id.as_deref()?;
+        Some((c, self.releases.iter().find(|r| r.id == id)?))
     }
 
     /// Folders serving this release.
     pub fn served_by(&self, release_id: &str) -> Vec<&str> {
-        firmware::CHANNELS.into_iter().filter(|ch| self.channels.iter().any(|c| c.channel == *ch && c.release_id == release_id)).collect()
+        self.channels.iter().filter(|c| c.release_id.as_deref() == Some(release_id)).map(|c| c.channel.as_str()).collect()
+    }
+
+    /// The named hub channels (`hub/<name>`), by name.
+    pub fn named(&self) -> Vec<&Channel> {
+        self.channels.iter().filter(|c| c.channel.contains('/')).collect()
     }
 }
 
@@ -66,6 +72,7 @@ impl Pull {
         if !firmware::is_channel(channel) {
             return Err(Error::Invalid(format!("Unknown folder \"{channel}\".")));
         }
+        self.channel_exists(channel).await?;
         let m = firmware::parse_manifest(manifest)?;
         let product = firmware::product_of(channel);
         if m.product != product {
@@ -105,19 +112,48 @@ impl Pull {
             }
         };
         self.check_newer(channel, release.build, Some(&release.id)).await?;
-        self.0.store.set_channel(channel, Some(&release.id)).await?;
+        self.0.store.set_channel(channel, product, Some(&release.id)).await?;
         tracing::info!(channel, version = %release.version, build = release.build, "firmware: serving");
         Ok(release)
+    }
+
+    /// Stable folders always exist; a named one once it was created.
+    async fn channel_exists(&self, channel: &str) -> Result<()> {
+        if !firmware::is_channel(channel) {
+            return Err(Error::Invalid(format!("Unknown folder \"{channel}\".")));
+        }
+        if !firmware::STABLE.contains(&channel) && self.0.store.channel(channel).await?.is_none() {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// A new hub channel `hub/<name>`; point a board at `<host>/hub/<name>`.
+    pub async fn create_channel(&self, name: &str) -> Result<String> {
+        let name = name.trim().to_ascii_lowercase();
+        firmware::check_channel_name(&name)?;
+        let channel = format!("hub/{name}");
+        self.0.store.create_channel(&channel, "hub").await?;
+        Ok(channel)
+    }
+
+    /// Remove a named channel; boards pointed at it find no update.
+    pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        if firmware::STABLE.contains(&channel) {
+            return Err(Error::Invalid("The stable folders stay; stop serving instead.".into()));
+        }
+        self.0.store.delete_channel(channel).await?;
+        Ok(())
     }
 
     /// Devices only install a higher build than they run, so a folder only
     /// moves forward.
     async fn check_newer(&self, channel: &str, build: i64, same: Option<&str>) -> Result<()> {
-        if let Some(c) = self.0.store.channel(channel).await? {
-            if Some(c.release_id.as_str()) == same {
+        if let Some(id) = self.0.store.channel(channel).await?.and_then(|c| c.release_id) {
+            if Some(id.as_str()) == same {
                 return Ok(());
             }
-            let cur = self.0.store.release(&c.release_id).await?;
+            let cur = self.0.store.release(&id).await?;
             if cur.build >= build {
                 return Err(Error::Invalid(format!(
                     "{channel}/ already serves build {} ({}). Devices only install a higher build, so publish build {} or later.",
@@ -133,29 +169,28 @@ impl Pull {
     /// Serve an uploaded release from another folder (a dev build becomes
     /// the release). The signature covers the file name, not the folder.
     pub async fn serve_release(&self, channel: &str, release_id: &str) -> Result<Release> {
-        if !firmware::is_channel(channel) {
-            return Err(Error::Invalid(format!("Unknown folder \"{channel}\".")));
-        }
+        self.channel_exists(channel).await?;
         let r = self.0.store.release(release_id).await?;
         if r.product != firmware::product_of(channel) {
             return Err(Error::Invalid(format!("This is a {} release.", product_name(&r.product))));
         }
         self.check_newer(channel, r.build, Some(&r.id)).await?;
-        self.0.store.set_channel(channel, Some(&r.id)).await?;
+        self.0.store.set_channel(channel, &r.product, Some(&r.id)).await?;
         tracing::info!(channel, version = %r.version, build = r.build, "firmware: serving");
         Ok(r)
     }
 
     /// Serve nothing from `channel`: devices find no update there.
     pub async fn stop_channel(&self, channel: &str) -> Result<()> {
-        self.0.store.set_channel(channel, None).await?;
+        self.channel_exists(channel).await?;
+        self.0.store.set_channel(channel, firmware::product_of(channel), None).await?;
         Ok(())
     }
 
     /// Remove a release no folder serves, and its image.
     pub async fn delete_release(&self, id: &str) -> Result<()> {
         let r = self.0.store.release(id).await?;
-        if self.0.store.channels().await?.iter().any(|c| c.release_id == id) {
+        if self.0.store.channels().await?.iter().any(|c| c.release_id.as_deref() == Some(id)) {
             return Err(Error::Conflict(format!("{} is still being served. Serve another build first.", r.version)));
         }
         self.0.store.delete_release(id).await?;
@@ -167,8 +202,8 @@ impl Pull {
 
     /// The manifest a device fetches, exactly as uploaded.
     pub async fn firmware_manifest(&self, channel: &str) -> Result<String> {
-        let c = self.0.store.channel(channel).await?.ok_or(Error::NotFound)?;
-        let r = self.0.store.release(&c.release_id).await?;
+        let id = self.0.store.channel(channel).await?.and_then(|c| c.release_id).ok_or(Error::NotFound)?;
+        let r = self.0.store.release(&id).await?;
         let _ = self.0.store.channel_fetched(channel, false).await;
         Ok(r.manifest)
     }
@@ -177,9 +212,7 @@ impl Pull {
     /// product is served, so a device that read the manifest just before
     /// it changed still gets its file.
     pub async fn firmware_image(&self, channel: &str, file: &str) -> Result<Vec<u8>> {
-        if !firmware::is_channel(channel) {
-            return Err(Error::NotFound);
-        }
+        self.channel_exists(channel).await.map_err(|_| Error::NotFound)?;
         let r = self.0.store.release_by_file(firmware::product_of(channel), file).await?;
         let path = self.firmware_dir().join(&r.sha256);
         let bytes = tokio::fs::read(&path).await.map_err(|_| Error::NotFound)?;

@@ -21,14 +21,21 @@ pub struct Release {
     pub uploaded_at: i64,
 }
 
+/// A folder devices fetch from. The stable ones (`hub`, `shotstopper`)
+/// have a row once something was served there; named ones from creation.
 #[derive(Debug, Clone, FromRow)]
 pub struct Channel {
     pub channel: String,
-    pub release_id: String,
-    pub set_at: i64,
+    pub product: String,
+    /// `None`: empty, the manifest is a 404.
+    pub release_id: Option<String>,
+    pub set_at: Option<i64>,
     pub manifest_fetched_at: Option<i64>,
     pub image_fetched_at: Option<i64>,
+    pub created_at: i64,
 }
+
+const CH_COLS: &str = "channel, product, release_id, set_at, manifest_fetched_at, image_fetched_at, created_at";
 
 const COLS: &str = "id, product, version, build, file, size, sha256, manifest, notes, uploaded_at";
 
@@ -84,40 +91,54 @@ impl Store {
     }
 
     pub async fn channels(&self) -> Result<Vec<Channel>> {
-        Ok(sqlx::query_as::<_, Channel>("SELECT channel, release_id, set_at, manifest_fetched_at, image_fetched_at FROM firmware_channels").fetch_all(&self.pool).await?)
+        Ok(sqlx::query_as::<_, Channel>(q!("SELECT {CH_COLS} FROM firmware_folders ORDER BY channel")).fetch_all(&self.pool).await?)
     }
 
     pub async fn channel(&self, channel: &str) -> Result<Option<Channel>> {
-        Ok(sqlx::query_as::<_, Channel>("SELECT channel, release_id, set_at, manifest_fetched_at, image_fetched_at FROM firmware_channels WHERE channel = ?")
-            .bind(channel)
-            .fetch_optional(&self.pool)
-            .await?)
+        Ok(sqlx::query_as::<_, Channel>(q!("SELECT {CH_COLS} FROM firmware_folders WHERE channel = ?")).bind(channel).fetch_optional(&self.pool).await?)
     }
 
-    /// Serve `release_id` from `channel` (or nothing with `None`).
-    pub async fn set_channel(&self, channel: &str, release_id: Option<&str>) -> Result<()> {
-        match release_id {
-            Some(r) => {
-                sqlx::query(
-                    "INSERT INTO firmware_channels (channel, release_id, set_at) VALUES (?, ?, ?)
-                     ON CONFLICT (channel) DO UPDATE SET release_id = excluded.release_id, set_at = excluded.set_at",
-                )
-                .bind(channel)
-                .bind(r)
-                .bind(now())
-                .execute(&self.pool)
-                .await?;
-            }
-            None => {
-                sqlx::query("DELETE FROM firmware_channels WHERE channel = ?").bind(channel).execute(&self.pool).await?;
-            }
-        }
+    /// A new, empty channel.
+    pub async fn create_channel(&self, channel: &str, product: &str) -> Result<()> {
+        sqlx::query("INSERT INTO firmware_folders (channel, product, created_at) VALUES (?, ?, ?)")
+            .bind(channel)
+            .bind(product)
+            .bind(now())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| match e {
+                sqlx::Error::Database(d) if d.is_unique_violation() => Error::Conflict("A channel with that name exists already.".into()),
+                other => other.into(),
+            })?;
+        Ok(())
+    }
+
+    pub async fn delete_channel(&self, channel: &str) -> Result<()> {
+        sqlx::query("DELETE FROM firmware_folders WHERE channel = ?").bind(channel).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// Serve `release_id` from `channel` (or nothing with `None`). A stable
+    /// folder gets its row on first use.
+    pub async fn set_channel(&self, channel: &str, product: &str, release_id: Option<&str>) -> Result<()> {
+        let t = now();
+        sqlx::query(
+            "INSERT INTO firmware_folders (channel, product, release_id, set_at, created_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (channel) DO UPDATE SET release_id = excluded.release_id, set_at = excluded.set_at",
+        )
+        .bind(channel)
+        .bind(product)
+        .bind(release_id)
+        .bind(release_id.map(|_| t))
+        .bind(t)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
     /// A device read the manifest (`image = false`) or the image.
     pub async fn channel_fetched(&self, channel: &str, image: bool) -> Result<()> {
-        let sql = if image { "UPDATE firmware_channels SET image_fetched_at = ? WHERE channel = ?" } else { "UPDATE firmware_channels SET manifest_fetched_at = ? WHERE channel = ?" };
+        let sql = if image { "UPDATE firmware_folders SET image_fetched_at = ? WHERE channel = ?" } else { "UPDATE firmware_folders SET manifest_fetched_at = ? WHERE channel = ?" };
         sqlx::query(sql).bind(now()).bind(channel).execute(&self.pool).await?;
         Ok(())
     }

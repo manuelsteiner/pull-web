@@ -39,17 +39,29 @@ device with its compiled-in key, is what makes an image trusted.
 
 | Route | |
 |---|---|
-| `GET /hub/manifest.json`, `/hub/dev/manifest.json`, `/shotstopper/manifest.json` | The manifest that folder serves, byte for byte as uploaded (`Cache-Control: no-store`); `404` when the folder serves nothing. |
-| `GET /hub/{file}`, `/hub/dev/{file}`, `/shotstopper/{file}` | Any uploaded release of that product by its file name, with `Content-Length`. A device that read the manifest just before it changed still gets its file. `404` otherwise. |
+| `GET /hub/manifest.json`, `/hub/<channel>/manifest.json`, `/shotstopper/manifest.json` | The manifest that folder serves, byte for byte as uploaded (`Cache-Control: no-store`); `404` when the folder serves nothing or the channel doesn't exist. |
+| `GET /hub/{file}`, `/hub/<channel>/{file}`, `/shotstopper/{file}` | Any uploaded release of that product by its file name, with `Content-Length`. A device that read the manifest just before it changed still gets its file. `404` otherwise. |
+
+**Channels.** `/hub/` is stable: a hub whose update host is the bare
+server address fetches there. Named hub channels (`dev` from the start,
+more added in Settings → Firmware) are one folder deep, `/hub/<name>/`;
+a board on one has its update host set to `<server>/hub/<name>` (hub
+setup page or console `updates <url>`, stored on the hub, not in
+pull-web). Names are 1–24 of `a-z 0-9 -` (never a dot, so never a file
+name) and not one of the hub API's own words (`beans`, `events`, `pick`,
+`shots`, `state`). No fallback: an empty channel means no update for its
+boards. Builds count up in one sequence across all folders; the ShotStopper
+has only its stable folder.
 
 Releases are uploaded in the web UI (Settings → Firmware), both files at
 once. Refused: a manifest that doesn't parse, another product than the
 folder's, an image whose size or SHA-256 differs, a signature that doesn't
 verify with `keys/<product>-ota.pub.pem`, a build that is not higher than
-the one the folder serves (devices only install higher builds), a build
-or file name already used by another image. "Release to every hub" serves
-the `hub/dev` release from `hub/` too (the signature covers the file name,
-not the folder). A served release can't be deleted. The page shows when a
+the one the target folder serves (devices only install higher builds), a
+build or file name already used by another image. "Release to stable"
+serves a channel's release from `hub/` too (the signature covers the file
+name, not the folder); the same release can be served from several
+folders. A served release can't be deleted. The page shows when a
 device last read the manifest and the image.
 
 The routes sit next to the hub API under `/hub/`; the hub's own routes

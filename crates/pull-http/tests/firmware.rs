@@ -70,6 +70,26 @@ async fn an_unsigned_or_mismatched_upload_is_refused() {
 }
 
 #[tokio::test]
+async fn named_channels() {
+    let (app, pull) = setup().await;
+    // dev exists from the start (it predates names).
+    assert!(pull.firmware().await.unwrap().named().iter().any(|c| c.channel == "hub/dev"));
+    assert_eq!(pull.create_channel(" Beta ").await.unwrap(), "hub/beta");
+    assert!(pull.create_channel("beta").await.is_err(), "taken");
+    for bad in ["state", "shots", "a.b", "a/b", "", "-x"] {
+        assert!(pull.create_channel(bad).await.is_err(), "{bad}");
+    }
+    // An empty channel: no update, not an error page of the web UI.
+    assert_eq!(get(&app, "/hub/beta/manifest.json").await.0, 404);
+    // Unknown channels can't be served.
+    let e = pull.upload_firmware("hub/nope", MANIFEST, vec![]).await.unwrap_err();
+    assert!(matches!(e, pull_service::Error::NotFound), "{e}");
+    assert!(pull.delete_channel("hub").await.is_err(), "stable stays");
+    pull.delete_channel("hub/beta").await.unwrap();
+    assert!(!pull.firmware().await.unwrap().named().iter().any(|c| c.channel == "hub/beta"));
+}
+
+#[tokio::test]
 async fn serves_a_release_like_a_static_update_host() {
     let Ok(image) = std::fs::read(format!("{PULL_HUB_OTA}/hub-0.1.26-dev.2.bin")) else {
         eprintln!("skipped: pull-hub's hub-0.1.26-dev.2.bin is not next to this repo");
@@ -99,12 +119,21 @@ async fn serves_a_release_like_a_static_update_host() {
     pull.serve_release("hub", &r.id).await.unwrap();
     assert_eq!(get(&app, "/hub/manifest.json").await.2, MANIFEST);
     let fw = pull.firmware().await.unwrap();
-    assert_eq!(fw.served_by(&r.id), vec!["hub", "hub/dev"]);
+    let mut by = fw.served_by(&r.id);
+    by.sort();
+    assert_eq!(by, vec!["hub", "hub/dev"]);
     assert!(fw.serving("hub/dev").unwrap().0.manifest_fetched_at.is_some());
     // Served releases stay.
     assert!(pull.delete_release(&r.id).await.is_err());
+    // The same build can go into a named channel too: only the target
+    // folder's build counts.
+    pull.create_channel("beta").await.unwrap();
+    pull.serve_release("hub/beta", &r.id).await.unwrap();
+    assert_eq!(get(&app, "/hub/beta/manifest.json").await.2, MANIFEST);
+    assert_eq!(get(&app, "/hub/beta/hub-0.1.26-dev.2.bin").await.0, 200);
     pull.stop_channel("hub").await.unwrap();
     pull.stop_channel("hub/dev").await.unwrap();
+    pull.delete_channel("hub/beta").await.unwrap();
     pull.delete_release(&r.id).await.unwrap();
     assert_eq!(get(&app, "/hub/dev/hub-0.1.26-dev.2.bin").await.0, 404);
 }

@@ -1,9 +1,10 @@
 //! Firmware: pull-web as the update host for the hub and the ShotStopper.
 //! Upload what `tools/ota-release.sh` wrote (the `.bin` and its signed
 //! `manifest.json`), see what each folder serves and whether devices
-//! check, and release a test build to every hub.
+//! check, add named hub channels (`/hub/<name>/`) for boards set to them,
+//! and release a channel's build to stable.
 
-use pull_service::{FirmwareOverview, Release};
+use pull_service::FirmwareOverview;
 use topcoat::{
     Result,
     context::Cx,
@@ -22,12 +23,23 @@ use crate::{
 
 const HERE: &str = "/settings/firmware";
 
-/// Folder, title, who fetches it.
-const FOLDERS: [(&str, &str, &str); 3] = [
-    ("hub", "Hub", "Every hub whose update host is this server."),
-    ("hub/dev", "Hub test builds", "A test board whose update host ends in /hub/dev."),
-    ("shotstopper", "ShotStopper", "The ShotStopper checks at power-on, if its compiled-in update host is this server."),
-];
+/// A folder on the page: channel, title, who fetches it.
+struct Folder {
+    channel: String,
+    title: String,
+    who: String,
+}
+
+/// Stable hub first, the named hub channels, then the ShotStopper.
+fn folders(fw: &FirmwareOverview, host: &str) -> Vec<Folder> {
+    let mut v = vec![Folder { channel: "hub".into(), title: "Hub · stable".into(), who: format!("Every hub whose update host is {host}.") }];
+    for c in fw.named() {
+        let name = c.channel.trim_start_matches("hub/");
+        v.push(Folder { channel: c.channel.clone(), title: format!("Hub · {name}"), who: format!("Boards whose update host is {host}/hub/{name}.") });
+    }
+    v.push(Folder { channel: "shotstopper".into(), title: "ShotStopper".into(), who: "The ShotStopper checks at power-on, if its compiled-in update host is this server.".into() });
+    v
+}
 
 fn size_label(bytes: i64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_048_576.0)
@@ -58,13 +70,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let host = p.base_url(topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok()));
     let bare_host = host.split("://").nth(1).unwrap_or(&host).to_owned();
     let hubs = p.hubs().await?;
-    // A test build newer than what every hub gets can be released.
-    let promotable: Option<Release> = match (fw.serving("hub/dev"), fw.serving("hub")) {
-        (Some((_, dev)), Some((_, rel))) if dev.build > rel.build => Some(dev.clone()),
-        (Some((_, dev)), None) => Some(dev.clone()),
-        _ => None,
-    };
+    // A channel's build newer than what every hub gets can be released.
+    let stable_build = fw.serving("hub").map(|(_, r)| r.build).unwrap_or(0);
     let releases = fw.releases.clone();
+    let list = folders(&fw, &host);
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
@@ -72,42 +81,61 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             <p class="secondary lead">"This server is the update host for the hub and the ShotStopper. Releases are signed on your computer with tools/ota-release.sh; here they're checked against the device's release key and served. The signing key never comes here."</p>
 
-            for (ch, title, who) in FOLDERS {
+            for f in &list {
                 <section class="card fw">
                     <div class="section-head">
-                        <h2>icon(name: if ch == "shotstopper" { "scale" } else { "hub" }) (title)</h2>
-                        <code class="path">"/" (ch) "/"</code>
+                        <h2>icon(name: if f.channel == "shotstopper" { "scale" } else { "hub" }) (&f.title)</h2>
+                        <code class="path">"/" (&f.channel) "/"</code>
                     </div>
-                    if let Some((c, r)) = fw.serving(ch) {
+                    if let Some((c, r)) = fw.serving(&f.channel) {
                         <div class="fw-now">
                             <div class="ver"><span class="n">(&r.version)</span><span class="secondary">"build " (r.build)</span></div>
-                            <div class="secondary">(size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at)) " · serving since " (date_label(&tz, c.set_at))</div>
+                            <div class="secondary">(size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at)) if let Some(t) = c.set_at { " · serving since " (date_label(&tz, t)) }</div>
                             <div class="secondary"><span class=(fetch_line(c).1)></span> (fetch_line(c).0)</div>
                             if let Some(n) = &r.notes { <p class="notes">(n)</p> }
                         </div>
                         <div class="fw-actions">
-                            if let Some(d) = promotable.as_ref().filter(|d| ch == "hub/dev" && d.id == r.id) {
-                                <form method="post" action="/settings/firmware/serve" data-confirm=(format!("Release {} to every hub? They install it the next time they sleep.", d.version))>
+                            if f.channel.starts_with("hub/") && r.build > stable_build {
+                                <form method="post" action="/settings/firmware/serve" data-confirm=(format!("Release {} to every hub on stable? They install it the next time they sleep.", r.version))>
                                     <input type="hidden" name="channel" value="hub">
-                                    <input type="hidden" name="release" value=(&d.id)>
-                                    <button class="pill small main" type="submit">icon(name: "check") "Release to every hub"</button>
+                                    <input type="hidden" name="release" value=(&r.id)>
+                                    <button class="pill small main" type="submit">icon(name: "check") "Release to stable"</button>
                                 </form>
                             }
-                            <form method="post" action="/settings/firmware/stop" data-confirm=(format!("Stop serving /{ch}/? Devices find no update there until you upload one."))>
-                                <input type="hidden" name="channel" value=(ch)>
+                            <form method="post" action="/settings/firmware/stop" data-confirm=(format!("Stop serving /{}/? Devices find no update there until you upload one.", f.channel))>
+                                <input type="hidden" name="channel" value=(&f.channel)>
                                 <button class="pill small" type="submit">"Stop serving"</button>
                             </form>
                         </div>
                         <details class="add">
                             <summary class="pill small">icon(name: "plus") "Upload a newer build"</summary>
-                            upload_zone(channel: ch)
+                            upload_zone(channel: f.channel.clone())
                         </details>
                     } else {
-                        <p class="secondary">"Nothing yet. " (who)</p>
-                        upload_zone(channel: ch)
+                        <p class="secondary">"Nothing yet. " (&f.who)</p>
+                        upload_zone(channel: f.channel.clone())
+                    }
+                    if f.channel.starts_with("hub/") {
+                        <form method="post" action="/settings/firmware/delete-channel" class="signout" data-confirm=(format!("Delete the channel {}? Boards pointed at /{}/ find no update until it exists again.", f.title, f.channel))>
+                            <input type="hidden" name="channel" value=(&f.channel)>
+                            <button class="pill small danger" type="submit">icon(name: "trash") "Delete channel"</button>
+                        </form>
                     }
                 </section>
             }
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "plus") "New hub channel"</h2></div>
+                <p class="secondary">"A folder of its own for some boards, such as dev or beta. Point a board at it with its update host set to " <code>(&host) "/hub/<name>"</code> "; hubs with just the host stay on stable."</p>
+                <form class="form inline-form" method="post" action="/settings/firmware/add-channel">
+                    <div class="field">
+                        <label for="ch-name">"Name"</label>
+                        <input id="ch-name" name="name" required="" maxlength="24" placeholder="beta" autocapitalize="off" autocomplete="off" spellcheck="false">
+                        <span class="help">"Lowercase letters, digits and dashes."</span>
+                    </div>
+                    <div class="actions"><button class="pill main" type="submit">"Add channel"</button></div>
+                </form>
+            </section>
 
             if !hubs.is_empty() {
                 <section class="card">
@@ -156,7 +184,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>"Pointing the devices here"</h2></div>
                 <dl class="setup-list">
                     <dt>"Hub: setup page, Update host"</dt><dd><code>(&host)</code></dd>
-                    <dt>"Test board: the same, with its folder"</dt><dd><code>(&host) "/hub/dev"</code></dd>
+                    for c in fw.named() {
+                        <dt>"A board on " (c.channel.trim_start_matches("hub/")) ": the same, with its folder"</dt><dd><code>(&host) "/" (&c.channel)</code></dd>
+                    }
                     <dt>"ShotStopper: secrets.h, then build and flash once"</dt><dd><code>"#define UPDATE_HOST \"" (&bare_host) "\""</code></dd>
                 </dl>
                 <p class="secondary">"Both try HTTPS first (the ShotStopper trusts only Let's Encrypt) and fall back to plain HTTP, so this works on the home network as it is. The signature, not the connection, makes an image trusted."</p>
@@ -168,10 +198,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 /// Takes both files at once: they sit next to each other in the release
 /// script's output folder.
 #[topcoat::view::component]
-async fn upload_zone(cx: &Cx, channel: &'static str) -> Result<impl View> {
+async fn upload_zone(cx: &Cx, channel: String) -> Result<impl View> {
     Ok(view! {
         <form method="post" enctype="multipart/form-data" action="/settings/firmware/upload" class="upload">
-            <input type="hidden" name="channel" value=(channel)>
+            <input type="hidden" name="channel" value=(&channel)>
             <label class="drop-zone">
                 <input type="file" name="file" accept=".bin,.json,application/json,application/octet-stream" multiple="">
                 icon(name: "plus")
@@ -235,6 +265,30 @@ pub async fn stop(cx: &Cx, Form(f): Form<ChannelForm>) -> Result<SeeOther> {
     guard(cx).await?;
     pull(cx).stop_channel(&f.channel).await?;
     Ok(back(HERE, "saved", &format!("/{}/ serves nothing now", f.channel)))
+}
+
+#[derive(serde::Deserialize)]
+pub struct NameForm {
+    #[serde(default)]
+    name: String,
+}
+
+#[route(POST "./add-channel")]
+pub async fn add_channel(cx: &Cx, Form(f): Form<NameForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    match pull(cx).create_channel(&f.name).await {
+        Ok(c) => Ok(back(HERE, "saved", &format!("Channel added: point a board at /{c}"))),
+        Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
+    }
+}
+
+#[route(POST "./delete-channel")]
+pub async fn delete_channel(cx: &Cx, Form(f): Form<ChannelForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    match pull(cx).delete_channel(&f.channel).await {
+        Ok(()) => Ok(back(HERE, "saved", "Channel deleted")),
+        Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
+    }
 }
 
 #[derive(serde::Deserialize)]

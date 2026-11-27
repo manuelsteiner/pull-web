@@ -337,15 +337,17 @@ firmware_releases (
   notes, uploaded_at,
   UNIQUE (product, build), UNIQUE (product, file)
 )
-firmware_channels (
-  channel ('hub' | 'hub/dev' | 'shotstopper') PRIMARY KEY,
-  release_id → firmware_releases (RESTRICT),
-  set_at, manifest_fetched_at, image_fetched_at
+firmware_folders (                -- 0010; replaced firmware_channels
+  channel ('hub' | 'shotstopper' | 'hub/<name>') PRIMARY KEY,
+  product,
+  release_id → firmware_releases (RESTRICT), NULL = empty,
+  set_at, manifest_fetched_at, image_fetched_at, created_at
 )
 ```
 
-The image is stored in the data directory at `files/firmware/<sha256>`. No
-channel row: the folder serves nothing.
+The image is stored in the data directory at `files/firmware/<sha256>`.
+The stable folders get a row on first use; named channels when created
+(`hub/dev` exists from the start).
 
 ## Rules (all in `pull-domain`)
 

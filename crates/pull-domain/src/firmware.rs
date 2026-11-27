@@ -12,15 +12,38 @@ use sha2::{Digest, Sha256};
 
 use crate::Invalid;
 
-/// What a device fetches from: the folder after the update host.
-pub const CHANNELS: [&str; 3] = ["hub", "hub/dev", "shotstopper"];
+/// The stable folders: what a device gets with a bare update host.
+pub const STABLE: [&str; 2] = ["hub", "shotstopper"];
+
+/// Names the hub API already uses under `/hub/` (a channel named so could
+/// never be reached).
+const RESERVED: [&str; 5] = ["beans", "events", "pick", "shots", "state"];
 
 /// The firmware images are app images of a few MB (hub ≈ 3 MB, ShotStopper
 /// ≈ 1.2 MB); the OTA slots are smaller than this.
 pub const MAX_IMAGE: usize = 8 * 1024 * 1024;
 
+/// A folder a device can fetch from: `hub`, `shotstopper`, or a named hub
+/// channel `hub/<name>` (one level; the hub's update setting is then
+/// `<host>/hub/<name>`).
 pub fn is_channel(c: &str) -> bool {
-    CHANNELS.contains(&c)
+    STABLE.contains(&c) || c.strip_prefix("hub/").is_some_and(|n| check_channel_name(n).is_ok())
+}
+
+/// A channel name: 1 to 24 of `a-z 0-9 -`, starting with a letter or digit.
+/// No dot, so it never collides with `manifest.json` or an image's name.
+pub fn check_channel_name(name: &str) -> Result<(), Invalid> {
+    let ok = !name.is_empty()
+        && name.len() <= 24
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !name.starts_with('-');
+    if !ok {
+        return Err(Invalid::new("A channel name is 1 to 24 lowercase letters, digits or dashes, like dev or beta."));
+    }
+    if RESERVED.contains(&name) {
+        return Err(Invalid::new(format!("\"{name}\" is taken by the hub's own API; pick another name.")));
+    }
+    Ok(())
 }
 
 /// `hub/dev` → `hub`.
@@ -147,6 +170,9 @@ mod tests {
     fn channels() {
         assert_eq!(product_of("hub/dev"), "hub");
         assert_eq!(product_of("shotstopper"), "shotstopper");
-        assert!(is_channel("hub/dev") && !is_channel("shotstopper/dev") && !is_channel("../hub"));
+        assert!(is_channel("hub/dev") && is_channel("hub/beta-2") && is_channel("hub"));
+        for bad in ["shotstopper/dev", "../hub", "hub/", "hub/Dev", "hub/a/b", "hub/a.b", "hub/state", "hub/-x", "toaster"] {
+            assert!(!is_channel(bad), "{bad}");
+        }
     }
 }
