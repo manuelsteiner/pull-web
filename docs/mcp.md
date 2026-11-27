@@ -206,4 +206,4 @@ trusts `X-Forwarded-*` only from the proxy.
 - `--public-url` / `PULL_PUBLIC_URL` sets the external base URL for the
   metadata and `WWW-Authenticate`. Without it the request's Host over plain
   http is used (LAN testing). `X-Forwarded-*` headers are not read.
-- Not yet: rate limits and failed-login delays on the public paths.
+- Rate limits on the public paths (27 Nov): wrong passwords (web, app and the consent page) and wrong pairing codes are cut off after 20 in 15 minutes (`429`), a wrong password costs a second, pending client registrations are capped, and passkey and single sign-on flows in progress are bounded.

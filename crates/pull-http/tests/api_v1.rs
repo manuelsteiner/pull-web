@@ -51,6 +51,17 @@ async fn pairing_works_once() {
 }
 
 #[tokio::test]
+async fn guessing_pairing_codes_is_cut_off() {
+    let (app, pull) = setup().await;
+    let (code, _) = pull.new_pairing_code().await.unwrap();
+    for _ in 0..20 {
+        assert_eq!(call(&app, "POST", "/api/v1/pair", None, Some(json!({"code": "AAAA-BBBB"}))).await.0, 401);
+    }
+    // Even the right code waits now.
+    assert_eq!(call(&app, "POST", "/api/v1/pair", None, Some(json!({"code": code}))).await.0, 429);
+}
+
+#[tokio::test]
 async fn change_feed() {
     let (app, pull) = setup().await;
     let (_, token) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();

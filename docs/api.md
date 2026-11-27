@@ -91,7 +91,11 @@ As built (26 Nov): Settings → Pair a phone. `host` is the base URL the
 browser used (URL-encoded, with scheme). Codes are 8 characters from
 `23456789A–Z` without I and O, shown as `XXXX-XXXX`; the server accepts them
 in any case, with or without the dash or a space. The answer also carries
-`name`. A wrong, used or expired code gets `401`.
+`name`. A wrong, used or expired code gets `401`. After 20 wrong codes in
+15 minutes every try gets `429` until the window clears (as with
+passwords). The other public paths are bounded too: connector
+registrations (pending clients capped), passkey and single sign-on flows in
+progress (100 each, expiring after 5 and 10 minutes).
 
 As built (26 Nov): `POST /login` is the app's normal sign-in. It makes a
 phone device like pairing does: the app keeps that token (it doesn't expire;

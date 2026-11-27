@@ -110,6 +110,7 @@ struct Inner {
     oidc: oidc::Flows,
     push_any_endpoint: std::sync::atomic::AtomicBool,
     failed_logins: std::sync::Mutex<Vec<i64>>,
+    failed_pairs: std::sync::Mutex<Vec<i64>>,
 }
 
 /// A shot typed in on the web.
@@ -132,7 +133,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {
@@ -566,8 +567,22 @@ impl Pull {
     }
 
     /// Pair a phone with a code from the web: a new phone device and its token.
+    /// Use a pairing code. After 20 wrong codes in 15 minutes every try is
+    /// refused until the window clears, as with passwords.
     pub async fn pair(&self, code: &str, name: &str, app_version: Option<&str>) -> Result<(Device, String)> {
+        let t = now();
+        let recent = self.0.failed_pairs.lock().map(|mut v| {
+            v.retain(|at| t - at < 900);
+            v.len()
+        });
+        if recent.unwrap_or(0) >= 20 {
+            tracing::warn!("pairing: too many wrong codes, refusing for now");
+            return Err(Error::Conflict("Too many wrong codes. Wait a few minutes.".into()));
+        }
         if !self.0.store.use_pairing_code(&normalize_code(code)).await? {
+            if let Ok(mut v) = self.0.failed_pairs.lock() {
+                v.push(t);
+            }
             return Err(Error::Unauthorized);
         }
         let name = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Phone");

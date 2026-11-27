@@ -46,6 +46,7 @@ async fn pair(State(pull): State<Pull>, Json(b): Json<PairBody>) -> Result<Respo
     match pull.pair(&b.code, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
         Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
         Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That code is wrong, used or expired. Make a new one on the web.")),
+        Err(pull_service::Error::Conflict(m)) => Err(ApiError(StatusCode::TOO_MANY_REQUESTS, m)),
         Err(e) => Err(e.into()),
     }
 }
