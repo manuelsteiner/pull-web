@@ -127,7 +127,9 @@ main.narrow { max-width: 640px; }
 section + section, .card + section, section + .card { margin-top: 16px; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .section-head h2 { font-size: 1.0625rem; display: flex; align-items: center; gap: 10px; }
-.section-head h2 .icon { color: var(--muted); }
+/* Centred on the capitals, not the line box: Inter's descender room puts the
+   box's middle about 1 px below the middle of the letters. */
+.section-head h2 .icon { color: var(--muted); display: block; position: relative; top: -1px; }
 /* Settings and Account: grouped cards under a quiet heading. */
 h2.group { font-size: var(--fs-tag); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 400; margin: 30px 4px 10px; }
 .page-head + h2.group, .notice + h2.group, .token-card + h2.group { margin-top: 4px; }
