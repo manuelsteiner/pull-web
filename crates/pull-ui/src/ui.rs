@@ -336,6 +336,7 @@ pub fn seen(t: Option<i64>) -> (String, &'static str) {
         a if a < 90 => "seen just now".to_owned(),
         a if a < 3600 => format!("seen {} min ago", a / 60),
         a if a < 86400 => format!("seen {} h ago", a / 3600),
+        a if a < 2 * 86400 => "seen 1 day ago".to_owned(),
         a => format!("seen {} days ago", a / 86400),
     };
     (text, if ago < 3600 { "dot green" } else if ago > 86400 { "dot amber" } else { "" })

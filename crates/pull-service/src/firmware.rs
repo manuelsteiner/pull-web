@@ -96,10 +96,10 @@ impl Pull {
         let manifest_text = String::from_utf8(manifest.to_vec()).map_err(|_| Error::Invalid("manifest.json is not UTF-8.".into()))?;
         let release = match self.0.store.release_by_build(&m.product, m.build).await? {
             Some(r) if r.sha256 == m.sha256 && r.file == m.file && r.version == m.version => r,
-            Some(r) => return Err(Error::Conflict(format!("Build {} was already uploaded as {} with another image. Raise the build.", m.build, r.version))),
+            Some(r) => return Err(Error::Conflict(format!("{} was already uploaded with another image (same build number). Publish it under a new version.", r.version))),
             None => {
                 if let Ok(r) = self.0.store.release_by_file(&m.product, &m.file).await {
-                    return Err(Error::Conflict(format!("{} is already build {}. Each release needs its own file name.", m.file, r.build)));
+                    return Err(Error::Conflict(format!("{} is already {}. Each release needs its own file name.", m.file, r.version)));
                 }
                 if let Some(ch) = channel {
                     self.check_newer(ch, m.build, None).await?;
@@ -177,10 +177,8 @@ impl Pull {
             let cur = self.0.store.release(&id).await?;
             if cur.build >= build {
                 return Err(Error::Invalid(format!(
-                    "{channel}/ already serves build {} ({}). Devices only install a higher build, so publish build {} or later.",
-                    cur.build,
-                    cur.version,
-                    cur.build + 1
+                    "{channel}/ already serves {}. Devices only install a newer version, so publish a newer one.",
+                    cur.version
                 )));
             }
         }
@@ -212,7 +210,7 @@ impl Pull {
     pub async fn delete_release(&self, id: &str) -> Result<()> {
         let r = self.0.store.release(id).await?;
         if self.0.store.channels().await?.iter().any(|c| c.release_id.as_deref() == Some(id)) {
-            return Err(Error::Conflict(format!("{} is still being served. Serve another build first.", r.version)));
+            return Err(Error::Conflict(format!("{} is still being served. Point that channel at another version first.", r.version)));
         }
         self.0.store.delete_release(id).await?;
         if self.0.store.releases_with_sha(&r.sha256).await? == 0 {

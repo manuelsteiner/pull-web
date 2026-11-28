@@ -48,6 +48,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     let fw_serving = p.firmware().await?.serving("hub").map(|(_, r)| (r.version.clone(), r.build));
     let logs = p.store().hub_logs(&id).await?;
+    // Logs carry the hub's build number; people see its version.
+    let fw_versions: std::collections::HashMap<i64, String> = p.firmware().await?.releases.into_iter().filter(|r| r.product == "hub").map(|r| (r.build, r.version)).collect();
+    let log_versions: std::collections::HashMap<String, String> =
+        logs.iter().filter_map(|l| Some((l.id.clone(), l.build.and_then(|b| fw_versions.get(&b).cloned().or_else(|| pull_domain::firmware::version_from_build(b)))?))).collect();
     let crash = p.store().unseen_crash(&id).await?;
     Ok(view! {
         <main id="main" class="narrow">
@@ -194,7 +198,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         if l.reason == "crash" { " " <span class=(if l.seen_at.is_none() { "badge amber" } else { "badge" })>"Crash"</span> }
                                     </span>
                                     <span class="secondary">(if l.reason == "crash" { "After a crash restart" } else { "On request" })
-                                        if let Some(b) = l.build { " · build " (b) } " · " (logs::log_id::kb(l.size))</span>
+                                        if let Some(v) = log_versions.get(&l.id) { " · " (v) } " · " (logs::log_id::kb(l.size))</span>
                                 </span>
                                 icon(name: "next")
                             </a>

@@ -99,7 +99,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     if let Some((c, r)) = fw.serving(&f.channel) {
                         <div class="fw-now">
-                            <div class="ver"><span class="n">(&r.version)</span><span class="secondary">"build " (r.build)</span></div>
+                            <div class="ver"><span class="n">(&r.version)</span></div>
                             <div class="secondary">(size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at)) if let Some(t) = c.set_at { " · serving since " (date_label(&tz, t)) }</div>
                             <div class="secondary"><span class=(fetch_line(c).1)></span> (fetch_line(c).0)</div>
                             if let Some(n) = &r.notes { <p class="notes">(n)</p> }
@@ -118,7 +118,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </form>
                         </div>
                         <details class="add">
-                            <summary class="pill small">icon(name: "plus") "Upload a newer build"</summary>
+                            <summary class="pill small">icon(name: "plus") "Upload a newer version"</summary>
                             upload_zone(channel: f.channel.clone())
                         </details>
                     } else {
@@ -167,14 +167,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
             if !releases.is_empty() {
                 <section class="card">
-                    <div class="section-head"><h2>"Uploaded"</h2></div>
+                    <div class="section-head"><h2>"Stored versions"</h2></div>
+                    for (product, title) in [("hub", "Hub"), ("shotstopper", "ShotStopper")] {
+                    if releases.iter().any(|r| r.product == product) {
+                    <span class="label">(title)</span>
                     <ul class="list releases">
-                        for r in &releases {
+                        for r in releases.iter().filter(|r| r.product == product) {
                             <li>
                                 <div class="what">
-                                    <span>(if r.product == "hub" { "Hub" } else { "ShotStopper" }) " " (&r.version)</span>
+                                    <span>(&r.version)</span>
                                     <span class="secondary">
-                                        "build " (r.build) " · " (size_label(r.size)) " · " (date_label(&tz, r.uploaded_at))
+                                        (size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at))
                                         for ch in fw.served_by(&r.id) { " · " <span class="served">"/" (ch) "/"</span> }
                                     </span>
                                 </div>
@@ -196,18 +199,20 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </li>
                         }
                     </ul>
-                    <p class="help">"A channel can only move to a higher build: a hub never installs a build lower than its own, so pointing a channel back at an older build would roll nothing back. To go back, publish the old code again as a new, higher build."</p>
+                    }
+                    }
+                    <p class="help">"A channel can only move to a newer version: a hub never installs an older version than it runs, so pointing a channel back would roll nothing back. To go back, publish the old code again as a new version."</p>
                 </section>
             }
 
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "From a script"</h2></div>
-                <p class="secondary">"Scripts such as tools/ota-release.sh use an API key with firmware:upload (and firmware:serve to release a build). Make one under " <a href="/settings">"Settings → API keys"</a> "."</p>
+                <p class="secondary">"Scripts such as tools/ota-release.sh use an API key with firmware:upload (and firmware:serve to release a version). Make one under " <a href="/settings">"Settings → API keys"</a> "."</p>
                 <dl class="setup-list">
                     <dt>"Upload, and serve from the dev channel (leave ?channel= out to only store it)"</dt>
                     <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -F manifest=@manifest.json -F image=@hub-0.1.34.bin \"" (&host) "/api/v1/firmware?channel=hub/dev\""</code></dd>
-                    <dt>"Release a stored build to every hub"</dt>
-                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -H 'Content-Type: application/json' -d '{\"channel\":\"hub\",\"build\":35}' " (&host) "/api/v1/firmware/serve"</code></dd>
+                    <dt>"Release a stored version to every hub (the API names it by its build number: 0.1.36 is 1036)"</dt>
+                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -H 'Content-Type: application/json' -d '{\"channel\":\"hub\",\"build\":1036}' " (&host) "/api/v1/firmware/serve"</code></dd>
                 </dl>
             </section>
 
@@ -266,7 +271,7 @@ pub async fn upload(cx: &Cx, mut mp: Multipart) -> Result<SeeOther> {
         return Ok(back(HERE, "error", "Choose both files: manifest.json and the .bin it names."));
     };
     match pull(cx).upload_firmware(&channel, &manifest, image).await {
-        Ok(r) => Ok(back(HERE, "saved", &format!("/{channel}/ now serves {} (build {})", r.version, r.build))),
+        Ok(r) => Ok(back(HERE, "saved", &format!("/{channel}/ now serves {}", r.version))),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }
@@ -281,7 +286,7 @@ pub struct ServeForm {
 pub async fn serve(cx: &Cx, Form(f): Form<ServeForm>) -> Result<SeeOther> {
     guard(cx).await?;
     match pull(cx).serve_release(&f.channel, &f.release).await {
-        Ok(r) => Ok(back(HERE, "saved", &format!("/{}/ now serves {} (build {})", f.channel, r.version, r.build))),
+        Ok(r) => Ok(back(HERE, "saved", &format!("/{}/ now serves {}", f.channel, r.version))),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }

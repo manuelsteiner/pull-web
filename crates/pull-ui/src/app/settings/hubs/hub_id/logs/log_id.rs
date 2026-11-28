@@ -28,6 +28,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     p.store().mark_hub_log_seen(&id).await?;
     let h = p.store().hub(&hub).await?;
     let tz = p.local_tz().await;
+    let version = match log.build {
+        Some(b) => p.firmware().await?.releases.into_iter().find(|r| r.product == "hub" && r.build == b).map(|r| r.version).or_else(|| pull_domain::firmware::version_from_build(b)),
+        None => None,
+    };
     let file = format!("{}-{}-{}.log", h.name.to_lowercase().replace(' ', "-"), log.reason, log.created_at);
     let href = format!("data:text/plain;charset=utf-8;base64,{}", B64.encode(text.as_bytes()));
     Ok(view! {
@@ -44,7 +48,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </div>
             <p class="secondary">
                 (date_label(&tz, log.created_at)) ", " (hm(&tz, log.created_at))
-                if let Some(b) = log.build { " · build " (b) }
+                if let Some(v) = &version { " · " (v) }
                 if let Some(u) = log.uptime_ms { " · up " (uptime(u)) }
                 " · " (kb(log.size))
             </p>

@@ -46,6 +46,13 @@ pub fn check_channel_name(name: &str) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The version a computed build stands for (pull-hub fe1b5cb: build =
+/// (major·1000 + minor)·1000 + patch, so 0.1.36 → 1036, 3.3.2 → 3003002).
+/// The old hand-counted builds (below 1000) don't encode one.
+pub fn version_from_build(build: i64) -> Option<String> {
+    (build >= 1000).then(|| format!("{}.{}.{}", build / 1_000_000, (build / 1000) % 1000, build % 1000))
+}
+
 /// `hub/dev` → `hub`.
 pub fn product_of(channel: &str) -> &str {
     channel.split('/').next().unwrap_or(channel)
@@ -164,6 +171,13 @@ mod tests {
         }
         assert!(parse_manifest(b"[]").is_err());
         assert!(parse_manifest(b"not json").is_err());
+    }
+
+    #[test]
+    fn versions_from_builds() {
+        assert_eq!(version_from_build(1036).as_deref(), Some("0.1.36"));
+        assert_eq!(version_from_build(3003002).as_deref(), Some("3.3.2"));
+        assert_eq!(version_from_build(35), None);
     }
 
     #[test]
