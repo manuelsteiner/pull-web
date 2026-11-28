@@ -243,16 +243,48 @@
   document.querySelectorAll("form[data-confirm]").forEach(function (f) {
     f.addEventListener("submit", function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
   });
+  // Copy: the clipboard API needs a secure context (HTTPS or localhost); on
+  // plain HTTP from a LAN address it is missing, so fall back to a hidden
+  // textarea and execCommand. If that fails too, select the text and say so.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+  function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.top = "0"; ta.style.left = "0"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+  function selectText(el) {
+    var r = document.createRange(); r.selectNodeContents(el);
+    var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }
   document.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
       var el = document.getElementById(b.dataset.copy);
-      if (!navigator.clipboard) return;
-      navigator.clipboard.writeText(el.textContent).then(function () {
+      if (!el) return;
+      copyText(el.textContent.trim()).then(function (ok) {
+        if (!ok) selectText(el);
         if (b.classList.contains("icon-btn")) {
           var was = b.innerHTML;
-          b.innerHTML = CHECK; b.classList.add("done");
+          if (ok) { b.innerHTML = CHECK; b.classList.add("done"); }
+          b.setAttribute("aria-label", ok ? "Copied" : "Selected: copy it by hand");
+          b.title = ok ? "Copied" : "Selected: copy it by hand";
           setTimeout(function () { b.innerHTML = was; b.classList.remove("done"); }, 1600);
-        } else b.lastChild.textContent = "Copied";
+        } else {
+          var label = b.lastChild, was2 = label.textContent;
+          label.textContent = ok ? "Copied" : "Selected: copy it by hand";
+          setTimeout(function () { label.textContent = was2; }, ok ? 1600 : 4000);
+        }
       });
     });
   });
