@@ -3209,6 +3209,7 @@ dependencies = [
  "hex",
  "http-body-util",
  "image",
+ "openssl",
  "pull-core",
  "pull-domain",
  "pull-mcp",

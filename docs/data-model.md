@@ -266,7 +266,7 @@ time). It is an additive field in `/hub/state`, which today's firmware
 ignores, so it can land before the hub reads it. The hub-side spec comes
 first, in pull-hub's `docs/hub-api.md`.
 
-### Machines (built 26 Nov)
+### Machines (built 26 Nov; La Marzocco login 28 Nov)
 
 ```sql
 CREATE TABLE machines (
@@ -280,7 +280,21 @@ CREATE TABLE machines (
   updated_at    INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE hubs ADD COLUMN machine_id TEXT REFERENCES machines(id) ON DELETE SET NULL;
+-- 0011: La Marzocco cloud, for pre-brewing (api.md → Pre-brewing)
+ALTER TABLE machines ADD COLUMN lm_username TEXT;
+ALTER TABLE machines ADD COLUMN lm_password TEXT;  -- write-only, redacted in Debug
+ALTER TABLE machines ADD COLUMN lm_serial TEXT;    -- the serial La Marzocco answers for
+ALTER TABLE machines ADD COLUMN lm_state TEXT;     -- last read CMPreBrewing, JSON
+ALTER TABLE machines ADD COLUMN lm_error TEXT;     -- signin | policy | unreachable | offline
+ALTER TABLE machines ADD COLUMN lm_read_at INTEGER;
+CREATE TABLE lm_installation (id INTEGER PRIMARY KEY CHECK (id = 1),
+  installation_id TEXT, private_key TEXT, registered_at INTEGER);  -- this server's P-256 key
 ```
+
+The La Marzocco password is kept because signing in again needs it (the
+same trade-off as pylamarzocco); access tokens stay in memory. Machine
+settings other than pre-brewing (temperature, steam, standby) are still not
+stored or changed here.
 
 The BLE token is what every controller (hub, iOS app) needs to talk to the
 La Marzocco Micra over Bluetooth, and the Micra doesn't hand it out

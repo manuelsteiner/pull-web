@@ -32,3 +32,4 @@ hex = { workspace = true }
 url = { workspace = true }
 pull-domain = { workspace = true }
 pull-media = { workspace = true }
+openssl = { workspace = true }

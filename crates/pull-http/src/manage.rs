@@ -46,6 +46,9 @@ pub fn router() -> Router<Pull> {
         .route("/machines", get(machines).post(create_machine))
         .route("/machines/{id}", axum::routing::patch(update_machine).delete(delete_machine))
         .route("/machines/{id}/ble-token", get(machine_token))
+        .route("/machines/{id}/lm-login", put(set_lm_login).delete(remove_lm_login))
+        .route("/machines/{id}/pre-extraction", get(get_pre_extraction).put(put_pre_extraction))
+        .route("/machines/{id}/lm-policy", post(accept_lm_policy))
         .route("/stats", get(overview))
         .route("/stats/beans/{id}", get(bean_stats))
 }
@@ -357,7 +360,9 @@ fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
 
 /// A machine without its token: lists never carry it.
 fn machine_json(m: &pull_service::Machine) -> Value {
-    json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at, "created_at": m.created_at, "updated_at": m.updated_at })
+    json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at,
+            "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m),
+            "created_at": m.created_at, "updated_at": m.updated_at })
 }
 
 fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, ApiError> {
@@ -398,6 +403,53 @@ async fn machine_token(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path
     let mut r = Json(json!({ "id": m.id, "ble_token": m.ble_token, "token_set_at": m.token_set_at })).into_response();
     r.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
     Ok(r)
+}
+
+#[derive(Deserialize)]
+struct LmLoginBody {
+    username: String,
+    password: String,
+}
+
+/// The La Marzocco login: write-only (the password is never sent back).
+async fn set_lm_login(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(b): Json<LmLoginBody>) -> Result<Json<Value>, ApiError> {
+    phone_only(&d)?;
+    pull.set_lm_login(&id, Some((&b.username, &b.password))).await?;
+    Ok(Json(machine_json(&pull.machine(&id).await?)))
+}
+
+async fn remove_lm_login(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    phone_only(&d)?;
+    pull.set_lm_login(&id, None).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Read again from La Marzocco now.
+async fn get_pre_extraction(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let _ = pull.refresh_pre_extraction(&id).await;
+    let m = pull.machine(&id).await?;
+    Ok(Json(pull_service::pre_extraction_view(&m)).into_response())
+}
+
+async fn put_pre_extraction(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let change = match crate::hub::pre_change(&body) {
+        Ok(c) => c,
+        Err(e) => return Ok(crate::hub::pre_error(e)),
+    };
+    Ok(match pull.set_pre_extraction(&id, &change).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => crate::hub::pre_error(e),
+    })
+}
+
+async fn accept_lm_policy(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    Ok(match pull.accept_lm_policy(&id).await {
+        Ok(()) => Json(pull_service::pre_extraction_view(&pull.machine(&id).await?)).into_response(),
+        Err(e) => crate::hub::pre_error(e),
+    })
 }
 
 #[derive(Deserialize)]

@@ -11,7 +11,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, ble_token_input, date_label, guard, icon, notices, pull, user_error},
+    ui::{back, ble_token_input, date_label, guard, icon, notices, pull, seen, user_error},
 };
 
 module_param!(pub machine_id: String else bad_request);
@@ -40,6 +40,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .map(|h| h.name)
         .collect();
     let has_token = m.ble_token.is_some();
+    let pe = pull_service::pre_extraction_view(&m);
+    let lm_err: Option<String> = pe.as_ref().and_then(|v| v["error"].as_str().map(str::to_owned));
+    let mode = pe.as_ref().and_then(|v| v["mode"].as_str().map(str::to_owned));
+    // The form's values and limits, as text.
+    let at = |path: &str| pe.as_ref().and_then(|v| v.pointer(path)).and_then(|v| v.as_f64());
+    let one = |path: &str| at(path).map(|f| format!("{f:.1}")).unwrap_or_default();
+    let raw = |path: &str| at(path).map(|f| f.to_string()).unwrap_or_default();
+    let (pb_in, pb_out, pi_out) = (one("/prebrew/in"), one("/prebrew/out"), one("/preinfusion/out"));
+    let (pb_in_lo, pb_in_hi) = (raw("/limits/prebrew/in/0"), raw("/limits/prebrew/in/1"));
+    let (pb_out_lo, pb_out_hi) = (raw("/limits/prebrew/out/0"), raw("/limits/prebrew/out/1"));
+    let (pi_out_lo, pi_out_hi) = (raw("/limits/preinfusion/out/0"), raw("/limits/preinfusion/out/1"));
+    let read_at = pe.as_ref().and_then(|v| v["at"].as_i64());
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
@@ -78,6 +90,86 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
+                <div class="section-head"><h2>icon(name: "machine") "Pre-brewing"</h2></div>
+                if m.lm_username.is_none() {
+                    <p class="secondary">"Pre-brewing and pre-infusion are set through La Marzocco's cloud. Enter the login of the La Marzocco app: this server keeps it to talk to La Marzocco for the hub and the app, and never shows the password again."</p>
+                    <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="lm-user">"La Marzocco email"</label>
+                                <input id="lm-user" name="username" type="email" required="" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div class="field">
+                                <label for="lm-pass">"Password"</label>
+                                <input id="lm-pass" name="password" type="password" required="" autocomplete="new-password">
+                            </div>
+                        </div>
+                        <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
+                    </form>
+                } else {
+                    <div class="lm-status secondary">
+                        match lm_err.as_deref() {
+                            None if read_at.is_some() => { <span class="dot green"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · read " (seen(read_at).0.trim_start_matches("seen ").to_owned()) }
+                            None => { <span class="dot amber"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · not read yet" }
+                            Some(code) => { <span class="dot amber"></span> (lm_message(code)) }
+                        }
+                    </div>
+                    if lm_err.as_deref() == Some("policy") {
+                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
+                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
+                        </form>
+                    }
+                    if let Some(cur) = &mode {
+                        <form class="form pre-form" method="post" action=(format!("{}/pre", here(&id)))>
+                            <fieldset class="seg-choice">
+                                <legend class="visually-hidden">"Mode"</legend>
+                                for (val, label) in [("PreBrewing", "Pre-brewing"), ("PreInfusion", "Pre-infusion"), ("Disabled", "Off")] {
+                                    <label><input type="radio" name="mode" value=(val) checked=(cur == val)><span>(label)</span></label>
+                                }
+                            </fieldset>
+                            <div class="pre-times" data-for="PreBrewing">
+                                <div class="field-row two">
+                                    <div class="field">
+                                        <label for="pb-in">"Water on"</label>
+                                        <div class="with-unit"><input id="pb-in" name="pb_in" type="number" inputmode="decimal" step="0.1" min=(&pb_in_lo) max=(&pb_in_hi) value=(&pb_in)><span class="u">"s"</span></div>
+                                    </div>
+                                    <div class="field">
+                                        <label for="pb-out">"Pause"</label>
+                                        <div class="with-unit"><input id="pb-out" name="pb_out" type="number" inputmode="decimal" step="0.1" min=(&pb_out_lo) max=(&pb_out_hi) value=(&pb_out)><span class="u">"s"</span></div>
+                                    </div>
+                                </div>
+                                <span class="help">"The pump runs for the first time, stops for the second, then the shot goes on."</span>
+                            </div>
+                            <div class="pre-times" data-for="PreInfusion">
+                                <div class="field">
+                                    <label for="pi-out">"Pre-infusion"</label>
+                                    <div class="with-unit"><input id="pi-out" name="pi_out" type="number" inputmode="decimal" step="0.1" min=(&pi_out_lo) max=(&pi_out_hi) value=(&pi_out)><span class="u">"s"</span></div>
+                                    <span class="help">"Line pressure soaks the puck this long before the pump starts."</span>
+                                </div>
+                            </div>
+                            <div class="actions"><button class="pill main" type="submit">"Set on the machine"</button></div>
+                        </form>
+                    }
+                    <div class="lm-row">
+                        <form method="post" action=(format!("{}/lm-refresh", here(&id)))><button class="pill small" type="submit">"Read again"</button></form>
+                        <details class="add inline">
+                            <summary class="pill small">"Change login"</summary>
+                            <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
+                                <div class="field-row two">
+                                    <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
+                                    <div class="field"><label for="lm-pass2">"Password"</label><input id="lm-pass2" name="password" type="password" required="" autocomplete="new-password"></div>
+                                </div>
+                                <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
+                            </form>
+                        </details>
+                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change pre-brewing until it's added again.">
+                            <button class="pill small" type="submit">"Remove login"</button>
+                        </form>
+                    </div>
+                }
+            </section>
+
+            <section class="card">
                 <div class="section-head"><h2>"Details"</h2></div>
                 <form method="post" action=(format!("{}/edit", here(&id))) class="form">
                     <div class="field-row two">
@@ -104,6 +196,96 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </form>
             </div>
         </main>
+    })
+}
+
+fn lm_message(code: &str) -> &'static str {
+    match code {
+        "signin" => "La Marzocco didn't accept the login. Change it below.",
+        "policy" => "La Marzocco asks the account to accept its latest privacy policy.",
+        "offline" => "The machine isn't connected to La Marzocco's cloud right now.",
+        _ => "Couldn't reach La Marzocco; it tries again in a few minutes.",
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LmLoginForm {
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
+}
+
+#[route(POST "./lm-login")]
+pub async fn lm_login(cx: &Cx, Form(f): Form<LmLoginForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let p = pull(cx);
+    if let Err(e) = p.set_lm_login(&id, Some((&f.username, &f.password))).await {
+        return Ok(back(&here(&id), "error", &user_error(e)?));
+    }
+    let m = p.machine(&id).await?;
+    Ok(match m.lm_error.as_deref() {
+        None => back(&here(&id), "saved", "Connected to La Marzocco"),
+        Some(code) => back(&here(&id), "error", lm_message(code)),
+    })
+}
+
+#[route(POST "./lm-remove")]
+pub async fn lm_remove(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    pull(cx).set_lm_login(&id, None).await?;
+    Ok(back(&here(&id), "saved", "La Marzocco login removed"))
+}
+
+#[route(POST "./lm-refresh")]
+pub async fn lm_refresh(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).refresh_pre_extraction(&id).await {
+        Ok(_) => back(&here(&id), "saved", "Read from La Marzocco"),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+#[route(POST "./lm-policy")]
+pub async fn lm_policy(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).accept_lm_policy(&id).await {
+        Ok(()) => back(&here(&id), "saved", "Policy accepted"),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct PreForm {
+    #[serde(default)]
+    mode: String,
+    #[serde(default)]
+    pb_in: String,
+    #[serde(default)]
+    pb_out: String,
+    #[serde(default)]
+    pi_out: String,
+}
+
+/// The mode, and the times of that mode (the others aren't touched).
+#[route(POST "./pre")]
+pub async fn set_pre(cx: &Cx, Form(f): Form<PreForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let n = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
+    let mut change = pull_service::PreChange { mode: Some(f.mode.clone()), ..Default::default() };
+    match f.mode.as_str() {
+        "PreBrewing" => change.prebrew = Some(pull_service::PreInOut { seconds_in: n(&f.pb_in), seconds_out: n(&f.pb_out) }),
+        "PreInfusion" => change.preinfusion = Some(pull_service::PreOutOnly { seconds_out: n(&f.pi_out) }),
+        _ => {}
+    }
+    Ok(match pull(cx).set_pre_extraction(&id, &change).await {
+        Ok(_) => back(&here(&id), "saved", "Set on the machine"),
+        Err(e) => back(&here(&id), "error", &e.message()),
     })
 }
 

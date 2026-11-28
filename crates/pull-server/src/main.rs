@@ -122,6 +122,11 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
     }
     // One notification per shot a hub saves.
     tokio::spawn(pull.clone().push_shots());
+    // Another La Marzocco server (tests, a dev setup that must not reach the real one).
+    if let Ok(url) = std::env::var("PULL_LM_URL") {
+        pull.set_lm_base(&url);
+    }
+    tokio::spawn(pull.clone().poll_pre_extraction());
     // Session cleanup, hourly.
     let p = pull.clone();
     tokio::spawn(async move {

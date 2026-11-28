@@ -17,11 +17,12 @@ ids 15 characters `[a-z0-9]`.
 
 | Route | pull-web notes |
 |---|---|
-| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. |
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). |
 | `PATCH /hub/shots/{id}` | `bean_id` and/or `yield_dg`; `200 {"id", "bean_missing"}`, `400`, `404` when the id is not one this hub saved (`device_id`). **Weight curve (27 Nov):** `samples: [[t_ds, w_dg], …]` (ShotStopper shot clock in 0.1 s, weight in 0.1 g signed, pre-tare samples dropped, ~10 Hz, 2–3000 samples, `t` non-decreasing and at most duration + 10 s, `w` −100.0…2000.0 g) and `samples_total` (samples the ShotStopper produced, ≥ the count sent). The hub sends it as its own queued PATCH after the POST; `POST /hub/shots` takes the same fields. A stored curve replaces the old one. A bad curve is never a 400 (the queue would drop the op): the answer gets `"samples_ignored": true` and the shot is unchanged; a good one `"samples_ignored": false`; no `samples`, no field. |
 | `GET /hub/events` | `retry: 3000`, `event: state` + `{"version"}` on change, `: ping` after 15 s idle, ends after 10 minutes. Event-driven instead of a 1 s poll. |
+| `PUT /hub/machine/pre-extraction` *(new, 28 Nov)* | Change the hub's machine's pre-brewing / pre-infusion through La Marzocco's cloud, see below. |
 | `PUT /hub/pick` *(new, next hub release)* | The hub posts its swipe: `{"bean_id": "…", "at": 1795158000}` (`at` in the hub's clock, which it sets from `server_time`). Last change wins: if `at` is older than the stored pick, `200 {"applied": false, "pick": {…current…}}`, else `200 {"applied": true, "pick": {…}}`. `400` malformed, `404` unknown bean (queue: reject). The hub sends it when the carousel settles (no posting every page while swiping) and at the latest when a shot starts; an offline hub keeps only its latest swipe in the queue. |
 
 The OAuth endpoints for MCP clients (`/oauth/*`, `/.well-known/oauth-*`)
@@ -66,6 +67,68 @@ device last read the manifest and the image.
 
 The routes sit next to the hub API under `/hub/`; the hub's own routes
 (`/hub/state`, `/hub/shots`, …) are unchanged.
+
+### Pre-brewing through La Marzocco (built 28 Nov)
+
+The Micra's pre-brewing / pre-infusion lives in La Marzocco's cloud. pull-web
+signs in there with the account login stored on the machine (Settings →
+Machines, or `PUT /api/v1/machines/{id}/lm-login`; write-only, never in
+lists, events or logs) and is the only place that does: the hub and the
+app talk to pull-web. The client follows pylamarzocco 2.6: a P-256 key per
+installation, registered once at `/auth/init` with La Marzocco's request
+proof, then `/auth/signin` + `/auth/refreshtoken`, every call signed.
+
+`machine.pre_extraction` in `GET /hub/state`:
+
+```json
+null
+```
+without a La Marzocco login, else
+
+```json
+{"mode": "PreBrewing",
+ "prebrew": {"in": 3.0, "out": 2.5},
+ "preinfusion": {"out": 4.0},
+ "limits": {"prebrew": {"in": [1, 9], "out": [1, 9]}, "preinfusion": {"out": [1, 25]}},
+ "step": 0.1,
+ "error": null,
+ "at": 1795200000}
+```
+
+- `mode`: `PreBrewing` | `PreInfusion` | `Disabled`. Pre-brewing has water
+  on (`in`) and a pause (`out`); pre-infusion on the Micra is one duration
+  (`out`; La Marzocco's `In` for it is 0, below its own minimum).
+- Values, `limits` and `step` are La Marzocco's (`secondsMin`,
+  `secondsMax`, `secondsStep` of the `CMPreBrewing` widget).
+- `error`: `null` | `"signin"` (login refused) | `"policy"` (the account
+  must accept La Marzocco's latest privacy policy; the web offers the
+  button) | `"unreachable"` | `"offline"` (the machine isn't connected to
+  La Marzocco). With an error the last known values stay; never read yet:
+  `mode`, `prebrew`, `preinfusion`, `limits`, `step` are `null`.
+- `at`: when pull-web last read it. Read every 3 minutes and after every
+  change; any change except `at` changes the state's `version` (and the
+  hub's event stream fires).
+
+`PUT /hub/machine/pre-extraction` (hub token; the phone API mirrors it at
+`PUT /api/v1/machines/{id}/pre-extraction`), any subset of
+`{"mode", "prebrew": {"in", "out"}, "preinfusion": {"out"}}`:
+
+- `mode` is applied first. Times only for the mode active afterwards (La
+  Marzocco's times command has no mode: it sets the active one's).
+- `200` with the whole object once La Marzocco's dashboard shows the change
+  (read back for up to 10 s).
+- `400 {"error": "inactive_mode" | "range", "message"}`: times for the
+  other mode, values outside the limits or off the 0.1 s step, an unknown
+  mode or field. Nothing is sent.
+- `409 {"error": "not_configured"}`: no La Marzocco login.
+- `502 {"error": "signin" | "policy" | "unreachable" | "offline" | "rejected" | "timeout"}`.
+
+Phone API, all phone only: `PUT /machines/{id}/lm-login {username,
+password}` (then reads at once), `DELETE /machines/{id}/lm-login`,
+`GET /machines/{id}/pre-extraction` (reads again now), `PUT` as above,
+`POST /machines/{id}/lm-policy` (accepts the required policy only, not the
+optional profiling or marketing consents). Machine objects carry
+`lm_username` and `pre_extraction`, never the password.
 
 ## Phone and web API (`/api/v1`)
 

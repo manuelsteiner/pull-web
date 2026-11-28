@@ -38,6 +38,9 @@ pub struct StateMachine {
     pub serial: String,
     /// Secret; the hub keeps a copy and never sends it back.
     pub ble_token: Option<String>,
+    /// Pre-brewing / pre-infusion through La Marzocco's cloud; null
+    /// without a La Marzocco login (see `pre_extraction::view`).
+    pub pre_extraction: Option<Value>,
 }
 
 impl std::fmt::Debug for StateMachine {
@@ -145,12 +148,19 @@ impl Pull {
             })
             .collect();
         let pick = hub.pick_bean_id.clone().map(|bean_id| StatePick { bean_id, at: hub.pick_at });
-        let machine = self.hub_machine(hub.machine_id.as_deref()).await?.map(|m| StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token });
+        let machine = self.hub_machine(hub.machine_id.as_deref()).await?.map(|m| {
+            let pre_extraction = crate::pre_extraction::view(&m);
+            StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token, pre_extraction }
+        });
         let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick, machine };
         let mut v = serde_json::to_value(&st).map_err(|e| Error::Internal(e.to_string()))?;
         if let Some(o) = v.as_object_mut() {
             o.remove("version");
             o.remove("server_time");
+            // When La Marzocco was last read is not a change.
+            if let Some(pe) = o.get_mut("machine").and_then(|m| m.get_mut("pre_extraction")).and_then(Value::as_object_mut) {
+                pe.remove("at");
+            }
         }
         st.version = rules::state_version(&v);
         Ok(st)

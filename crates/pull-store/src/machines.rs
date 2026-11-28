@@ -15,6 +15,14 @@ pub struct Machine {
     pub token_set_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
+    /// La Marzocco account (write-only; the password never leaves).
+    pub lm_username: Option<String>,
+    pub lm_password: Option<String>,
+    pub lm_serial: Option<String>,
+    /// Last read pre-brewing (JSON), error code and when.
+    pub lm_state: Option<String>,
+    pub lm_error: Option<String>,
+    pub lm_read_at: Option<i64>,
 }
 
 impl std::fmt::Debug for Machine {
@@ -26,11 +34,14 @@ impl std::fmt::Debug for Machine {
             .field("serial", &self.serial)
             .field("ble_token", &self.ble_token.as_ref().map(|_| "<set>"))
             .field("token_set_at", &self.token_set_at)
+            .field("lm_username", &self.lm_username)
+            .field("lm_password", &self.lm_password.as_ref().map(|_| "<set>"))
+            .field("lm_error", &self.lm_error)
             .finish()
     }
 }
 
-const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at";
+const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at";
 
 impl Store {
     pub async fn machines(&self) -> Result<Vec<Machine>> {
@@ -94,6 +105,56 @@ impl Store {
         if r.rows_affected() == 0 {
             return Err(Error::NotFound);
         }
+        Ok(())
+    }
+
+    /// Set (or with `None` remove) the La Marzocco login; what was read
+    /// with the old one is dropped.
+    pub async fn set_machine_lm_login(&self, id: &str, login: Option<(&str, &str)>) -> Result<()> {
+        let r = sqlx::query("UPDATE machines SET lm_username = ?, lm_password = ?, lm_serial = NULL, lm_state = NULL, lm_error = NULL, lm_read_at = NULL, updated_at = ? WHERE id = ?")
+            .bind(login.map(|l| l.0))
+            .bind(login.map(|l| l.1))
+            .bind(now())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// What La Marzocco said last: `state` (kept when `None`), the error
+    /// code (cleared when `None`), the serial it answered for.
+    pub async fn set_machine_lm_read(&self, id: &str, serial: Option<&str>, state: Option<&str>, error: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE machines SET lm_serial = COALESCE(?, lm_serial), lm_state = COALESCE(?, lm_state), lm_error = ?, lm_read_at = ? WHERE id = ?")
+            .bind(serial)
+            .bind(state)
+            .bind(error)
+            .bind(now())
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The installation id and key (base64 PKCS#8 DER), and whether it was
+    /// registered.
+    pub async fn lm_installation(&self) -> Result<Option<(String, String, Option<i64>)>> {
+        Ok(sqlx::query_as("SELECT installation_id, private_key, registered_at FROM lm_installation WHERE id = 1").fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn put_lm_installation(&self, installation_id: &str, private_key: &str) -> Result<()> {
+        sqlx::query("INSERT OR REPLACE INTO lm_installation (id, installation_id, private_key, registered_at) VALUES (1, ?, ?, NULL)")
+            .bind(installation_id)
+            .bind(private_key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn lm_installation_registered(&self) -> Result<()> {
+        sqlx::query("UPDATE lm_installation SET registered_at = ? WHERE id = 1").bind(now()).execute(&self.pool).await?;
         Ok(())
     }
 

@@ -15,6 +15,8 @@ mod push;
 mod stats;
 mod curves;
 mod machines;
+pub mod lamarzocco;
+mod pre_extraction;
 mod firmware;
 
 use std::{path::Path, sync::Arc};
@@ -31,6 +33,7 @@ pub use passkey::PasskeyInfo;
 pub use push::Notice;
 pub use pull_store::PushSubscription;
 pub use machines::{MachineInput, check_ble_token};
+pub use pre_extraction::{InOut as PreInOut, OutOnly as PreOutOnly, PreChange, PreError, view as pre_extraction_view};
 pub use firmware::{FirmwareOverview, signature_ok};
 pub use pull_store::{Channel as FirmwareChannel, Release};
 pub use pull_store::{CurveFacts, CurveRow, Machine};
@@ -111,6 +114,8 @@ struct Inner {
     push_any_endpoint: std::sync::atomic::AtomicBool,
     failed_logins: std::sync::Mutex<Vec<i64>>,
     failed_pairs: std::sync::Mutex<Vec<i64>>,
+    lm: lamarzocco::Clients,
+    lm_base: std::sync::RwLock<String>,
 }
 
 /// A shot typed in on the web.
@@ -133,7 +138,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()) }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {

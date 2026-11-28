@@ -25,6 +25,45 @@ pub fn router() -> Router<Pull> {
         .route("/hub/events", get(events))
         .route("/hub/beans/{id}/image", get(bean_image))
         .route("/hub/pick", put(put_pick))
+        .route("/hub/machine/pre-extraction", put(put_pre_extraction))
+}
+
+/// A failed pre-extraction change: `{"error": code, "message"}` with 409
+/// (no login), 400 (bad values), 404, or 502 (La Marzocco).
+pub(crate) fn pre_error(e: pull_service::PreError) -> Response {
+    use pull_service::PreError;
+    let status = match &e {
+        PreError::NotConfigured => StatusCode::CONFLICT,
+        PreError::Invalid(..) => StatusCode::BAD_REQUEST,
+        PreError::NotFound => StatusCode::NOT_FOUND,
+        PreError::Lm(_) => StatusCode::BAD_GATEWAY,
+    };
+    (status, Json(json!({ "error": e.code(), "message": e.message() }))).into_response()
+}
+
+pub(crate) fn pre_change(body: &[u8]) -> Result<pull_service::PreChange, pull_service::PreError> {
+    serde_json::from_slice(body).map_err(|e| pull_service::PreError::Invalid("range", format!("Not a pre-extraction change: {e}")))
+}
+
+/// `PUT /hub/machine/pre-extraction`: change the hub's machine's
+/// pre-brewing through La Marzocco; answers once it shows there.
+async fn put_pre_extraction(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Response {
+    let change = match pre_change(&body) {
+        Ok(c) => c,
+        Err(e) => return pre_error(e),
+    };
+    let machine_id = match pull.store().hub(&hub.id).await {
+        Ok(h) => h.machine_id,
+        Err(_) => return pre_error(pull_service::PreError::NotFound),
+    };
+    let machine = match pull.hub_machine(machine_id.as_deref()).await {
+        Ok(Some(m)) => m,
+        _ => return pre_error(pull_service::PreError::NotConfigured),
+    };
+    match pull.set_pre_extraction(&machine.id, &change).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => pre_error(e),
+    }
 }
 
 /// The hub for `Authorization: Bearer <hub token>`, or a 401.
