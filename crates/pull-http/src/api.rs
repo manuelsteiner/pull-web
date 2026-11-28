@@ -130,6 +130,7 @@ async fn events(State(pull): State<Pull>, _: ClientAuth) -> Response {
                             Event::HubOnline(h, on) => ("hub.online", json!({ "hub_id": h, "online": on })),
                             // Never the token: the app fetches it again.
                             Event::MachineChanged(id) => ("machine.changed", json!({ "id": id })),
+                            Event::HubLogs(h) => ("hub.logs", json!({ "hub_id": h })),
                         };
                         let seq = pull.store().last_change_seq().await.unwrap_or(0);
                         format!("id: {seq}\nevent: {name}\ndata: {data}\n\n")

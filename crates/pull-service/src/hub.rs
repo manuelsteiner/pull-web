@@ -17,6 +17,9 @@ pub struct HubState {
     pub pick: Option<StatePick>,
     /// The machine this hub controls, with its BLE token (null without one).
     pub machine: Option<StateMachine>,
+    /// "Get logs" pressed at (unix s): upload them (POST /hub/logs) if newer
+    /// than the last request answered. Null when nothing is asked.
+    pub logs_wanted: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -158,7 +161,7 @@ impl Pull {
             let pre_extraction = crate::pre_extraction::view(&m);
             StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token, pre_extraction }
         });
-        let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick, machine };
+        let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick, machine, logs_wanted: hub.logs_wanted };
         let mut v = serde_json::to_value(&st).map_err(|e| Error::Internal(e.to_string()))?;
         if let Some(o) = v.as_object_mut() {
             o.remove("version");
@@ -218,5 +221,55 @@ impl Pull {
         }
         let h = self.store().hub(&hub.id).await?;
         Ok(json!({ "applied": applied, "pick": h.pick_bean_id.map(|id| json!({ "bean_id": id, "at": h.pick_at })) }))
+    }
+}
+
+/// Largest log upload.
+pub const MAX_LOG: usize = 64 * 1024;
+/// Uploads per hub per hour.
+const LOGS_PER_HOUR: i64 = 30;
+
+impl Pull {
+    /// `POST /hub/logs`: store the text (secrets this server knows blanked
+    /// out). `reason`: `request` (answers "Get logs") or `crash`.
+    pub async fn hub_upload_log(&self, hub: &Device, reason: &str, build: Option<i64>, uptime_ms: Option<i64>, body: &[u8]) -> Result<String> {
+        if !matches!(reason, "request" | "crash") {
+            return Err(Error::Invalid("X-Pull-Reason must be request or crash.".into()));
+        }
+        if body.len() > MAX_LOG {
+            return Err(Error::Invalid("Logs are 64 KB at most.".into()));
+        }
+        let t = now();
+        let allowed = self.0.log_uploads.lock().map(|mut m| {
+            let v = m.entry(hub.id.clone()).or_default();
+            v.retain(|at| t - at < 3600);
+            let ok = (v.len() as i64) < LOGS_PER_HOUR;
+            if ok {
+                v.push(t);
+            }
+            ok
+        });
+        if !allowed.unwrap_or(true) {
+            return Err(Error::Conflict("Too many log uploads; try again in an hour.".into()));
+        }
+        let mut text = String::from_utf8_lossy(body).into_owned();
+        // A safety net: the hub keeps secrets out, but a BLE token must never be stored.
+        for m in self.store().machines().await? {
+            if let Some(t) = m.ble_token.filter(|t| text.contains(t.as_str())) {
+                text = text.replace(&t, "<ble token removed>");
+                tracing::warn!(hub = %hub.name, "hub logs: a BLE token was in the text; removed");
+            }
+        }
+        let id = self.store().add_hub_log(&hub.id, reason, build, uptime_ms, &text).await?;
+        tracing::info!(hub = %hub.name, reason, bytes = text.len(), "hub logs received");
+        self.emit(Event::HubLogs(hub.id.clone()));
+        Ok(id)
+    }
+
+    /// "Get logs": the hub uploads at its next state fetch (it fetches when awake).
+    pub async fn want_hub_logs(&self, hub_id: &str) -> Result<()> {
+        self.store().want_hub_logs(hub_id, Some(now())).await?;
+        self.emit(Event::HubLogs(hub_id.to_owned()));
+        Ok(())
     }
 }

@@ -730,3 +730,10 @@ fieldset.days input { position: absolute; opacity: 0; pointer-events: none; }
 fieldset.days span { display: block; padding: 6px 12px; border-radius: 999px; border: 1.5px solid var(--hairline); color: var(--muted); cursor: pointer; }
 fieldset.days input:checked + span { border-color: var(--text); color: var(--text); background: var(--hover); }
 fieldset.days input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Hub logs */
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-tag); letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--hairline); color: var(--muted); vertical-align: 1px; }
+.badge.amber { border-color: var(--amber-line); color: var(--amber); }
+a.notice.link { text-decoration: none; }
+pre.log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.45; background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; padding: 14px 16px;
+          white-space: pre-wrap; overflow-wrap: anywhere; max-height: 75vh; overflow: auto; margin: 0; }

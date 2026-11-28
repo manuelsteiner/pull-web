@@ -1,5 +1,7 @@
 //! One hub: name, time zone, next bean, token.
 
+pub mod logs;
+
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -45,11 +47,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None => None,
     };
     let fw_serving = p.firmware().await?.serving("hub").map(|(_, r)| (r.version.clone(), r.build));
+    let logs = p.store().hub_logs(&id).await?;
+    let crash = p.store().unseen_crash(&id).await?;
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>(&h.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
+            if let Some(c) = &crash {
+                <a class="notice amber link" href=(format!("{}/logs/{}", here(&id), c.id))>"Crashed " (crate::ui::date_label(&tz, c.created_at)) ", " (crate::ui::hm(&tz, c.created_at)) ". Its logs are here."</a>
+            }
             if let Some((_, t)) = &token {
                 token_card(label: h.name.clone(), token: t.clone(), hint: "Shown once. Enter it with this server's address on the hub's setup page.")
             }
@@ -162,6 +169,33 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </form>
             </section>
 
+            <section class="card">
+                <div class="section-head"><h2>"Logs"</h2>
+                    <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
+                </div>
+                if let Some(at) = h.logs_wanted {
+                    <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub sends its logs when it next wakes" (if online { " (it's listening, so within seconds)." } else { "." })</p>
+                } else if logs.is_empty() {
+                    <p class="secondary">"No logs yet. The hub sends them on request, and on its own after a crash."</p>
+                }
+                <ul class="list">
+                    for l in &logs {
+                        <li>
+                            <a href=(format!("{}/logs/{}", here(&id), l.id))>
+                                <span class="what">
+                                    <span>(crate::ui::date_label(&tz, l.created_at)) ", " (crate::ui::hm(&tz, l.created_at))
+                                        if l.reason == "crash" { " " <span class=(if l.seen_at.is_none() { "badge amber" } else { "badge" })>"Crash"</span> }
+                                    </span>
+                                    <span class="secondary">(if l.reason == "crash" { "After a crash restart" } else { "On request" })
+                                        if let Some(b) = l.build { " · build " (b) } " · " (logs::log_id::kb(l.size))</span>
+                                </span>
+                                icon(name: "next")
+                            </a>
+                        </li>
+                    }
+                </ul>
+            </section>
+
             <div class="danger-row">
                 <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token? The hub stops syncing until the new one is entered on its setup page.">
                     <button class="pill small" type="submit">icon(name: "key") "New token"</button>
@@ -177,6 +211,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+#[route(POST "./logs-request")]
+pub async fn logs_request(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = hub_id(cx)?.clone();
+    pull(cx).want_hub_logs(&id).await?;
+    Ok(back(&here(&id), "saved", "Asked for logs"))
 }
 
 #[derive(Deserialize)]

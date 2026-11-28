@@ -586,3 +586,80 @@ async fn a_shot_keeps_its_pre_brew() {
     let body = json!({ "id": pull_domain::new_id(), "duration_ds": 250, "source": "paddle", "ended": "manual", "pre_brew": {"in": "x"} });
     assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 201);
 }
+
+/// Hub logs: "Get logs" shows in the state, an upload answers it, a crash
+/// upload comes on its own; size, reason and secrets are checked.
+#[tokio::test]
+async fn hub_logs() {
+    let t = setup().await;
+    let post = |body: Vec<u8>, reason: &'static str| {
+        let app = t.app.clone();
+        let tok = t.kitchen.clone();
+        async move {
+            let req = Request::post("/hub/logs")
+                .header("Authorization", format!("Bearer {tok}"))
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .header("X-Pull-Reason", reason)
+                .header("X-Pull-Build", "35")
+                .header("X-Pull-Uptime-Ms", "123456")
+                .body(Body::from(body))
+                .unwrap();
+            let res = app.oneshot(req).await.unwrap();
+            let s = res.status().as_u16();
+            let b = res.into_body().collect().await.unwrap().to_bytes();
+            (s, serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null))
+        }
+    };
+    let state = |tok: String| {
+        let app = t.app.clone();
+        async move {
+            let res = app.oneshot(Request::get("/hub/state").header("Authorization", format!("Bearer {tok}")).body(Body::empty()).unwrap()).await.unwrap();
+            serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap()
+        }
+    };
+    let s0 = state(t.kitchen.clone()).await;
+    assert_eq!(s0["logs_wanted"], Value::Null);
+
+    // "Get logs": in the state (and a new version), only for this hub.
+    t.pull.want_hub_logs(&t.kitchen_id).await.unwrap();
+    let s1 = state(t.kitchen.clone()).await;
+    assert!(s1["logs_wanted"].as_i64().is_some());
+    assert_ne!(s1["version"], s0["version"]);
+    assert_eq!(state(t.office.clone()).await["logs_wanted"], Value::Null);
+
+    // The answer clears it; the BLE token never lands in storage.
+    let m = t.pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), ble_token: Some(Some("A".repeat(64))), ..Default::default() }).await.unwrap();
+    let text = format!("I (1234) ble: connecting\nW (1300) oops token={}\n", "A".repeat(64));
+    let (s, v) = post(text.into_bytes(), "request").await;
+    assert_eq!(s, 201, "{v}");
+    let id = v["id"].as_str().unwrap().to_owned();
+    assert_eq!(state(t.kitchen.clone()).await["logs_wanted"], Value::Null);
+    let (log, stored) = t.pull.store().hub_log(&id).await.unwrap().unwrap();
+    assert_eq!((log.reason.as_str(), log.build, log.uptime_ms), ("request", Some(35), Some(123456)));
+    assert!(!stored.contains(&"A".repeat(64)) && stored.contains("<ble token removed>"));
+    let _ = m;
+
+    // A crash upload, on its own: shown as unseen until opened.
+    let (s, v) = post(b"E (5) panic: stack overflow in ui\nbacktrace: 0x4200...".to_vec(), "crash").await;
+    assert_eq!(s, 201);
+    let crash = t.pull.store().unseen_crash(&t.kitchen_id).await.unwrap().unwrap();
+    assert_eq!(crash.id, v["id"].as_str().unwrap());
+    t.pull.store().mark_hub_log_seen(&crash.id).await.unwrap();
+    assert!(t.pull.store().unseen_crash(&t.kitchen_id).await.unwrap().is_none());
+
+    // Refused: too big, unknown reason, no hub token.
+    assert_eq!(post(vec![b'x'; 64 * 1024 + 1], "request").await.0, 413);
+    assert_eq!(post(b"x".to_vec(), "bored").await.0, 400);
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let req = Request::post("/hub/logs").header("Authorization", format!("Bearer {phone}")).header("X-Pull-Reason", "request").body(Body::from("x")).unwrap();
+    assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), 401);
+
+    // Kept: the last 20 per hub; and at most 30 uploads an hour from one hub.
+    let mut statuses = Vec::new();
+    for _ in 0..30 {
+        statuses.push(post(b"x".to_vec(), "request").await.0);
+    }
+    assert_eq!(statuses.iter().filter(|s| **s == 201).count(), 28, "2 were sent above");
+    assert_eq!(statuses.last(), Some(&429));
+    assert_eq!(t.pull.store().hub_logs(&t.kitchen_id).await.unwrap().len(), 20);
+}

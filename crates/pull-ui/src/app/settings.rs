@@ -38,6 +38,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let (phones, agents): (Vec<pull_service::Device>, Vec<pull_service::Device>) = devices.into_iter().partition(|d| d.kind == "phone");
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
+    let mut crashed: Vec<Option<i64>> = Vec::new();
+    for h in &hubs {
+        crashed.push(p.store().unseen_crash(&h.id).await?.map(|l| l.created_at));
+    }
     let tz = p.local_tz().await;
     let push_subs = p.push_subscriptions().await?;
     let mcp_url = format!("{}/mcp", p.base_url(topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok())));
@@ -54,7 +58,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>icon(name: "hub") "Hubs"</h2></div>
                 if hubs.is_empty() { <p class="secondary">"No hubs yet."</p> }
                 <ul class="list">
-                    for (h, on) in hubs.iter().zip(online.iter()) {
+                    for ((h, on), crash) in hubs.iter().zip(online.iter()).zip(crashed.iter()) {
                         <li>
                             <a href=(format!("/settings/hubs/{}", h.id))>
                                 <span class="what"><span>(&h.name)</span>
@@ -63,6 +67,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         (seen(h.last_seen_at).0)
                                         if *on { " · listening" }
                                         if !h.tz_name.is_empty() { " · " (pull_domain::zone::city(&h.tz_name)) }
+                                        if let Some(t) = crash { " · " <span class="badge amber">"Crashed " (crate::ui::hm(&tz, *t))</span> }
                                     </span>
                                 </span>
                                 icon(name: "next")

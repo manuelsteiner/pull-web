@@ -27,7 +27,7 @@ use pull_store::{Bean, BeanInput, Brew, BrewEdit, Image, NewImage, ShotQuery, St
 use tokio::sync::broadcast;
 
 pub use auth::{Session, hash_password};
-pub use hub::{HubShot, HubState, ShotOutcome};
+pub use hub::{HubShot, HubState, MAX_LOG, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
 pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
@@ -46,7 +46,7 @@ pub use pull_store::{ACCESS_TTL, TokenPair};
 pub mod webauthn {
     pub use webauthn_rs::prelude::{CreationChallengeResponse, PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse};
 }
-pub use pull_store::{Device, DeviceKind, Hub, Roaster, now};
+pub use pull_store::{Device, DeviceKind, Hub, HubLog, Roaster, now};
 
 /// "4k7q 9mxd" → "4K7Q-9MXD".
 fn normalize_code(code: &str) -> String {
@@ -65,6 +65,8 @@ pub enum Event {
     HubOnline(String, bool),
     /// A machine, its token, or a hub's machine changed (the hub state carries it).
     MachineChanged(String),
+    /// "Get logs" pressed for this hub, or it sent logs.
+    HubLogs(String),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -119,6 +121,8 @@ struct Inner {
     lm: lamarzocco::Clients,
     lm_base: std::sync::RwLock<String>,
     lm_snapshots: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Log uploads per hub in the last hour (rate limit).
+    log_uploads: std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>,
 }
 
 /// A shot typed in on the web.
@@ -141,7 +145,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()), lm_snapshots: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()), lm_snapshots: Default::default(), log_uploads: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {

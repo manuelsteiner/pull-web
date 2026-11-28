@@ -26,6 +26,7 @@ pub fn router() -> Router<Pull> {
         .route("/hub/beans/{id}/image", get(bean_image))
         .route("/hub/pick", put(put_pick))
         .route("/hub/machine/pre-extraction", put(put_pre_extraction))
+        .route("/hub/logs", post(post_logs))
 }
 
 /// A failed pre-extraction change: `{"error": code, "message"}` with 409
@@ -186,6 +187,7 @@ async fn events(State(pull): State<Pull>, HubAuth(hub): HubAuth) -> Response {
                     ev = rx.recv() => match ev {
                         Ok(Event::BeanChanged(_) | Event::ShotCreated(_) | Event::ShotChanged(_)) => break,
                         Ok(Event::PickChanged(h)) if h == hub.id => break,
+                        Ok(Event::HubLogs(h)) if h == hub.id => break,
                         Ok(Event::MachineChanged(_)) => break,
                         Ok(_) => continue,
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
@@ -212,4 +214,22 @@ async fn events(State(pull): State<Pull>, HubAuth(hub): HubAuth) -> Response {
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     h.insert("X-Accel-Buffering", HeaderValue::from_static("no"));
     (StatusCode::OK, h, Body::from_stream(stream)).into_response()
+}
+
+/// `POST /hub/logs`: the hub's recent log text (text/plain, 64 KB at most),
+/// on request (`logs_wanted` in the state) or after a crash restart.
+async fn post_logs(State(pull): State<Pull>, HubAuth(hub): HubAuth, headers: HeaderMap, body: Bytes) -> Response {
+    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(str::trim).map(str::to_owned);
+    if body.len() > pull_service::MAX_LOG {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "error": "too_large", "message": "Logs are 64 KB at most." }))).into_response();
+    }
+    let reason = h("x-pull-reason").unwrap_or_default();
+    let build = h("x-pull-build").and_then(|v| v.parse().ok());
+    let uptime = h("x-pull-uptime-ms").and_then(|v| v.parse().ok());
+    match pull.hub_upload_log(&hub, &reason, build, uptime, &body).await {
+        Ok(id) => (StatusCode::CREATED, Json(json!({ "id": id }))).into_response(),
+        Err(pull_service::Error::Invalid(m)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "validation", "message": m }))).into_response(),
+        Err(pull_service::Error::Conflict(m)) => (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "rate_limited", "message": m }))).into_response(),
+        Err(e) => ApiError::from(e).into_response(),
+    }
 }
