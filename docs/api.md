@@ -87,6 +87,7 @@ without a La Marzocco login, else
 
 ```json
 {"mode": "PreBrewing",
+ "modes": ["PreBrewing", "PreInfusion", "Disabled"],
  "prebrew": {"in": 3.0, "out": 2.5},
  "preinfusion": {"out": 4.0},
  "limits": {"prebrew": {"in": [1, 9], "out": [1, 9]}, "preinfusion": {"out": [1, 25]}},
@@ -98,12 +99,15 @@ without a La Marzocco login, else
 - `mode`: `PreBrewing` | `PreInfusion` | `Disabled`. Pre-brewing has water
   on (`in`) and a pause (`out`); pre-infusion on the Micra is one duration
   (`out`; La Marzocco's `In` for it is 0, below its own minimum).
+- `modes`: what this machine offers. A Micra that isn't plumbed in offers
+  only `PreBrewing` and `Disabled` (seen on a real one, 28 Nov): then
+  `preinfusion` and `limits.preinfusion` are `null`.
 - Values, `limits` and `step` are La Marzocco's (`secondsMin`,
   `secondsMax`, `secondsStep` of the `CMPreBrewing` widget).
 - `error`: `null` | `"signin"` (login refused) | `"policy"` (the account
   must accept La Marzocco's latest privacy policy; the web offers the
   button) | `"unreachable"` | `"offline"` (the machine isn't connected to
-  La Marzocco). With an error the last known values stay; never read yet:
+  La Marzocco, e.g. switched off: its dashboard then has only its status). With an error the last known values stay; never read yet:
   `mode`, `prebrew`, `preinfusion`, `limits`, `step` are `null`.
 - `at`: when pull-web last read it. Read every 3 minutes and after every
   change; any change except `at` changes the state's `version` (and the

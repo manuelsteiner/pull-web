@@ -34,6 +34,8 @@ struct Lm {
     preinfusion: (f64, f64),
     commands: Vec<(String, Value)>,
     bad_signatures: usize,
+    /// A Micra not plumbed in: no pre-infusion (as the real one reports).
+    no_preinfusion: bool,
 }
 
 type Mock = Arc<Mutex<Lm>>;
@@ -128,8 +130,13 @@ async fn dashboard(State(m): State<Mock>, h: HeaderMap, Path(serial): Path<Strin
     }
     Json(json!({"serialNumber": SERIAL, "connected": lm.connected, "widgets": [
         {"code": "CMMachineStatus", "index": 1, "output": {}},
-        {"code": "CMPreBrewing", "index": 1, "output": {"availableModes": ["PreBrewing", "PreInfusion", "Disabled"], "mode": lm.mode,
-            "times": {"PreBrewing": [entry(lm.prebrew, 9.0)], "PreInfusion": [entry(lm.preinfusion, 25.0)]}, "doseIndexSupported": false}}]}))
+        if lm.no_preinfusion {
+            json!({"code": "CMPreBrewing", "index": 1, "output": {"availableModes": ["PreBrewing", "Disabled"], "mode": lm.mode,
+                "times": {"PreBrewing": [entry(lm.prebrew, 9.0)]}, "doseIndexSupported": false}})
+        } else {
+            json!({"code": "CMPreBrewing", "index": 1, "output": {"availableModes": ["PreBrewing", "PreInfusion", "Disabled"], "mode": lm.mode,
+                "times": {"PreBrewing": [entry(lm.prebrew, 9.0)], "PreInfusion": [entry(lm.preinfusion, 25.0)]}, "doseIndexSupported": false}})
+        }]}))
     .into_response()
 }
 
@@ -263,6 +270,17 @@ async fn pre_brewing_through_la_marzocco() {
     assert_eq!((s, b["error"].as_str()), (502, Some("offline")));
     let p = pe(&call(&app, "GET", "/hub/state", &hub, None).await.1);
     assert_eq!((p["error"].as_str(), p["mode"].as_str()), (Some("offline"), Some("PreBrewing")), "the last values stay");
+
+    // A Micra that isn't plumbed in offers no pre-infusion: none shown.
+    {
+        let mut l = lm.lock().unwrap();
+        l.connected = true;
+        l.no_preinfusion = true;
+    }
+    pull.refresh_pre_extraction(&m.id).await.unwrap();
+    let p = pe(&call(&app, "GET", "/hub/state", &hub, None).await.1);
+    assert_eq!((p["modes"].clone(), p["preinfusion"].clone(), p["limits"]["preinfusion"].clone()), (json!(["PreBrewing", "Disabled"]), Value::Null, Value::Null));
+    assert_eq!(p["prebrew"], json!({"in": 3.0, "out": 2.5}));
 
     // Every request was signed with the registered key.
     assert_eq!(lm.lock().unwrap().bad_signatures, 0);

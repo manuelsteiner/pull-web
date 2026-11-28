@@ -52,6 +52,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (pb_out_lo, pb_out_hi) = (raw("/limits/prebrew/out/0"), raw("/limits/prebrew/out/1"));
     let (pi_out_lo, pi_out_hi) = (raw("/limits/preinfusion/out/0"), raw("/limits/preinfusion/out/1"));
     let read_at = pe.as_ref().and_then(|v| v["at"].as_i64());
+    let modes: Vec<String> = pe.as_ref().and_then(|v| v["modes"].as_array()).map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
@@ -123,7 +124,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <form class="form pre-form" method="post" action=(format!("{}/pre", here(&id)))>
                             <fieldset class="seg-choice">
                                 <legend class="visually-hidden">"Mode"</legend>
-                                for (val, label) in [("PreBrewing", "Pre-brewing"), ("PreInfusion", "Pre-infusion"), ("Disabled", "Off")] {
+                                for (val, label) in [("PreBrewing", "Pre-brewing"), ("PreInfusion", "Pre-infusion"), ("Disabled", "Off")].into_iter().filter(|(v, _)| modes.is_empty() || modes.iter().any(|m| m == v)) {
                                     <label><input type="radio" name="mode" value=(val) checked=(cur == val)><span>(label)</span></label>
                                 }
                             </fieldset>

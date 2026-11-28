@@ -91,19 +91,27 @@ pub fn view(m: &Machine) -> Option<Value> {
     m.lm_username.as_ref()?;
     let state: Option<PreBrew> = m.lm_state.as_deref().and_then(|s| serde_json::from_str(s).ok());
     Some(match state {
-        Some(p) => json!({
-            "mode": p.mode,
-            "prebrew": { "in": r1(p.prebrew.seconds_in), "out": r1(p.prebrew.seconds_out) },
-            "preinfusion": { "out": r1(p.preinfusion.seconds_out) },
-            "limits": {
-                "prebrew": { "in": [p.prebrew.min_in, p.prebrew.max_in], "out": [p.prebrew.min_out, p.prebrew.max_out] },
-                "preinfusion": { "out": [p.preinfusion.min_out, p.preinfusion.max_out] },
-            },
-            "step": p.prebrew.step,
-            "error": m.lm_error,
-            "at": m.lm_read_at,
-        }),
-        None => json!({ "mode": null, "prebrew": null, "preinfusion": null, "limits": null, "step": null, "error": m.lm_error, "at": m.lm_read_at }),
+        Some(p) => {
+            // A mode the machine doesn't offer (a Micra not plumbed in has
+            // no pre-infusion) has no times and no limits.
+            let has = |m: &str| p.modes.is_empty() || p.modes.iter().any(|x| x == m);
+            let prebrew = has("PreBrewing").then(|| json!({ "in": r1(p.prebrew.seconds_in), "out": r1(p.prebrew.seconds_out) }));
+            let preinfusion = has("PreInfusion").then(|| json!({ "out": r1(p.preinfusion.seconds_out) }));
+            json!({
+                "mode": p.mode,
+                "modes": p.modes,
+                "prebrew": prebrew,
+                "preinfusion": preinfusion,
+                "limits": {
+                    "prebrew": has("PreBrewing").then(|| json!({ "in": [p.prebrew.min_in, p.prebrew.max_in], "out": [p.prebrew.min_out, p.prebrew.max_out] })),
+                    "preinfusion": has("PreInfusion").then(|| json!({ "out": [p.preinfusion.min_out, p.preinfusion.max_out] })),
+                },
+                "step": p.prebrew.step,
+                "error": m.lm_error,
+                "at": m.lm_read_at,
+            })
+        }
+        None => json!({ "mode": null, "modes": null, "prebrew": null, "preinfusion": null, "limits": null, "step": null, "error": m.lm_error, "at": m.lm_read_at }),
     })
 }
 
