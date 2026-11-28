@@ -13,13 +13,30 @@ use axum::{
 use pull_service::Pull;
 
 pub fn router() -> Router<Pull> {
-    Router::new()
+    let r = Router::new()
         .route("/hub/manifest.json", get(|s| manifest(s, "hub")))
         .route("/hub/{name}/manifest.json", get(named_manifest))
         .route("/shotstopper/manifest.json", get(|s| manifest(s, "shotstopper")))
         .route("/hub/{name}", get(|s, p| image(s, p, "hub")))
         .route("/hub/{name}/{file}", get(named_image))
-        .route("/shotstopper/{file}", get(|s, p| image(s, p, "shotstopper")))
+        .route("/shotstopper/{file}", get(|s, p| image(s, p, "shotstopper")));
+    r.layer(axum::middleware::from_fn(log_fetch))
+}
+
+/// Every manifest and image fetch at INFO: path, client, status, bytes,
+/// user agent (behind a port forward the client is the forward's address;
+/// X-Forwarded-For is shown when a proxy sets it).
+async fn log_fetch(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let path = req.uri().path().to_owned();
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "-".into());
+    let fwd = req.headers().get("x-forwarded-for").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let ua = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("-").chars().take(80).collect::<String>();
+    let method = req.method().clone();
+    let res = next.run(req).await;
+    let bytes = res.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).or_else(|| axum::body::HttpBody::size_hint(res.body()).exact()).unwrap_or(0);
+    let client = fwd.map(|f| format!("{f} (via {peer})")).unwrap_or(peer);
+    tracing::info!(%method, %path, %client, status = res.status().as_u16(), bytes, %ua, "update host");
+    res
 }
 
 fn not_found() -> Response {

@@ -138,7 +138,8 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
     });
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!("PULL on http://{listen} (secure cookies: {secure})");
-    axum::serve(listener, app).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+    // The peer address reaches handlers (the update host logs it).
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
     Ok(())
 }
 
