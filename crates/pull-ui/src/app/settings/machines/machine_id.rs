@@ -148,7 +148,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <div class="with-unit"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
                                     <button class="pill" type="submit">"Set"</button>
                                 </div>
-                                <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C. The hub can change it too; this shows what the machine has."))</span>
+                                <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C"))</span>
                             </div>
                         </fieldset>
                     </form>
