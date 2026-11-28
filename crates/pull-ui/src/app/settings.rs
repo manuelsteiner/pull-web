@@ -148,9 +148,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <a href="/settings/firmware">
                             <span class="what"><span>"Updates for the hub and the ShotStopper"</span>
                                 <span class="secondary">
-                                    for (i, (ch, label)) in [("hub", "Hub"), ("hub/dev", "Test"), ("shotstopper", "ShotStopper")].into_iter().enumerate() {
+                                    // Exactly this instance's channels, by their real names.
+                                    if fw.channels.is_empty() { "Nothing served yet" }
+                                    for (i, c) in fw.channels.iter().enumerate() {
                                         if i > 0 { " · " }
-                                        (label) " " (fw.serving(ch).map(|(_, r)| r.version.clone()).unwrap_or_else(|| "–".into()))
+                                        (&c.channel) " " (fw.serving(&c.channel).map(|(_, r)| r.version.clone()).unwrap_or_else(|| "–".into()))
                                     }
                                 </span>
                             </span>
