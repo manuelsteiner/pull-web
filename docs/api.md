@@ -66,6 +66,22 @@ name, not the folder); the same release can be served from several
 folders. A served release can't be deleted. The page shows when a
 device last read the manifest and the image.
 
+**From a script** (built 28 Nov): Settings → Firmware → Upload keys makes
+a key (shown once, only its hash stored) that can store and serve signed
+releases and nothing else; phone, assistant and hub tokens are refused.
+
+```
+GET  /api/v1/firmware                     {releases: [{product, version, build, file, size, uploaded_at, served_by}], channels: [{channel, build, version}]}
+POST /api/v1/firmware[?channel=hub/dev]   multipart: manifest (manifest.json), image (the .bin); 16 MB at most
+                                          → 201 {product, version, build, file, size, sha256, channel}; without ?channel only stored
+POST /api/v1/firmware/serve               {"channel": "hub", "build": 35} → 200: serve an uploaded build there
+```
+
+Same checks as the web upload (`400` with the reason, `409` for a build or
+file name already used by another image, `404` unknown channel or build).
+A channel only moves to a higher build: hubs never install a lower one, so
+this is never a rollback; going back means the old code as a new build.
+
 The routes sit next to the hub API under `/hub/`; the hub's own routes
 (`/hub/state`, `/hub/shots`, …) are unchanged.
 

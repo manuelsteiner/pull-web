@@ -137,3 +137,72 @@ async fn serves_a_release_like_a_static_update_host() {
     pull.delete_release(&r.id).await.unwrap();
     assert_eq!(get(&app, "/hub/dev/hub-0.1.26-dev.2.bin").await.0, 404);
 }
+
+/// Uploading from a script with a firmware key: the current signed release
+/// in pull-hub (whatever tools/ota-release.sh wrote last), when present.
+#[tokio::test]
+async fn upload_keys_and_the_script_api() {
+    let Ok(manifest) = std::fs::read(format!("{PULL_HUB_OTA}/manifest.json")) else {
+        eprintln!("skipped: no signed release in pull-hub");
+        return;
+    };
+    let m = pull_domain::firmware::parse_manifest(&manifest).unwrap();
+    let Ok(image) = std::fs::read(format!("{PULL_HUB_OTA}/{}", m.file)) else {
+        eprintln!("skipped: {} not next to its manifest", m.file);
+        return;
+    };
+    let (app, pull) = setup().await;
+    let (key, token) = pull.store().create_firmware_key("ota-release.sh").await.unwrap();
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let upload = |token: String, query: &'static str| {
+        let (app, manifest, image, file) = (app.clone(), manifest.clone(), image.clone(), m.file.clone());
+        async move {
+            let b = "pullboundary";
+            let mut body = Vec::new();
+            body.extend(format!("--{b}\r\nContent-Disposition: form-data; name=\"manifest\"; filename=\"manifest.json\"\r\nContent-Type: application/json\r\n\r\n").as_bytes());
+            body.extend(&manifest);
+            body.extend(format!("\r\n--{b}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{file}\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+            body.extend(&image);
+            body.extend(format!("\r\n--{b}--\r\n").as_bytes());
+            let req = Request::post(format!("/api/v1/firmware{query}"))
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", format!("multipart/form-data; boundary={b}"))
+                .body(Body::from(body))
+                .unwrap();
+            let res = app.oneshot(req).await.unwrap();
+            let s = res.status().as_u16();
+            (s, serde_json::from_slice::<serde_json::Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
+        }
+    };
+    // Only a firmware key.
+    assert_eq!(upload(phone.clone(), "").await.0, 401);
+    assert_eq!(upload("nope".into(), "").await.0, 401);
+
+    // Stored only: nothing served yet.
+    let (s, v) = upload(token.clone(), "").await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!((v["build"].as_i64(), v["channel"].clone()), (Some(m.build), serde_json::Value::Null));
+    assert_eq!(get(&app, "/hub/manifest.json").await.0, 404);
+
+    // Again, now served from the dev channel.
+    let (s, v) = upload(token.clone(), "?channel=hub/dev").await;
+    assert_eq!((s, v["channel"].as_str()), (201, Some("hub/dev")), "{v}");
+    assert_eq!(get(&app, "/hub/dev/manifest.json").await.2, manifest);
+    assert_eq!(pull.firmware().await.unwrap().releases.len(), 1, "the same release once");
+
+    // Released to every hub by build number, no second upload.
+    let req = Request::post("/api/v1/firmware/serve")
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(serde_json::json!({"channel": "hub", "build": m.build}).to_string()))
+        .unwrap();
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), 200);
+    assert_eq!(get(&app, "/hub/manifest.json").await.2, manifest);
+
+    // The list, and a revoked key is refused.
+    let req = Request::get("/api/v1/firmware").header("Authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&app.clone().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v["releases"][0]["served_by"], serde_json::json!(["hub", "hub/dev"]));
+    pull.store().revoke_firmware_key(&key.id).await.unwrap();
+    assert_eq!(upload(token, "?channel=hub/dev").await.0, 401);
+}

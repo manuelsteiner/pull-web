@@ -143,3 +143,52 @@ impl Store {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, FromRow)]
+pub struct FirmwareKey {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+impl Store {
+    /// A new upload key; the token is returned once, only its hash kept.
+    pub async fn create_firmware_key(&self, name: &str) -> Result<(FirmwareKey, String)> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 {
+            return Err(pull_domain::Invalid::new("The name is 1 to 60 characters.").into());
+        }
+        let id = pull_domain::new_id();
+        let token = pull_domain::new_token();
+        sqlx::query("INSERT INTO firmware_keys (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)")
+            .bind(&id)
+            .bind(name)
+            .bind(pull_domain::token_hash(&token))
+            .bind(now())
+            .execute(&self.pool)
+            .await?;
+        Ok((FirmwareKey { id, name: name.to_owned(), created_at: now(), last_used_at: None }, token))
+    }
+
+    pub async fn firmware_keys(&self) -> Result<Vec<FirmwareKey>> {
+        Ok(sqlx::query_as::<_, FirmwareKey>("SELECT id, name, created_at, last_used_at FROM firmware_keys WHERE revoked_at IS NULL ORDER BY created_at").fetch_all(&self.pool).await?)
+    }
+
+    pub async fn revoke_firmware_key(&self, id: &str) -> Result<()> {
+        sqlx::query("UPDATE firmware_keys SET revoked_at = ? WHERE id = ?").bind(now()).bind(id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// The live key for this token (and mark it used).
+    pub async fn firmware_key_by_token(&self, token: &str) -> Result<Option<FirmwareKey>> {
+        let k = sqlx::query_as::<_, FirmwareKey>("SELECT id, name, created_at, last_used_at FROM firmware_keys WHERE token_hash = ? AND revoked_at IS NULL")
+            .bind(pull_domain::token_hash(token))
+            .fetch_optional(&self.pool)
+            .await?;
+        if let Some(k) = &k {
+            sqlx::query("UPDATE firmware_keys SET last_used_at = ? WHERE id = ?").bind(now()).bind(&k.id).execute(&self.pool).await?;
+        }
+        Ok(k)
+    }
+}

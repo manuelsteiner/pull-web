@@ -32,7 +32,7 @@ use sqlx::{
 pub use beans::{Bean, BeanInput, BeanRow, Roaster};
 pub use brews::{Brew, BrewEdit, Created, NewBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
-pub use firmware::{Channel, Release};
+pub use firmware::{Channel, FirmwareKey, Release};
 pub use hub_logs::HubLog;
 pub use curves::{CurveFacts, CurveRow};
 pub use images::{Image, NewImage};

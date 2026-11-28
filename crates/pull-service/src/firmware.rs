@@ -69,14 +69,21 @@ impl Pull {
     /// Store a release and serve it from `channel`. Uploading the same
     /// release again only serves it.
     pub async fn upload_firmware(&self, channel: &str, manifest: &[u8], image: Vec<u8>) -> Result<Release> {
-        if !firmware::is_channel(channel) {
-            return Err(Error::Invalid(format!("Unknown folder \"{channel}\".")));
+        self.store_firmware(Some(channel), manifest, image).await
+    }
+
+    /// Store a signed release; with `channel` also serve it from there
+    /// (only a higher build than the one served). The same release again
+    /// is not stored twice.
+    pub async fn store_firmware(&self, channel: Option<&str>, manifest: &[u8], image: Vec<u8>) -> Result<Release> {
+        if let Some(ch) = channel {
+            self.channel_exists(ch).await?;
         }
-        self.channel_exists(channel).await?;
         let m = firmware::parse_manifest(manifest)?;
-        let product = firmware::product_of(channel);
+        let product = channel.map(firmware::product_of).unwrap_or(m.product.as_str()).to_owned();
         if m.product != product {
-            return Err(Error::Invalid(format!("This is a {} release; {channel}/ serves the {}.", product_name(&m.product), product_name(product))));
+            let ch = channel.unwrap_or_default();
+            return Err(Error::Invalid(format!("This is a {} release; {ch}/ serves the {}.", product_name(&m.product), product_name(&product))));
         }
         firmware::check_image(&m, &image)?;
         if !signature_ok(&m) {
@@ -94,7 +101,9 @@ impl Pull {
                 if let Ok(r) = self.0.store.release_by_file(&m.product, &m.file).await {
                     return Err(Error::Conflict(format!("{} is already build {}. Each release needs its own file name.", m.file, r.build)));
                 }
-                self.check_newer(channel, m.build, None).await?;
+                if let Some(ch) = channel {
+                    self.check_newer(ch, m.build, None).await?;
+                }
                 let path = self.firmware_dir().join(&m.sha256);
                 tokio::task::spawn_blocking(move || -> std::io::Result<()> {
                     if !path.exists() {
@@ -111,10 +120,22 @@ impl Pull {
                 self.0.store.add_release(&m, &manifest_text).await?
             }
         };
-        self.check_newer(channel, release.build, Some(&release.id)).await?;
-        self.0.store.set_channel(channel, product, Some(&release.id)).await?;
-        tracing::info!(channel, version = %release.version, build = release.build, "firmware: serving");
+        match channel {
+            Some(ch) => {
+                self.check_newer(ch, release.build, Some(&release.id)).await?;
+                self.0.store.set_channel(ch, &product, Some(&release.id)).await?;
+                tracing::info!(channel = ch, version = %release.version, build = release.build, "firmware: serving");
+            }
+            None => tracing::info!(version = %release.version, build = release.build, "firmware: stored"),
+        }
         Ok(release)
+    }
+
+    /// Serve the uploaded `product` build from `channel`.
+    pub async fn serve_build(&self, channel: &str, build: i64) -> Result<Release> {
+        self.channel_exists(channel).await?;
+        let r = self.0.store.release_by_build(firmware::product_of(channel), build).await?.ok_or(Error::NotFound)?;
+        self.serve_release(channel, &r.id).await
     }
 
     /// Stable folders always exist; a named one once it was created.
