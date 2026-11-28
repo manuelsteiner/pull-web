@@ -54,7 +54,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="field">
                         <label for="password">"Password"</label>
-                        password_input(id: "password", autocomplete: "current-password", min: None)
+                        password_input(id: "password", name: "password", autocomplete: "current-password", min: None)
                     </div>
                     if let Some(n) = &next {
                         <input type="hidden" name="next" value=(n)>

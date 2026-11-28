@@ -57,11 +57,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input type="text" name="username" autocomplete="username" value=(&user) hidden="">
                         <div class="field">
                             <label for="current">"Current password"</label>
-                            password_input(id: "current", autocomplete: "current-password", min: None)
+                            password_input(id: "current", name: "current", autocomplete: "current-password", min: None)
                         </div>
                         <div class="field">
                             <label for="new_password">"New password"</label>
-                            password_input(id: "new_password", autocomplete: "new-password", min: Some(8))
+                            password_input(id: "new_password", name: "new_password", autocomplete: "new-password", min: Some(8))
                             <span class="help">"At least 8 characters. Other browsers are signed out."</span>
                         </div>
                         <div class="actions"><button class="pill main" type="submit">"Change password"</button></div>
@@ -157,7 +157,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="field">
                             <label for="client_secret">"Client secret"</label>
-                            password_input(id: "client_secret", autocomplete: "off", min: None)
+                            password_input(id: "client_secret", name: "client_secret", autocomplete: "off", min: None)
                             <span class="help">(if oidc.as_ref().is_some_and(|o| o.client_secret.is_some()) { "Leave empty to keep the saved secret." } else { "Empty for a public client (PKCE)." })</span>
                         </div>
                         <div class="actions"><button class="pill main" type="submit">"Save"</button></div>

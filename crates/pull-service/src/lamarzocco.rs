@@ -135,12 +135,12 @@ impl Installation {
     }
 
     /// Headers for registration at `/auth/init`, and its body.
-    fn init_request(&self) -> (Vec<(&'static str, String)>, Value) {
+    pub fn init_request(&self) -> (Vec<(&'static str, String)>, Value) {
         (vec![("X-App-Installation-Id", self.id.clone()), ("X-Request-Proof", request_proof(&self.base_string(), &self.secret()))], json!({ "pk": b64(&self.public_der()) }))
     }
 
     /// The headers every later call carries.
-    fn signed_headers(&self) -> Vec<(&'static str, String)> {
+    pub fn signed_headers(&self) -> Vec<(&'static str, String)> {
         let nonce = uuid4();
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0).to_string();
         let input = format!("{}.{nonce}.{ts}", self.id);
@@ -252,20 +252,32 @@ impl Client {
         if let Some(b) = body {
             r = r.header("Content-Type", "application/json").body(serde_json::to_vec(b).unwrap_or_default());
         }
-        let res = r.send().await.map_err(|e| LmError::Unreachable(crate::fetch::describe(&e)))?;
+        let res = r.send().await.map_err(|e| {
+            let why = crate::fetch::describe(&e);
+            tracing::warn!(path, %why, "la marzocco: no answer");
+            LmError::Unreachable(why)
+        })?;
         let status = res.status().as_u16();
-        let bytes = res.bytes().await.map_err(|e| LmError::Unreachable(crate::fetch::describe(&e)))?;
+        let bytes = res.bytes().await.map_err(|e| {
+            let why = crate::fetch::describe(&e);
+            tracing::warn!(path, %why, "la marzocco: answer cut off");
+            LmError::Unreachable(why)
+        })?;
         let v: Value = if bytes.iter().all(u8::is_ascii_whitespace) { Value::Null } else { serde_json::from_slice(&bytes).unwrap_or(Value::Null) };
         match status {
             200..=299 => Ok(v),
-            401 => Err(LmError::Signin),
-            403 if v.get("code").and_then(Value::as_str) == Some("USER_MUST_ACCEPT_POLICY") => Err(LmError::Policy),
-            403 => Err(LmError::Signin),
             s => {
-                // Only the status and La Marzocco's code: bodies are not logged.
+                // La Marzocco's code and message only (never a request body,
+                // which may hold the password, nor a token).
                 let code = v.get("code").and_then(Value::as_str).unwrap_or("");
-                tracing::warn!(status = s, code, path, "la marzocco: request failed");
-                Err(LmError::Unreachable(format!("HTTP {s}")))
+                let message: String = v.get("message").and_then(Value::as_str).unwrap_or("").chars().take(200).collect();
+                tracing::warn!(status = s, code, %message, path, "la marzocco: request failed");
+                match s {
+                    401 => Err(LmError::Signin),
+                    403 if code == "USER_MUST_ACCEPT_POLICY" => Err(LmError::Policy),
+                    403 => Err(LmError::Signin),
+                    _ => Err(LmError::Unreachable(if message.is_empty() { format!("HTTP {s}") } else { format!("HTTP {s}: {message}") })),
+                }
             }
         }
     }
@@ -278,7 +290,11 @@ impl Client {
     }
 
     fn read_token(v: &Value) -> Result<Token, LmError> {
-        let access = v.get("accessToken").and_then(Value::as_str).ok_or_else(|| LmError::Unreachable("no access token".into()))?;
+        let Some(access) = v.get("accessToken").and_then(Value::as_str) else {
+            let keys: Vec<&str> = v.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+            tracing::warn!(?keys, "la marzocco: sign-in answer without accessToken");
+            return Err(LmError::Unreachable("sign-in answered without a token".into()));
+        };
         let refresh = v.get("refreshToken").and_then(Value::as_str).unwrap_or_default();
         Ok(Token { access: access.to_owned(), refresh: refresh.to_owned(), expires_at: crate::now() + TOKEN_TTL })
     }
@@ -335,16 +351,25 @@ impl Client {
     /// The serial of the account's (first) coffee machine.
     pub async fn first_machine(&self) -> Result<String, LmError> {
         let v = self.call(reqwest::Method::GET, "/things", None).await?;
-        v.as_array()
+        let found = v
+            .as_array()
             .and_then(|a| a.iter().find(|t| t.get("type").and_then(Value::as_str).is_none_or(|ty| ty == "CoffeeMachine")))
             .and_then(|t| t.get("serialNumber").and_then(Value::as_str))
-            .map(str::to_owned)
-            .ok_or(LmError::Offline)
+            .map(str::to_owned);
+        if found.is_none() {
+            let things: Vec<(String, String)> = v.as_array().map(|a| a.iter().map(|t| (t["type"].as_str().unwrap_or("?").to_owned(), t["modelCode"].as_str().unwrap_or("?").to_owned())).collect()).unwrap_or_default();
+            tracing::warn!(?things, "la marzocco: no coffee machine on the account");
+        }
+        found.ok_or(LmError::Offline)
     }
 
     pub async fn prebrew(&self, serial: &str) -> Result<PreBrew, LmError> {
         let v = self.call(reqwest::Method::GET, &format!("/things/{serial}/dashboard"), None).await?;
-        parse_dashboard(serial, &v).ok_or_else(|| LmError::Unreachable("no pre-brewing on this machine".into()))
+        parse_dashboard(serial, &v).ok_or_else(|| {
+            let codes: Vec<&str> = v.get("widgets").and_then(Value::as_array).map(|a| a.iter().filter_map(|w| w.get("code").and_then(Value::as_str)).collect()).unwrap_or_default();
+            tracing::warn!(?codes, "la marzocco: dashboard without CMPreBrewing");
+            LmError::Unreachable(format!("the machine's dashboard has no pre-brewing (widgets: {})", codes.join(", ")))
+        })
     }
 
     async fn command(&self, serial: &str, name: &str, body: Value) -> Result<(), LmError> {

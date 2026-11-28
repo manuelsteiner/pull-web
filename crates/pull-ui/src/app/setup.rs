@@ -30,7 +30,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="field">
                         <label for="password">"Password"</label>
-                        password_input(id: "password", autocomplete: "new-password", min: Some(8))
+                        password_input(id: "password", name: "password", autocomplete: "new-password", min: Some(8))
                         <span class="help">"At least 8 characters. Passkeys and Pocket ID come later."</span>
                     </div>
                     <button class="pill main" type="submit">"Continue"</button>

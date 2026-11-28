@@ -169,8 +169,9 @@ impl Pull {
     }
 
     /// Set (or with `None` remove) a machine's La Marzocco login and read
-    /// its pre-brewing with it.
-    pub async fn set_lm_login(&self, machine_id: &str, login: Option<(&str, &str)>) -> Result<()> {
+    /// its pre-brewing with it. `Ok(Some(why))`: stored, but the first read
+    /// failed.
+    pub async fn set_lm_login(&self, machine_id: &str, login: Option<(&str, &str)>) -> Result<Option<PreError>> {
         let login = match login {
             Some((u, p)) => {
                 let (u, p) = (u.trim(), p);
@@ -187,9 +188,9 @@ impl Pull {
         self.store().set_machine_lm_login(machine_id, login).await?;
         self.emit(Event::MachineChanged(machine_id.to_owned()));
         if login.is_some() {
-            let _ = self.refresh_pre_extraction(machine_id).await;
+            return Ok(self.refresh_pre_extraction(machine_id).await.err());
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Read the pre-brewing from La Marzocco into the cache. A failure keeps

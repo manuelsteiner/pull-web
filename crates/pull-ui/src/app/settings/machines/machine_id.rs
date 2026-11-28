@@ -11,7 +11,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, ble_token_input, date_label, guard, icon, notices, pull, seen, user_error},
+    ui::{back, ble_token_input, date_label, guard, icon, notices, password_input, pull, seen, user_error},
 };
 
 module_param!(pub machine_id: String else bad_request);
@@ -101,7 +101,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </div>
                             <div class="field">
                                 <label for="lm-pass">"Password"</label>
-                                <input id="lm-pass" name="password" type="password" required="" autocomplete="new-password">
+                                password_input(id: "lm-pass", name: "password", autocomplete: "new-password", min: None)
                             </div>
                         </div>
                         <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
@@ -157,7 +157,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
                                 <div class="field-row two">
                                     <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
-                                    <div class="field"><label for="lm-pass2">"Password"</label><input id="lm-pass2" name="password" type="password" required="" autocomplete="new-password"></div>
+                                    <div class="field"><label for="lm-pass2">"Password"</label>password_input(id: "lm-pass2", name: "password", autocomplete: "new-password", min: None)</div>
                                 </div>
                                 <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
                             </form>
@@ -221,13 +221,11 @@ pub async fn lm_login(cx: &Cx, Form(f): Form<LmLoginForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
     let p = pull(cx);
-    if let Err(e) = p.set_lm_login(&id, Some((&f.username, &f.password))).await {
-        return Ok(back(&here(&id), "error", &user_error(e)?));
-    }
-    let m = p.machine(&id).await?;
-    Ok(match m.lm_error.as_deref() {
-        None => back(&here(&id), "saved", "Connected to La Marzocco"),
-        Some(code) => back(&here(&id), "error", lm_message(code)),
+    Ok(match p.set_lm_login(&id, Some((&f.username, &f.password))).await {
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+        Ok(None) => back(&here(&id), "saved", "Connected to La Marzocco"),
+        // Kept: the login is stored and read again every few minutes.
+        Ok(Some(why)) => back(&here(&id), "error", &format!("Login saved, but reading the machine failed: {}", why.message())),
     })
 }
 
