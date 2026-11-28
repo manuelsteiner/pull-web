@@ -85,6 +85,13 @@ cp target/release/pull-server ~/.local/share/pull-web/bin/
 incus exec pull-web -- systemctl restart pull-web
 ```
 
+A staging instance runs next to it in the same container (`pull-web-staging`,
+port 8092, data in `~/.local/share/pull-web/staging/data`, its own session
+cookie via `PULL_COOKIE_NAME=pull_staging_session` so signing in to one
+doesn't sign you out of the other). The dev board talks to staging; the
+kitchen hub to the test instance. Deploying copies one binary for both:
+restart both services.
+
 To point a hub at it: on the hub's setup page set Server to
 `http://<host>:8091` and a token from the Hubs page (or `hub-add`). Let the
 hub's offline queue drain first; ids from PocketBase mean nothing here.
