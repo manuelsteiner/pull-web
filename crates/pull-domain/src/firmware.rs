@@ -46,6 +46,9 @@ pub fn check_channel_name(name: &str) -> Result<(), Invalid> {
     Ok(())
 }
 
+/// The highest build: 999.999.999 computed.
+pub const MAX_BUILD: i64 = 999_999_999;
+
 /// The version a computed build stands for (pull-hub fe1b5cb: build =
 /// (major·1000 + minor)·1000 + patch, so 0.1.36 → 1036, 3.3.2 → 3003002).
 /// The old hand-counted builds (below 1000) don't encode one.
@@ -104,8 +107,9 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Manifest, Invalid> {
         return Err(Invalid::new("The manifest's version must be 1 to 40 characters."));
     }
     let build = int_field(m, "build")?;
-    if !(1..=65535).contains(&build) {
-        return Err(Invalid::new("The manifest's build must be from 1 to 65535."));
+    // Computed from the version: (major·1000 + minor)·1000 + patch.
+    if !(1..=MAX_BUILD).contains(&build) {
+        return Err(Invalid::new("The manifest's build must be from 1 to 999999999."));
     }
     let file = str_field(m, "file")?.to_owned();
     if file.is_empty() || file.len() > 80 || !file.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) || file.starts_with('.') || file == "manifest.json" {
@@ -178,6 +182,13 @@ mod tests {
         assert_eq!(version_from_build(1036).as_deref(), Some("0.1.36"));
         assert_eq!(version_from_build(3003002).as_deref(), Some("3.3.2"));
         assert_eq!(version_from_build(35), None);
+        // The ShotStopper's 3.3.2 is a valid build now.
+        let img = b"x";
+        let mut m = manifest(img);
+        m["build"] = serde_json::json!(3003002);
+        assert_eq!(parse_manifest(m.to_string().as_bytes()).unwrap().build, 3003002);
+        m["build"] = serde_json::json!(1_000_000_000);
+        assert!(parse_manifest(m.to_string().as_bytes()).is_err());
     }
 
     #[test]
