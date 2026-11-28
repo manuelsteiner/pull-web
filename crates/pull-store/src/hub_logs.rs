@@ -79,6 +79,16 @@ impl Store {
             .await?)
     }
 
+    /// Delete one upload of this hub (false: none such).
+    pub async fn delete_hub_log(&self, hub_id: &str, id: &str) -> Result<bool> {
+        Ok(sqlx::query("DELETE FROM hub_logs WHERE id = ? AND hub_id = ?").bind(id).bind(hub_id).execute(&self.pool).await?.rows_affected() > 0)
+    }
+
+    /// Delete every upload of this hub; returns how many.
+    pub async fn delete_hub_logs(&self, hub_id: &str) -> Result<u64> {
+        Ok(sqlx::query("DELETE FROM hub_logs WHERE hub_id = ?").bind(hub_id).execute(&self.pool).await?.rows_affected())
+    }
+
     /// "Get logs": ask the hub at its next state fetch.
     pub async fn want_hub_logs(&self, hub_id: &str, at: Option<i64>) -> Result<()> {
         sqlx::query("UPDATE hubs SET logs_wanted = ? WHERE device_id = ?").bind(at).bind(hub_id).execute(&self.pool).await?;

@@ -171,7 +171,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
             <section class="card">
                 <div class="section-head"><h2>"Logs"</h2>
-                    <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
+                    <div class="head-actions">
+                        if !logs.is_empty() {
+                            <form method="post" action=(format!("{}/logs-clear", here(&id))) data-confirm=(format!("Delete all {} logs from {}?", logs.len(), h.name))>
+                                <button class="pill small" type="submit">"Delete all"</button>
+                            </form>
+                        }
+                        <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
+                    </div>
                 </div>
                 if let Some(at) = h.logs_wanted {
                     <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub sends its logs when it next wakes" (if online { " (it's listening, so within seconds)." } else { "." })</p>
@@ -219,6 +226,14 @@ pub async fn logs_request(cx: &Cx) -> Result<SeeOther> {
     let id = hub_id(cx)?.clone();
     pull(cx).want_hub_logs(&id).await?;
     Ok(back(&here(&id), "saved", "Asked for logs"))
+}
+
+#[route(POST "./logs-clear")]
+pub async fn logs_clear(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = hub_id(cx)?.clone();
+    let n = pull(cx).store().delete_hub_logs(&id).await?;
+    Ok(back(&here(&id), "saved", &format!("{n} logs deleted")))
 }
 
 #[derive(Deserialize)]

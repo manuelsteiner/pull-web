@@ -4,13 +4,13 @@ use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use topcoat::{
     Result,
     context::Cx,
-    router::{module_param, page},
+    router::{error::SeeOther, module_param, page, route},
     view::{View, view},
 };
 
 use crate::{
     app::settings::hubs::hub_id::hub_id,
-    ui::{date_label, guard, hm, icon, pull},
+    ui::{back, date_label, guard, hm, icon, pull},
 };
 
 module_param!(pub log_id: String else bad_request);
@@ -35,7 +35,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <a class="back" href=(format!("/settings/hubs/{hub}"))>icon(name: "back") (&h.name)</a>
             <div class="page-head">
                 <h1>(if log.reason == "crash" { "Crash log" } else { "Log" })</h1>
-                <div class="head-actions"><a class="pill" href=(href) download=(file)>icon(name: "download") <span class="lbl">"Download"</span></a></div>
+                <div class="head-actions">
+                    <a class="pill" href=(href) download=(file)>icon(name: "download") <span class="lbl">"Download"</span></a>
+                    <form method="post" action=(format!("/settings/hubs/{hub}/logs/{id}/delete")) data-confirm="Delete this log?">
+                        <button class="pill" type="submit">icon(name: "trash") <span class="lbl">"Delete"</span></button>
+                    </form>
+                </div>
             </div>
             <p class="secondary">
                 (date_label(&tz, log.created_at)) ", " (hm(&tz, log.created_at))
@@ -46,6 +51,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <pre class="log">(text)</pre>
         </main>
     })
+}
+
+#[route(POST "./delete")]
+pub async fn delete(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let hub = hub_id(cx)?.clone();
+    let id = log_id(cx)?.clone();
+    pull(cx).store().delete_hub_log(&hub, &id).await?;
+    Ok(back(&format!("/settings/hubs/{hub}"), "saved", "Log deleted"))
 }
 
 pub fn kb(bytes: i64) -> String {

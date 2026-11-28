@@ -644,7 +644,10 @@ async fn hub_logs() {
     assert_eq!(s, 201);
     let crash = t.pull.store().unseen_crash(&t.kitchen_id).await.unwrap().unwrap();
     assert_eq!(crash.id, v["id"].as_str().unwrap());
-    t.pull.store().mark_hub_log_seen(&crash.id).await.unwrap();
+    // Deleting an unopened crash upload clears the note and badge with it;
+    // another hub's id deletes nothing.
+    assert!(!t.pull.store().delete_hub_log(&t.pull.store().hub_by_name("office").await.unwrap().id, &crash.id).await.unwrap());
+    assert!(t.pull.store().delete_hub_log(&t.kitchen_id, &crash.id).await.unwrap());
     assert!(t.pull.store().unseen_crash(&t.kitchen_id).await.unwrap().is_none());
 
     // Refused: too big, unknown reason, no hub token.
