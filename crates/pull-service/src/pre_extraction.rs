@@ -223,8 +223,40 @@ impl Pull {
             Some(s) => s,
             None => client.first_machine().await?,
         };
-        let p = client.prebrew(&serial).await?;
-        Ok((serial, p))
+        let read = client.prebrew(&serial).await;
+        // A snapshot the first time the machine is seen away and seen
+        // connected, so what a connected one reports is on record.
+        match &read {
+            Ok(p) => self.save_snapshot(&client, &m.id, &serial, p.connected).await,
+            Err(LmError::Offline) => self.save_snapshot(&client, &m.id, &serial, false).await,
+            Err(_) => {}
+        }
+        Ok((serial, read?))
+    }
+
+    /// Once per machine and run (and on "Read again"), what La Marzocco
+    /// reports for it, secrets removed, to `<data>/lm-snapshot-<machine>.json`.
+    async fn save_snapshot(&self, client: &Client, machine_id: &str, serial: &str, connected: bool) {
+        let first = self.0.lm_snapshots.lock().map(|mut s| s.insert(format!("{machine_id}:{connected}"))).unwrap_or(false);
+        if !first {
+            return;
+        }
+        let snap = client.snapshot(serial).await;
+        let codes: Vec<&str> = snap["dashboard"]["widgets"].as_array().map(|a| a.iter().filter_map(|w| w["code"].as_str()).collect()).unwrap_or_default();
+        tracing::info!(connected, ?codes, "la marzocco: the machine's widgets");
+        let dir = self.0.files.root().parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| self.0.files.root().to_path_buf());
+        let path = dir.join(format!("lm-snapshot-{machine_id}-{}.json", if connected { "on" } else { "off" }));
+        match std::fs::write(&path, serde_json::to_vec_pretty(&snap).unwrap_or_default()) {
+            Ok(()) => tracing::info!(path = %path.display(), "la marzocco: snapshot saved"),
+            Err(e) => tracing::warn!(%e, "la marzocco: snapshot not saved"),
+        }
+    }
+
+    /// Take a new snapshot at the next read.
+    pub fn forget_snapshot(&self, machine_id: &str) {
+        if let Ok(mut s) = self.0.lm_snapshots.lock() {
+            s.retain(|k| !k.starts_with(&format!("{machine_id}:")));
+        }
     }
 
     /// Change the pre-brewing and wait until La Marzocco shows it.

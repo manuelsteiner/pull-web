@@ -122,6 +122,10 @@ async fn dashboard(State(m): State<Mock>, h: HeaderMap, Path(serial): Path<Strin
     if serial != SERIAL {
         return StatusCode::NOT_FOUND.into_response();
     }
+    // Away from the cloud, a Micra reports only its status (seen on a real one).
+    if !lm.connected {
+        return Json(json!({"serialNumber": SERIAL, "connected": false, "widgets": [{"code": "CMMachineStatus", "index": 1, "output": {"mode": "BrewingMode", "status": "Off"}}]})).into_response();
+    }
     Json(json!({"serialNumber": SERIAL, "connected": lm.connected, "widgets": [
         {"code": "CMMachineStatus", "index": 1, "output": {}},
         {"code": "CMPreBrewing", "index": 1, "output": {"availableModes": ["PreBrewing", "PreInfusion", "Disabled"], "mode": lm.mode,
@@ -257,7 +261,8 @@ async fn pre_brewing_through_la_marzocco() {
     lm.lock().unwrap().connected = false;
     let (s, b) = call(&app, "PUT", "/hub/machine/pre-extraction", &hub, Some(json!({"mode": "Disabled"}))).await;
     assert_eq!((s, b["error"].as_str()), (502, Some("offline")));
-    assert_eq!(pe(&call(&app, "GET", "/hub/state", &hub, None).await.1)["error"], "offline");
+    let p = pe(&call(&app, "GET", "/hub/state", &hub, None).await.1);
+    assert_eq!((p["error"].as_str(), p["mode"].as_str()), (Some("offline"), Some("PreBrewing")), "the last values stay");
 
     // Every request was signed with the registered key.
     assert_eq!(lm.lock().unwrap().bad_signatures, 0);

@@ -116,6 +116,7 @@ struct Inner {
     failed_pairs: std::sync::Mutex<Vec<i64>>,
     lm: lamarzocco::Clients,
     lm_base: std::sync::RwLock<String>,
+    lm_snapshots: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 /// A shot typed in on the web.
@@ -138,7 +139,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()) }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()), lm_snapshots: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {

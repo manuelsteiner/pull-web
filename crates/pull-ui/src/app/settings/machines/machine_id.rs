@@ -241,6 +241,7 @@ pub async fn lm_remove(cx: &Cx) -> Result<SeeOther> {
 pub async fn lm_refresh(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
+    pull(cx).forget_snapshot(&id);
     Ok(match pull(cx).refresh_pre_extraction(&id).await {
         Ok(_) => back(&here(&id), "saved", "Read from La Marzocco"),
         Err(e) => back(&here(&id), "error", &e.message()),

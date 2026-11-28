@@ -365,11 +365,32 @@ impl Client {
 
     pub async fn prebrew(&self, serial: &str) -> Result<PreBrew, LmError> {
         let v = self.call(reqwest::Method::GET, &format!("/things/{serial}/dashboard"), None).await?;
-        parse_dashboard(serial, &v).ok_or_else(|| {
-            let codes: Vec<&str> = v.get("widgets").and_then(Value::as_array).map(|a| a.iter().filter_map(|w| w.get("code").and_then(Value::as_str)).collect()).unwrap_or_default();
-            tracing::warn!(?codes, "la marzocco: dashboard without CMPreBrewing");
-            LmError::Unreachable(format!("the machine's dashboard has no pre-brewing (widgets: {})", codes.join(", ")))
-        })
+        if let Some(p) = parse_dashboard(serial, &v) {
+            return Ok(p);
+        }
+        // A machine away from La Marzocco's cloud (switched off, no Wi-Fi)
+        // reports only its status widget.
+        if v.get("connected").and_then(Value::as_bool) == Some(false) {
+            return Err(LmError::Offline);
+        }
+        let codes: Vec<&str> = v.get("widgets").and_then(Value::as_array).map(|a| a.iter().filter_map(|w| w.get("code").and_then(Value::as_str)).collect()).unwrap_or_default();
+        tracing::warn!(?codes, "la marzocco: dashboard without CMPreBrewing");
+        Err(LmError::Unreachable(format!("the machine's dashboard has no pre-brewing (widgets: {})", codes.join(", "))))
+    }
+
+    /// Everything La Marzocco reports for a machine (dashboard, settings,
+    /// schedule, statistics), with secrets removed, to see what this
+    /// machine really has. Failures are kept per part.
+    pub async fn snapshot(&self, serial: &str) -> Value {
+        let mut out = serde_json::Map::new();
+        for (k, path) in [("dashboard", "dashboard"), ("settings", "settings"), ("scheduling", "scheduling"), ("stats", "stats"), ("firmware", "update-fw")] {
+            let v = match self.call(reqwest::Method::GET, &format!("/things/{serial}/{path}"), None).await {
+                Ok(v) => redact(v),
+                Err(e) => json!({ "error": e.code(), "message": e.message() }),
+            };
+            out.insert(k.into(), v);
+        }
+        Value::Object(out)
     }
 
     async fn command(&self, serial: &str, name: &str, body: Value) -> Result<(), LmError> {
@@ -390,6 +411,23 @@ impl Client {
     pub async fn set_times(&self, serial: &str, seconds_in: f64, seconds_out: f64) -> Result<(), LmError> {
         let r1 = |v: f64| (v * 10.0).round() / 10.0;
         self.command(serial, "CoffeeMachinePreBrewingSettingTimes", json!({ "times": { "In": r1(seconds_in), "Out": r1(seconds_out) }, "groupIndex": 1, "doseIndex": "ByGroup" })).await
+    }
+}
+
+/// Drop every value whose key looks secret (the settings carry the
+/// machine's Bluetooth token, for one).
+pub fn redact(v: Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| {
+                    let l = k.to_ascii_lowercase();
+                    if ["token", "password", "secret", "key", "auth"].iter().any(|w| l.contains(w)) { (k, json!("<redacted>")) } else { (k, redact(v)) }
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(redact).collect()),
+        other => other,
     }
 }
 
@@ -427,6 +465,12 @@ mod tests {
         assert_eq!(back.base_string(), inst.base_string());
         assert_eq!(back.secret(), inst.secret());
         assert_eq!(inst.id.len(), 36);
+    }
+
+    #[test]
+    fn redacts_secrets() {
+        let v = redact(json!({"bluetoothToken": "abc", "a": [{"accessToken": "x", "name": "Micra"}], "BLEKey": 1}));
+        assert_eq!(v, json!({"bluetoothToken": "<redacted>", "a": [{"accessToken": "<redacted>", "name": "Micra"}], "BLEKey": "<redacted>"}));
     }
 
     #[test]
