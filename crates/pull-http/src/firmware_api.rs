@@ -1,6 +1,6 @@
-//! Firmware from a script: `Authorization: Bearer <firmware key>` (Settings →
-//! Firmware → Upload keys). A key can store and serve signed releases and
-//! nothing else; phone, assistant and hub tokens can't use these routes.
+//! Firmware from a script: `Authorization: Bearer <API key>` (Settings → API
+//! keys) with `firmware:read`, `firmware:upload` or `firmware:serve`. Phone
+//! and hub tokens can't use these routes.
 
 use axum::{
     Json, Router,
@@ -28,10 +28,16 @@ impl FromRequestParts<Pull> for FirmwareKey {
 
     async fn from_request_parts(parts: &mut Parts, pull: &Pull) -> Result<Self, ApiError> {
         let token = parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(str::trim).unwrap_or("");
-        match pull.store().firmware_key_by_token(token).await.map_err(pull_service::Error::from)? {
-            Some(_) if !token.is_empty() => Ok(FirmwareKey),
-            _ => Err(ApiError::unauthorized("A firmware upload key is needed (Settings → Firmware → Upload keys).")),
+        let key = match pull.store().api_key_by_token(token).await.map_err(pull_service::Error::from)? {
+            Some(k) if !token.is_empty() => k,
+            _ => return Err(ApiError::unauthorized("An API key with firmware scopes is needed (Settings → API keys).")),
+        };
+        let path = parts.extensions.get::<axum::extract::OriginalUri>().map(|u| u.0.path().to_owned()).unwrap_or_else(|| parts.uri.path().to_owned());
+        let need = if parts.method == axum::http::Method::GET { "firmware:read" } else if path.ends_with("/serve") { "firmware:serve" } else { "firmware:upload" };
+        if !key.has(need) {
+            return Err(ApiError(StatusCode::FORBIDDEN, format!("This key lacks the scope {need}.")));
         }
+        Ok(FirmwareKey)
     }
 }
 

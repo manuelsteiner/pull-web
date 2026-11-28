@@ -38,6 +38,8 @@ pub fn router() -> Router<Pull> {
         .route("/hubs/{id}", axum::routing::patch(update_hub).delete(remove_hub))
         .route("/hubs/{id}/token", post(hub_token))
         .route("/hubs/{id}/pick", delete(clear_pick))
+        .route("/hubs/{id}/logs", get(hub_logs))
+        .route("/hubs/{id}/logs/{log}", get(hub_log))
         .route("/devices", get(devices).post(create_device))
         .route("/devices/{id}", delete(revoke_device))
         .route("/pairing-codes", post(pairing_code))
@@ -308,8 +310,8 @@ struct DeviceBody {
 async fn create_device(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<DeviceBody>) -> Result<Response, ApiError> {
     let kind = match b.kind.as_str() {
         "phone" => DeviceKind::Phone,
-        "agent" => DeviceKind::Agent,
-        _ => return Err(ApiError::bad("kind is \"phone\" or \"agent\" (hubs: POST /hubs).")),
+        "agent" => return Err(ApiError::bad("Assistants and scripts use API keys now (Settings → API keys), with only the scopes they need.")),
+        _ => return Err(ApiError::bad("kind is \"phone\" (hubs: POST /hubs; scripts: an API key).")),
     };
     let (d, token) = pull.create_device(kind, &b.name).await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": d.id, "kind": d.kind, "name": d.name, "token": token }))).into_response())
@@ -363,6 +365,7 @@ fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
 }
 
 /// A machine without its token: lists never carry it.
+/// For a phone. Keys get [`machine_json_for`] without the La Marzocco login.
 fn machine_json(m: &pull_service::Machine) -> Value {
     json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at,
             "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m), "cloud": pull_service::machine_cloud_view(m),
@@ -379,8 +382,16 @@ fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, A
 }
 
 async fn machines(State(pull): State<Pull>, ClientAuth(d): ClientAuth) -> Result<Json<Value>, ApiError> {
-    phone_only(&d)?;
-    Ok(Json(json!(pull.machines().await?.iter().map(machine_json).collect::<Vec<_>>())))
+    // Keys reach this only with machine:read (api::access), and never see
+    // the La Marzocco login.
+    let phone = d.kind() == pull_service::DeviceKind::Phone;
+    Ok(Json(json!(pull.machines().await?.iter().map(|m| {
+        let mut v = machine_json(m);
+        if !phone && let Some(o) = v.as_object_mut() {
+            o.remove("lm_username");
+        }
+        v
+    }).collect::<Vec<_>>())))
 }
 
 async fn create_machine(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(v): Json<Value>) -> Result<Response, ApiError> {
@@ -429,15 +440,15 @@ async fn remove_lm_login(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pa
 }
 
 /// Read again from La Marzocco now.
-async fn get_pre_extraction(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn get_pre_extraction(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     let _ = pull.refresh_pre_extraction(&id).await;
     let m = pull.machine(&id).await?;
     Ok(Json(pull_service::pre_extraction_view(&m)).into_response())
 }
 
-async fn put_pre_extraction(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn put_pre_extraction(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     let change = match crate::hub::pre_change(&body) {
         Ok(c) => c,
         Err(e) => return Ok(crate::hub::pre_error(e)),
@@ -463,8 +474,8 @@ struct FreshQuery {
 }
 
 /// What La Marzocco last reported (`?fresh=true` reads it now, details too).
-async fn get_machine_settings(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Query(q): Query<FreshQuery>) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn get_machine_settings(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Query(q): Query<FreshQuery>) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     if q.fresh {
         let _ = pull.refresh_machine(&id, true).await;
     }
@@ -478,8 +489,8 @@ fn cloud_answer(r: Result<Value, pull_service::PreError>) -> Response {
     }
 }
 
-async fn put_machine_settings(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn put_machine_settings(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     let change: pull_service::MachineChange = match serde_json::from_slice(&body) {
         Ok(c) => c,
         Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a settings change: {e}")))),
@@ -487,13 +498,13 @@ async fn put_machine_settings(State(pull): State<Pull>, ClientAuth(d): ClientAut
     Ok(cloud_answer(pull.set_machine_settings(&id, &change).await))
 }
 
-async fn start_backflush(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn start_backflush(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     Ok(cloud_answer(pull.start_backflush(&id).await))
 }
 
-async fn add_wake_up(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn add_wake_up(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     let w: pull_service::WakeUp = match serde_json::from_slice(&body) {
         Ok(w) => w,
         Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a schedule: {e}")))),
@@ -501,9 +512,33 @@ async fn add_wake_up(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(i
     Ok(cloud_answer(pull.add_wake_up(&id, &w).await))
 }
 
-async fn delete_wake_up(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path((id, schedule)): Path<(String, String)>) -> Result<Response, ApiError> {
-    phone_only(&d)?;
+async fn delete_wake_up(State(pull): State<Pull>, _: ClientAuth, Path((id, schedule)): Path<(String, String)>) -> Result<Response, ApiError> {
+    // Keys reach this only with the right scope (api::access).
     Ok(cloud_answer(pull.delete_wake_up(&id, &schedule).await))
+}
+
+fn log_json(l: &pull_service::HubLog) -> Value {
+    json!({ "id": l.id, "reason": l.reason, "build": l.build, "uptime_ms": l.uptime_ms, "size": l.size, "created_at": l.created_at, "seen_at": l.seen_at })
+}
+
+/// A hub's log uploads, newest first (`logs:read`).
+async fn hub_logs(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    pull.store().hub(&id).await.map_err(pull_service::Error::from)?;
+    let logs = pull.store().hub_logs(&id).await.map_err(pull_service::Error::from)?;
+    Ok(Json(json!({ "logs": logs.iter().map(log_json).collect::<Vec<_>>() })))
+}
+
+/// One upload with its text (reading it doesn't mark a crash seen: that's
+/// for the person opening it on the web).
+async fn hub_log(State(pull): State<Pull>, _: ClientAuth, Path((id, log)): Path<(String, String)>) -> Result<Json<Value>, ApiError> {
+    match pull.store().hub_log(&log).await.map_err(pull_service::Error::from)? {
+        Some((l, text)) if l.hub_id == id => {
+            let mut v = log_json(&l);
+            v["text"] = json!(text);
+            Ok(Json(v))
+        }
+        _ => Err(ApiError::not_found("No such log.")),
+    }
 }
 
 #[derive(Deserialize)]

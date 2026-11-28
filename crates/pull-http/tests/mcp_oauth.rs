@@ -109,7 +109,7 @@ async fn connect(app: &Router, pull: &Pull) -> (String, String, String) {
     let a = pull.oauth_check(&req, &format!("{BASE}/mcp"), BASE).await.expect("valid request");
     assert_eq!(a.client.name, "Claude");
     assert_eq!(a.return_host(), "claude.ai");
-    let back = pull.oauth_approve(&a, &format!("{BASE}/mcp"), BASE).await.unwrap();
+    let back = pull.oauth_approve(&a, &format!("{BASE}/mcp"), BASE, &a.scope).await.unwrap();
     let u = url::Url::parse(&back).unwrap();
     let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
     assert_eq!(q["state"], "xyz");
@@ -121,7 +121,7 @@ async fn connect(app: &Router, pull: &Pull) -> (String, String, String) {
     assert_eq!(bad.status, 400);
     assert_eq!(bad.json()["error"], "invalid_grant");
 
-    let back = pull.oauth_approve(&a, &format!("{BASE}/mcp"), BASE).await.unwrap();
+    let back = pull.oauth_approve(&a, &format!("{BASE}/mcp"), BASE, &a.scope).await.unwrap();
     let code = url::Url::parse(&back).unwrap().query_pairs().find(|(k, _)| k == "code").unwrap().1.into_owned();
     let t = form(
         app,
@@ -286,10 +286,18 @@ async fn refresh_rotates_and_revoke_ends_access() {
 }
 
 #[tokio::test]
-async fn an_assistant_token_from_settings_works_too() {
+async fn an_api_key_works_too_within_its_scopes() {
     let (app, pull) = setup().await;
-    let (_, token) = pull.create_device(pull_service::DeviceKind::Agent, "Script").await.unwrap();
+    let (_, token) = pull.store().create_api_key("Script", "beans:read", None).await.unwrap();
     assert_eq!(mcp(&app, Some(&token), "tools/list", json!({})).await.status, 200);
+    // Its scope's tools run; others answer "not allowed" (a tool error the
+    // model reads), without touching anything.
+    let text = |r: &Res| String::from_utf8_lossy(&r.body).into_owned();
+    let r = mcp(&app, Some(&token), "tools/call", json!({"name": "list_beans", "arguments": {}})).await;
+    assert!(!text(&r).contains("lacks the scope"), "{}", text(&r));
+    let r = mcp(&app, Some(&token), "tools/call", json!({"name": "create_bean", "arguments": {"name": "X", "target_g": 36}})).await;
+    assert!(text(&r).contains("lacks the scope beans:write"), "{}", text(&r));
+    assert!(pull.beans(None).await.unwrap().is_empty());
     // A hub token doesn't.
     let (_, hub) = pull.create_hub("kitchen", 0, "").await.unwrap();
     assert_eq!(mcp(&app, Some(&hub), "tools/list", json!({})).await.status, 401);

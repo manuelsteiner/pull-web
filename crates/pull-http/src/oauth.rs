@@ -131,16 +131,37 @@ async fn token(State(pull): State<Pull>, h: HeaderMap, Form(r): Form<TokenReques
 
 /// Only callers with a valid token reach the MCP service; it gets the
 /// caller's `Device` in the request extensions.
-async fn mcp_auth(State(pull): State<Pull>, mut req: Request, next: Next) -> Response {
+async fn mcp_auth(State(pull): State<Pull>, req: Request, next: Next) -> Response {
     let base = pull.base_url(host(req.headers()));
     let resource = format!("{base}/mcp");
     let bearer = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(|t| t.trim().to_owned());
-    let device = match &bearer {
+    let caller = match &bearer {
         Some(t) => pull.mcp_caller(t, &resource).await.ok().flatten(),
         None => None,
     };
-    match device {
-        Some(d) => {
+    match caller {
+        Some((d, scopes)) => {
+            // A tool call needs the tool's scope; anything else (listing
+            // tools, the handshake) passes.
+            let (parts, body) = req.into_parts();
+            let Ok(bytes) = axum::body::to_bytes(body, 4 * 1024 * 1024).await else {
+                return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"error": "too_large"}))).into_response();
+            };
+            if let Ok(msg) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && msg["method"] == "tools/call"
+            {
+                let tool = msg["params"]["name"].as_str().unwrap_or("");
+                let allowed = pull_mcp::tool_scope(tool).is_some_and(|s| pull_domain::scopes::has(&scopes, s));
+                if !allowed {
+                    let why = match pull_mcp::tool_scope(tool) {
+                        Some(s) => format!("Not allowed: this connection lacks the scope {s}. Change it in PULL's Settings → API keys."),
+                        None => "Not allowed.".to_owned(),
+                    };
+                    let answer = json!({"jsonrpc": "2.0", "id": msg["id"], "result": {"content": [{"type": "text", "text": why}], "isError": true}});
+                    return Json(answer).into_response();
+                }
+            }
+            let mut req = Request::from_parts(parts, axum::body::Body::from(bytes));
             req.extensions_mut().insert(d);
             next.run(req).await
         }

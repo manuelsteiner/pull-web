@@ -152,7 +152,7 @@ async fn upload_keys_and_the_script_api() {
         return;
     };
     let (app, pull) = setup().await;
-    let (key, token) = pull.store().create_firmware_key("ota-release.sh").await.unwrap();
+    let (key, token) = pull.store().create_api_key("ota-release.sh", "firmware:upload firmware:serve firmware:read", None).await.unwrap();
     let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
     let upload = |token: String, query: &'static str| {
         let (app, manifest, image, file) = (app.clone(), manifest.clone(), image.clone(), m.file.clone());
@@ -203,6 +203,6 @@ async fn upload_keys_and_the_script_api() {
     let req = Request::get("/api/v1/firmware").header("Authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&app.clone().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(v["releases"][0]["served_by"], serde_json::json!(["hub", "hub/dev"]));
-    pull.store().revoke_firmware_key(&key.id).await.unwrap();
+    pull.store().revoke_api_key(&key.id).await.unwrap();
     assert_eq!(upload(token, "?channel=hub/dev").await.0, 401);
 }

@@ -72,10 +72,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let q = query_params::<AuthorizeQuery>(cx)?.clone();
     let (base, resource) = urls(cx);
     let checked = pull(cx).oauth_check(&q.request(), &resource, &base).await;
-    let (problem, client, host) = match checked {
+    let (problem, client, host, asked) = match checked {
         Err(AuthorizeError::Redirect(url)) => return Err(see_other(url).into()),
-        Err(AuthorizeError::Page(m)) => (Some(m), String::new(), String::new()),
-        Ok(a) => (None, a.client.name.clone(), a.return_host()),
+        Err(AuthorizeError::Page(m)) => (Some(m), String::new(), String::new(), String::new()),
+        Ok(a) => (None, a.client.name.clone(), a.return_host(), a.scope.clone()),
     };
     let fields = q.fields();
     Ok(view! {
@@ -91,13 +91,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 } else {
                     <form class="form" method="post" action=(href!(decide))>
                         <h1><span class="who">(&client)</span>" wants to use PULL"</h1>
-                        <ul class="grants">
-                            <li>"See and change your beans, roasters and shots"</li>
-                            <li>"Add photos and cutouts"</li>
-                            <li>"Pick the bean a hub shows next"</li>
-                            <li>"Delete beans, photos and shots, after asking you"</li>
-                        </ul>
-                        <p class="secondary">"You can revoke it any time under Settings. You'll return to " <strong>(&host)</strong> "."</p>
+                        <p class="secondary">"It may:"</p>
+                        <fieldset class="scopes">
+                            <legend class="visually-hidden">"What it may do"</legend>
+                            for (name, what, _) in pull_domain::scopes::SCOPES {
+                                <label class="check"><input type="checkbox" name=(format!("grant:{name}")) value="1" checked=(pull_domain::scopes::has(&asked, name))><span>(what) " " <code class="dim">(name)</code></span></label>
+                            }
+                        </fieldset>
+                        <p class="secondary">"It never sees the BLE token or the La Marzocco login. You can change or revoke it any time under Settings → API keys. You'll return to " <strong>(&host)</strong> "."</p>
                         for (k, v) in &fields {
                             <input type="hidden" name=(*k) value=(v)>
                         }
@@ -117,6 +118,9 @@ pub struct Decision {
     decision: String,
     #[serde(flatten)]
     q: AuthorizeQuery,
+    /// The ticked `grant:<scope>` boxes (and the rest of the form).
+    #[serde(flatten)]
+    rest: std::collections::HashMap<String, String>,
 }
 
 #[route(POST)]
@@ -132,5 +136,10 @@ pub async fn decide(cx: &Cx, Form(d): Form<Decision>) -> Result<SeeOther> {
     if d.decision != "allow" {
         return Ok(see_other(p.oauth_deny(&a, &base)));
     }
-    Ok(see_other(p.oauth_approve(&a, &resource, &base).await?))
+    let scope: Vec<&str> = d.rest.keys().filter_map(|k| k.strip_prefix("grant:")).collect();
+    match p.oauth_approve(&a, &resource, &base, &scope.join(" ")).await {
+        Ok(url) => Ok(see_other(url)),
+        Err(pull_service::Error::Invalid(m)) => Ok(crate::ui::back(&format!("/oauth/authorize?{}", d.q.fields().iter().map(|(k, v)| format!("{k}={}", urlencoding::encode(v))).collect::<Vec<_>>().join("&")), "error", &m)),
+        Err(e) => Err(e.into()),
+    }
 }

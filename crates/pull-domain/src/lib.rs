@@ -7,6 +7,7 @@ pub mod curve;
 pub mod firmware;
 pub mod id;
 pub mod rules;
+pub mod scopes;
 pub mod shot;
 pub mod tz;
 mod zones;

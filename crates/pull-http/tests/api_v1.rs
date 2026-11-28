@@ -203,7 +203,8 @@ async fn the_app_can_do_what_the_web_does() {
     assert_eq!(hubs["hubs"], json!([]));
 
     // Devices, pairing codes, settings, time zones.
-    let (s, dv) = call(&app, "POST", "/api/v1/devices", Some(t), Some(json!({"name": "Script", "kind": "agent"}))).await;
+    assert_eq!(call(&app, "POST", "/api/v1/devices", Some(t), Some(json!({"name": "Script", "kind": "agent"}))).await.0, 400, "scripts use API keys");
+    let (s, dv) = call(&app, "POST", "/api/v1/devices", Some(t), Some(json!({"name": "Script", "kind": "phone"}))).await;
     assert_eq!(s, 201);
     let (_, list) = call(&app, "GET", "/api/v1/devices", Some(t), None).await;
     assert!(list["devices"].as_array().unwrap().iter().any(|d| d["name"] == "Script"));
@@ -294,7 +295,7 @@ async fn stats_over_every_bag() {
 async fn machines_and_their_token() {
     let (app, pull) = setup().await;
     let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
-    let (_, agent) = pull.create_device(pull_service::DeviceKind::Agent, "Assistant").await.unwrap();
+    let (_, agent) = pull.store().create_api_key("Assistant", "pull", None).await.unwrap();
     let token = "x".repeat(64);
 
     let (s, e) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(json!({"name": "Micra", "ble_token": "too short"}))).await;
@@ -314,10 +315,28 @@ async fn machines_and_their_token() {
     let (s, t) = call(&app, "GET", &format!("/api/v1/machines/{id}/ble-token"), Some(&phone), None).await;
     assert_eq!((s, t["ble_token"].as_str()), (200, Some(token.as_str())));
 
-    // An assistant token never gets near it.
-    for (m, p) in [("GET", "/api/v1/machines".to_owned()), ("GET", format!("/api/v1/machines/{id}/ble-token"))] {
-        assert_eq!(call(&app, m, &p, Some(&agent), None).await.0, 403, "{p}");
+    // An API key never gets near it, not even with every scope; the
+    // machine list (machine:read) comes without the La Marzocco login.
+    let (_, all) = pull.store().create_api_key("Everything", &pull_domain::scopes::all().collect::<Vec<_>>().join(" "), None).await.unwrap();
+    for key in [&agent, &all] {
+        assert_eq!(call(&app, "GET", &format!("/api/v1/machines/{id}/ble-token"), Some(key), None).await.0, 403);
+        for p in [format!("/api/v1/machines/{id}/lm-login")] {
+            assert_eq!(call(&app, "PUT", &p, Some(key), Some(json!({"username": "a", "password": "b"}))).await.0, 403, "{p}");
+        }
+        let (s, list) = call(&app, "GET", "/api/v1/machines", Some(key), None).await;
+        assert_eq!(s, 200);
+        assert!(list[0].get("lm_username").is_none() && !list.to_string().contains(&token));
     }
+    // Without machine:read, not even the list.
+    let (_, beans_only) = pull.store().create_api_key("Beans", "beans:read", None).await.unwrap();
+    let (s, e) = call(&app, "GET", "/api/v1/machines", Some(&beans_only), None).await;
+    assert_eq!(s, 403);
+    assert!(e["message"].as_str().unwrap_or("").contains("machine:read"), "{e}");
+    assert_eq!(call(&app, "GET", "/api/v1/beans", Some(&beans_only), None).await.0, 200);
+    assert_eq!(call(&app, "POST", "/api/v1/beans", Some(&beans_only), Some(json!({"name": "X", "target_g": 36}))).await.0, 403);
+    // Expired keys stop.
+    let (_, old) = pull.store().create_api_key("Old", "beans:read", Some(pull_service::now() - 1)).await.unwrap();
+    assert_eq!(call(&app, "GET", "/api/v1/beans", Some(&old), None).await.0, 401);
 
     let (s, m) = call(&app, "PATCH", &format!("/api/v1/machines/{id}"), Some(&phone), Some(json!({"ble_token": null}))).await;
     assert_eq!((s, &m["has_ble_token"]), (200, &json!(false)));

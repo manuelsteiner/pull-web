@@ -52,6 +52,9 @@ pub struct Authorize {
     pub redirect_uri: String,
     pub challenge: String,
     pub state: Option<String>,
+    /// What the client asked for, normalized (the consent page's ticks):
+    /// `pull` or nothing means the assistant defaults.
+    pub scope: String,
 }
 
 impl Authorize {
@@ -274,15 +277,24 @@ impl Pull {
             return Err(fail("invalid_target", "unknown resource"));
         }
         if let Some(scope) = r.scope.as_deref()
-            && !scope.split_whitespace().all(|s| s == SCOPE)
+            && !scope.split_whitespace().all(|s| s == SCOPE || pull_domain::scopes::is_scope(s))
         {
-            return Err(fail("invalid_scope", "the only scope is \"pull\""));
+            return Err(fail("invalid_scope", "scopes are \"pull\" or PULL's own (beans:read, shots:write, …)"));
         }
-        Ok(Authorize { client, redirect_uri, challenge, state: r.state.clone() })
+        let scope = match r.scope.as_deref().map(pull_domain::scopes::normalize).filter(|s| !s.is_empty()) {
+            Some(s) => s,
+            None => pull_domain::scopes::assistant_defaults().join(" "),
+        };
+        Ok(Authorize { client, redirect_uri, challenge, state: r.state.clone(), scope })
     }
 
     /// The owner allowed it: returns the URL to send the browser back to.
-    pub async fn oauth_approve(&self, a: &Authorize, resource: &str, issuer: &str) -> Result<String> {
+    /// `scope`: what the owner ticked (normalized; empty is refused).
+    pub async fn oauth_approve(&self, a: &Authorize, resource: &str, issuer: &str, scope: &str) -> Result<String> {
+        let scope = pull_domain::scopes::normalize(scope);
+        if scope.is_empty() {
+            return Err(Error::Invalid("Tick at least one thing it may do.".into()));
+        }
         let device = self.0.store.oauth_client_device(&a.client).await?;
         let code = self
             .0
@@ -293,7 +305,7 @@ impl Pull {
                 redirect_uri: a.redirect_uri.clone(),
                 challenge: a.challenge.clone(),
                 resource: resource.trim_end_matches('/').to_owned(),
-                scope: SCOPE.into(),
+                scope,
                 expires_at: now() + CODE_TTL,
             })
             .await?;
@@ -366,18 +378,18 @@ impl Pull {
 
     /// Who is calling `/mcp`: an OAuth access token for `resource`, or an
     /// assistant's static token from Settings.
-    pub async fn mcp_caller(&self, bearer: &str, resource: &str) -> Result<Option<Device>> {
+    /// Who calls `/mcp`, and the scopes they have: a connector's OAuth
+    /// token (its sign-in's scopes) or an API key.
+    pub async fn mcp_caller(&self, bearer: &str, resource: &str) -> Result<Option<(Device, String)>> {
         if let Some(d) = self.0.store.device_by_access_token(bearer, resource.trim_end_matches('/')).await? {
             let _ = self.0.store.touch_device(&d.id, None).await;
-            return Ok(Some(d));
+            let scope = self.0.store.access_token_scope(bearer).await?.unwrap_or_default();
+            return Ok(Some((d, pull_domain::scopes::normalize(&scope))));
         }
-        match self.0.store.device_by_token(bearer).await? {
-            Some(d) if d.kind() == crate::DeviceKind::Agent => {
-                let _ = self.0.store.touch_device(&d.id, None).await;
-                Ok(Some(d))
-            }
-            _ => Ok(None),
-        }
+        Ok(self.0.store.api_key_by_token(bearer).await?.map(|k| {
+            let d = Device { id: k.id, kind: "agent".into(), name: k.name, version: None, created_at: k.created_at, last_seen_at: k.last_used_at, revoked_at: None };
+            (d, k.scopes)
+        }))
     }
 }
 

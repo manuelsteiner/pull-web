@@ -62,6 +62,19 @@ impl PullMcp {
 
 type Parts = Extension<http::request::Parts>;
 
+/// The scope a tool needs; `None` for a tool not listed (refused).
+pub fn tool_scope(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "list_beans" | "get_bean" | "find_roaster" | "preview_bean_on_hub" => "beans:read",
+        "create_roaster" | "update_roaster" | "create_bean" | "update_bean" | "rebuy_bean" | "archive_bean" | "add_bean_photo" | "set_bean_cutout" | "delete_bean" | "delete_bean_photo" | "delete_roaster" => "beans:write",
+        "list_shots" | "get_shot" => "shots:read",
+        "update_shot" | "delete_shot" => "shots:write",
+        "list_hubs" => "hubs:read",
+        "pick_bean" => "hubs:write",
+        _ => return None,
+    })
+}
+
 /// The calling device (set by the auth layer in front of `/mcp`).
 fn caller(parts: &Parts) -> Option<String> {
     parts.0.extensions.get::<Device>().map(|d| d.id.clone())

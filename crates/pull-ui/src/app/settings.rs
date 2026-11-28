@@ -3,6 +3,7 @@
 
 pub mod firmware;
 pub mod hubs;
+pub mod keys;
 pub mod machines;
 pub mod pair;
 
@@ -36,7 +37,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let machines = p.machines().await?;
     let fw = p.firmware().await?;
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
-    let (phones, agents): (Vec<pull_service::Device>, Vec<pull_service::Device>) = devices.into_iter().partition(|d| d.kind == "phone");
+    let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
+    let keys = p.store().api_keys().await?;
+    let connectors = p.store().connectors().await?;
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
     let mut crashed: Vec<Option<i64>> = Vec::new();
     for h in &hubs {
@@ -173,35 +176,61 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "agent") "Assistants"</h2></div>
-                <p class="secondary">"To connect Claude or another assistant, add a custom connector with this URL. It signs in here."</p>
+                <div class="section-head"><h2>icon(name: "key") "API keys"</h2></div>
+                <p class="secondary">"For scripts and assistants. Each key does only what was ticked when it was made, and never sees the BLE token or the La Marzocco login. Phones and hubs have their own lists."</p>
+                <p class="secondary">"To connect Claude or another assistant, add a custom connector with this URL. It signs in here, asks what it may do, and then shows in this list."</p>
                 <div class="copy-row">
                     <div class="token" id="mcp-url">(&mcp_url)</div>
                     <button class="icon-btn" type="button" data-copy="mcp-url" aria-label="Copy the URL">icon(name: "copy")</button>
                 </div>
                 <ul class="list">
-                    for d in &agents {
-                        device_row(d: d.clone())
+                    for k in &keys {
+                        <li>
+                            <a href=(format!("/settings/keys/{}", k.id))>
+                                <span class="what"><span>(&k.name)</span>
+                                    <span class="secondary">(crate::ui::scope_summary(&k.scopes)) " · " (k.last_used_at.map(|t| format!("used {}", seen(Some(t)).0.trim_start_matches("seen "))).unwrap_or_else(|| "not used yet".into()))
+                                        if let Some(e) = k.expires_at { " · " (if e <= pull_service::now() { "expired".to_owned() } else { format!("until {}", crate::ui::date_label(&tz, e)) }) }</span>
+                                </span>
+                                icon(name: "next")
+                            </a>
+                        </li>
+                    }
+                    for c in &connectors {
+                        <li>
+                            <a href=(format!("/settings/keys/{}", c.id))>
+                                <span class="what"><span>(&c.client) <span class="badge">"Connector"</span></span>
+                                    <span class="secondary">(crate::ui::scope_summary(&c.scopes.clone().map(|s| pull_domain::scopes::normalize(&s)).unwrap_or_default())) " · " (seen(c.last_seen_at).0)</span>
+                                </span>
+                                icon(name: "next")
+                            </a>
+                        </li>
                     }
                 </ul>
                 <details class="add">
-                    <summary class="pill small">icon(name: "plus") "Make a token"</summary>
-                    <form class="form" method="post" action="/settings/add-device">
-                        <p class="help">"For an assistant or script that can't sign in itself."</p>
-                        <div class="field-row">
+                    <summary class="pill small">icon(name: "plus") "Make a key"</summary>
+                    <form class="form" method="post" action="/settings/add-key">
+                        <div class="field-row two">
                             <div class="field">
-                                <label for="dev-name">"Name"</label>
-                                <input id="dev-name" name="name" required="" maxlength="60" placeholder="Shortcuts">
+                                <label for="key-name">"Name"</label>
+                                <input id="key-name" name="name" required="" maxlength="60" placeholder="ota-release.sh">
                             </div>
                             <div class="field">
-                                <label for="dev-kind">"Kind"</label>
-                                <select class="pick" id="dev-kind" name="kind">
-                                    <option value="agent">"Assistant (MCP)"</option>
-                                    <option value="phone">"Phone"</option>
+                                <label for="key-exp">"Expires"</label>
+                                <select id="key-exp" name="expires">
+                                    <option value="">"Never"</option>
+                                    <option value="30">"In 30 days"</option>
+                                    <option value="90">"In 90 days"</option>
+                                    <option value="365">"In a year"</option>
                                 </select>
                             </div>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Create token"</button></div>
+                        <fieldset class="scopes">
+                            <legend class="label">"It may"</legend>
+                            for (name, what, _) in pull_domain::scopes::SCOPES {
+                                <label class="check"><input type="checkbox" name=(format!("grant:{name}")) value="1"><span>(what) " " <code class="dim">(name)</code></span></label>
+                            }
+                        </fieldset>
+                        <div class="actions"><button class="pill main" type="submit">"Make key"</button></div>
                     </form>
                 </details>
             </section>
@@ -273,6 +302,27 @@ async fn device_row(cx: &Cx, d: pull_service::Device) -> Result<impl View> {
             </form>
         </li>
     })
+}
+
+#[derive(Deserialize)]
+pub struct AddKeyForm {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    expires: String,
+    #[serde(flatten)]
+    rest: std::collections::HashMap<String, String>,
+}
+
+#[route(POST "./add-key")]
+pub async fn add_key(cx: &Cx, Form(f): Form<AddKeyForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let scopes: Vec<&str> = f.rest.keys().filter_map(|k| k.strip_prefix("grant:")).collect();
+    let expires = f.expires.parse::<i64>().ok().filter(|d| *d > 0).map(|d| pull_service::now() + d * 86400);
+    match pull(cx).store().create_api_key(&f.name, &scopes.join(" "), expires).await {
+        Ok((k, token)) => Ok(see_other(format!("/settings?token={}", stash_token(&k.name, token)))),
+        Err(e) => Ok(back("/settings", "error", &user_error(pull_service::Error::from(e))?)),
+    }
 }
 
 #[route(POST "./pair")]

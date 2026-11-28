@@ -398,3 +398,17 @@ pub fn method_label(m: &str) -> &'static str {
         _ => "Password",
     }
 }
+
+/// "Everything but firmware", "firmware:serve, firmware:upload", …
+pub fn scope_summary(scopes: &str) -> String {
+    let have: Vec<&str> = scopes.split_whitespace().collect();
+    let defaults = pull_domain::scopes::assistant_defaults();
+    if have.is_empty() {
+        return "No rights".into();
+    }
+    if defaults.iter().all(|d| have.contains(d)) {
+        let extra: Vec<&str> = have.iter().filter(|s| !defaults.contains(s)).copied().collect();
+        return if extra.is_empty() { "Everything but firmware".into() } else { format!("Everything but firmware, and {}", extra.join(", ")) };
+    }
+    have.join(", ")
+}

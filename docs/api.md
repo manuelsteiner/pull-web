@@ -66,9 +66,9 @@ name, not the folder); the same release can be served from several
 folders. A served release can't be deleted. The page shows when a
 device last read the manifest and the image.
 
-**From a script** (built 28 Nov): Settings → Firmware → Upload keys makes
-a key (shown once, only its hash stored) that can store and serve signed
-releases and nothing else; phone, assistant and hub tokens are refused.
+**From a script** (built 28 Nov): an API key (Settings → API keys, see
+below) with `firmware:read`, `firmware:upload` and/or `firmware:serve`;
+phone and hub tokens are refused.
 
 ```
 GET  /api/v1/firmware                     {releases: [{product, version, build, file, size, uploaded_at, served_by}], channels: [{channel, build, version}]}
@@ -186,6 +186,32 @@ counters, error, at, details_at}`; a part the machine doesn't report is
 from the cloud every change is `502 offline` and the last values stay.
 The steam levels are only `Level1`–`Level3` in the cloud (no °C). The hub
 API is unchanged (only `machine.pre_extraction`).
+
+### API keys and scopes (built 28 Nov)
+
+One kind of key for scripts and assistants: Settings → API keys → Make a
+key (name, the scopes ticked, optional expiry; shown once, stored hashed).
+Each route and each MCP tool checks its scope, not the kind of key. Scopes
+(`pull_domain::scopes`): `beans:read|write`, `shots:read|write`,
+`hubs:read|write`, `machine:read`, `machine:write` (switches the real
+machine), `stats:read`, `logs:read`, `firmware:read|upload|serve`.
+
+- Phones stay devices with the app's full rights; they alone read the BLE
+  token. Hubs keep their own tokens and API. No scope ever reads the BLE
+  token or the La Marzocco login (`GET /machines` with `machine:read` comes
+  without `lm_username`); devices, pairing, hub tokens, settings and adding
+  or removing machines stay the app's.
+- A missing scope is `403 {"error": "forbidden", "message": "This key lacks
+  the scope …"}`; an MCP tool call without its scope answers a tool error
+  saying which; an expired or revoked key is `401`.
+- Connectors (claude.ai) sign in with OAuth as before; the consent page now
+  lists the scopes (asking for `pull` or nothing ticks everything but
+  firmware) and its tokens carry what was ticked. A connector shows in the
+  same list and is revoked there.
+- Migration: firmware upload keys became keys with `firmware:read
+  firmware:serve firmware:upload`, assistant tokens made in Settings keys
+  with everything but firmware, both with their old token.
+  `POST /devices` with `kind: "agent"` is now `400` (make an API key).
 
 ## Phone and web API (`/api/v1`)
 

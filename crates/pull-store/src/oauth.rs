@@ -186,6 +186,11 @@ impl Store {
         .await?)
     }
 
+    /// The scope string of a live access token.
+    pub async fn access_token_scope(&self, token: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar("SELECT scope FROM oauth_tokens WHERE token_hash = ? AND kind = 'access' AND expires_at > ?").bind(token_hash(token)).bind(now()).fetch_optional(&self.pool).await?)
+    }
+
     /// End every OAuth token of a device (on revoke).
     pub async fn delete_oauth_tokens(&self, device_id: &str) -> Result<()> {
         sqlx::query("DELETE FROM oauth_tokens WHERE device_id = ?").bind(device_id).execute(&self.pool).await?;

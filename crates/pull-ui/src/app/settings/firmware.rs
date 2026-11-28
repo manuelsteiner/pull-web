@@ -18,8 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    app::settings::TokenQuery,
-    ui::{back, date_label, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error},
+    ui::{back, date_label, guard, icon, notices, pull, seen, user_error},
 };
 
 const HERE: &str = "/settings/firmware";
@@ -74,8 +73,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // A channel's build newer than what every hub gets can be released.
     let stable_build = fw.serving("hub").map(|(_, r)| r.build).unwrap_or(0);
     let releases = fw.releases.clone();
-    let keys = p.store().firmware_keys().await?;
-    let new_key = query_params::<TokenQuery>(cx)?.clone().token.and_then(|k| take_token(&k));
     // For each release, the channels of its product it could be served from:
     // only where it is newer than what the channel serves.
     let serve_choices: std::collections::HashMap<String, Vec<String>> = releases
@@ -92,9 +89,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>"Firmware"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            if let Some((label, t)) = &new_key {
-                token_card(label: label.clone(), token: t.clone(), hint: "Shown once. Keep it in your git-ignored files; it can upload and serve firmware, nothing else.")
-            }
             <p class="secondary lead">"This server is the update host for the hub and the ShotStopper. Releases are signed on your computer with tools/ota-release.sh; here they're checked against the device's release key and served. The signing key never comes here."</p>
 
             for f in &list {
@@ -207,29 +201,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             }
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "key") "Upload keys"</h2></div>
-                <p class="secondary">"For uploading releases from a script, such as tools/ota-release.sh. A key can store and serve signed firmware and nothing else."</p>
-                if !keys.is_empty() {
-                    <ul class="list releases">
-                        for k in &keys {
-                            <li>
-                                <div class="what"><span>(&k.name)</span>
-                                    <span class="secondary">"Made " (date_label(&tz, k.created_at)) " · " (k.last_used_at.map(|t| format!("used {}", seen(Some(t)).0.trim_start_matches("seen "))).unwrap_or_else(|| "not used yet".into()))</span></div>
-                                <form method="post" action="/settings/firmware/key-revoke" data-confirm=(format!("Revoke the key {}? Scripts using it stop working.", k.name))>
-                                    <input type="hidden" name="release" value=(&k.id)>
-                                    <button class="icon-btn small" type="submit" aria-label="Revoke">icon(name: "trash")</button>
-                                </form>
-                            </li>
-                        }
-                    </ul>
-                }
-                <details class="add">
-                    <summary class="pill small">icon(name: "plus") "Make a key"</summary>
-                    <form class="form" method="post" action="/settings/firmware/key-add">
-                        <div class="field"><label for="key-name">"Name"</label><input id="key-name" name="name" required="" maxlength="60" placeholder="ota-release.sh on the laptop"></div>
-                        <div class="actions"><button class="pill main" type="submit">"Make key"</button></div>
-                    </form>
-                </details>
+                <div class="section-head"><h2>icon(name: "key") "From a script"</h2></div>
+                <p class="secondary">"Scripts such as tools/ota-release.sh use an API key with firmware:upload (and firmware:serve to release a build). Make one under " <a href="/settings">"Settings → API keys"</a> "."</p>
                 <dl class="setup-list">
                     <dt>"Upload, and serve from the dev channel (leave ?channel= out to only store it)"</dt>
                     <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -F manifest=@manifest.json -F image=@hub-0.1.34.bin \"" (&host) "/api/v1/firmware?channel=hub/dev\""</code></dd>
@@ -347,22 +320,6 @@ pub async fn delete_channel(cx: &Cx, Form(f): Form<ChannelForm>) -> Result<SeeOt
         Ok(()) => Ok(back(HERE, "saved", "Channel deleted")),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
-}
-
-#[route(POST "./key-add")]
-pub async fn key_add(cx: &Cx, Form(f): Form<NameForm>) -> Result<SeeOther> {
-    guard(cx).await?;
-    Ok(match pull(cx).store().create_firmware_key(&f.name).await {
-        Ok((k, token)) => topcoat::router::error::see_other(format!("{HERE}?token={}", stash_token(&k.name, token))),
-        Err(e) => back(HERE, "error", &user_error(pull_service::Error::from(e))?),
-    })
-}
-
-#[route(POST "./key-revoke")]
-pub async fn key_revoke(cx: &Cx, Form(f): Form<ReleaseForm>) -> Result<SeeOther> {
-    guard(cx).await?;
-    pull(cx).store().revoke_firmware_key(&f.release).await?;
-    Ok(back(HERE, "saved", "Key revoked"))
 }
 
 #[derive(serde::Deserialize)]

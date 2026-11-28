@@ -164,10 +164,60 @@ impl FromRequestParts<Pull> for ClientAuth {
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(str::trim)
             .ok_or_else(|| ApiError::unauthorized("unauthorized"))?;
-        match pull.device_by_token(token).await? {
-            Some(d) if matches!(d.kind(), DeviceKind::Phone | DeviceKind::Agent) => Ok(ClientAuth(d)),
-            _ => Err(ApiError::unauthorized("unauthorized")),
+        // Phones: the app's full rights (they're devices, not keys).
+        if let Some(d) = pull.device_by_token(token).await?
+            && d.kind() == DeviceKind::Phone
+        {
+            return Ok(ClientAuth(d));
         }
+        // API keys: exactly the route's scopes.
+        let Some(key) = pull.store().api_key_by_token(token).await.map_err(pull_service::Error::from)? else {
+            return Err(ApiError::unauthorized("unauthorized"));
+        };
+        let path = parts.extensions.get::<axum::extract::OriginalUri>().map(|u| u.0.path().to_owned()).unwrap_or_else(|| parts.uri.path().to_owned());
+        let path = path.strip_prefix("/api/v1").unwrap_or(&path).to_owned();
+        match access(&parts.method, &path) {
+            Access::Any => {}
+            Access::Phone => return Err(ApiError(StatusCode::FORBIDDEN, "Only the PULL app can do this; API keys can't.".into())),
+            Access::Scopes(needed) => {
+                if let Some(missing) = needed.iter().find(|s| !key.has(s)) {
+                    return Err(ApiError(StatusCode::FORBIDDEN, format!("This key lacks the scope {missing}.")));
+                }
+            }
+        }
+        // Edits are attributed to the key (its id, like a device's).
+        Ok(ClientAuth(Device { id: key.id, kind: "agent".into(), name: key.name, version: None, created_at: key.created_at, last_seen_at: key.last_used_at, revoked_at: None }))
+    }
+}
+
+/// What a route allows an API key. Anything not listed is the app's alone.
+pub(crate) enum Access {
+    Any,
+    Phone,
+    Scopes(&'static [&'static str]),
+}
+
+pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
+    use axum::http::Method;
+    let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
+    let get = *method == Method::GET;
+    match (seg.as_slice(), get) {
+        (["me"], true) | (["time-zones"], true) => Access::Any,
+        (["beans"] | ["beans", _] | ["beans", _, "photos"] | ["roasters"], true) => Access::Scopes(&["beans:read"]),
+        (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
+        (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"], true) => Access::Scopes(&["shots:read"]),
+        (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
+        (["changes"] | ["events"], true) => Access::Scopes(&["beans:read", "shots:read"]),
+        (["hubs"], true) => Access::Scopes(&["hubs:read"]),
+        (["hubs", _, "pick"], false) => Access::Scopes(&["hubs:write"]),
+        (["hubs", _], false) if *method == Method::PATCH => Access::Scopes(&["hubs:write"]),
+        (["hubs", _, "logs"] | ["hubs", _, "logs", _], true) => Access::Scopes(&["logs:read"]),
+        (["stats"] | ["stats", "beans", _], true) => Access::Scopes(&["stats:read"]),
+        (["machines"] | ["machines", _, "settings"] | ["machines", _, "pre-extraction"], true) => Access::Scopes(&["machine:read"]),
+        (["machines", _, "settings" | "pre-extraction" | "backflush" | "wake-ups"] | ["machines", _, "wake-ups", _], false) => Access::Scopes(&["machine:write"]),
+        // Devices, pairing, hub tokens, settings, the BLE token, the La
+        // Marzocco login, adding or removing machines: the app only.
+        _ => Access::Phone,
     }
 }
 
