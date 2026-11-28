@@ -368,3 +368,53 @@ async fn machine_settings_through_la_marzocco() {
     assert_eq!((v["connected"].clone(), v["coffee_boiler"]["target"].clone()), (json!(false), json!(94.5)), "last values stay");
     assert_eq!(lm.lock().unwrap().bad_signatures, 0);
 }
+
+/// The hub's own code (pull-core `preext`, pull-hub 28e8047) reads what
+/// this server sends and writes what it accepts.
+#[tokio::test]
+async fn the_hub_reads_and_changes_pre_extraction() {
+    use pull_core::preext::{PreChange, PreError as HubError, PreMode, put_outcome};
+    let (url, lm) = mock().await;
+    lm.lock().unwrap().no_preinfusion = true; // as the real Micra on its tank
+    let pull = Pull::new(Store::memory().await.unwrap(), pull_media::Files::new(std::env::temp_dir().join(format!("pull-lm-{}", pull_domain::new_id()))));
+    pull.set_lm_base(&url);
+    let app = pull_http::router(pull.clone());
+    let (_, hub) = pull.create_device(DeviceKind::Hub, "dev").await.unwrap();
+    let m = pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), ..Default::default() }).await.unwrap();
+    let state = |app: Router, hub: String| async move {
+        let res = app.oneshot(Request::get("/hub/state").header("Authorization", format!("Bearer {hub}")).body(Body::empty()).unwrap()).await.unwrap();
+        let b = res.into_body().collect().await.unwrap().to_bytes();
+        pull_core::api::HubState::parse(&b).expect("the hub parses the state")
+    };
+
+    // No login: nothing to offer.
+    assert!(state(app.clone(), hub.clone()).await.pre_extraction().is_none());
+    let put = |app: Router, hub: String, c: PreChange| async move {
+        let res = app.oneshot(Request::put("/hub/machine/pre-extraction").header("Authorization", format!("Bearer {hub}")).header("Content-Type", "application/json").body(Body::from(c.json())).unwrap()).await.unwrap();
+        let s = res.status().as_u16();
+        let b = res.into_body().collect().await.unwrap().to_bytes();
+        put_outcome(Some(s), &b)
+    };
+    assert!(put(app.clone(), hub.clone(), PreChange::Mode(PreMode::Disabled)).await.is_err());
+
+    pull.set_lm_login(&m.id, Some(("owner@example.com", "right"))).await.unwrap();
+    let p = state(app.clone(), hub.clone()).await.pre_extraction().expect("offered");
+    assert_eq!(p.mode, Some(PreMode::PreInfusion), "the stand-in starts there");
+    assert_eq!(p.modes(), vec![PreMode::Disabled, PreMode::PreBrewing], "no pre-infusion on the tank");
+    assert!(p.preinfusion.is_none());
+    assert_eq!((p.prebrew_in.unwrap().value, p.prebrew_in.unwrap().min, p.prebrew_in.unwrap().max, p.step), (50, 10, 90, 1));
+
+    // The hub's own request bodies.
+    let p = put(app.clone(), hub.clone(), PreChange::Mode(PreMode::PreBrewing)).await.expect("mode");
+    assert_eq!(p.mode, Some(PreMode::PreBrewing));
+    let p = put(app.clone(), hub.clone(), PreChange::Prebrew { in_: 32, out: 18 }).await.expect("times");
+    assert_eq!((p.prebrew_in.unwrap().value, p.prebrew_out.unwrap().value), (32, 18));
+    // Pre-infusion while pre-brewing: refused, as the hub expects.
+    assert!(put(app.clone(), hub.clone(), PreChange::Preinfusion(40)).await.is_err());
+
+    // Switched off: the hub's "offline", last values kept.
+    lm.lock().unwrap().connected = false;
+    assert_eq!(put(app.clone(), hub.clone(), PreChange::Mode(PreMode::Disabled)).await.unwrap_err(), HubError::Offline);
+    let p = state(app.clone(), hub.clone()).await.pre_extraction().expect("still offered");
+    assert_eq!((p.error, p.prebrew_in.unwrap().value), (Some(HubError::Offline), 32));
+}
