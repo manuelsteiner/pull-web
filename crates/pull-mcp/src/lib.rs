@@ -153,6 +153,7 @@ fn shot_json(s: &Brew, tz: &Tz) -> Value {
         "note": s.note,
         "started_by": s.source,
         "ended": s.ended,
+        "pre_brew_s": s.pre_brew().map(|(i, o)| json!({ "pump_on": i as f64 / 10.0, "pause": o as f64 / 10.0 })),
         "deleted": s.deleted_at.is_some(),
     })
 }

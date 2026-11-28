@@ -507,6 +507,7 @@ impl Pull {
             grind: s.grind.filter(|g| !g.trim().is_empty()),
             dose_dg: s.dose_dg,
             note: Some(s.note).filter(|n| !n.trim().is_empty()),
+            pre_brew: None,
         };
         self.0.store.create_brew(&new).await?;
         self.emit(Event::ShotCreated(id.clone()));

@@ -87,6 +87,7 @@ fn shot(bean: Option<&str>, started: Option<i64>, stopped_by: StoppedBy) -> (Sho
         target_g: Some(36),
         bean_id: bean.map(str::to_owned),
         stopped_by,
+        pre_brew: None,
     });
     (id, op)
 }
@@ -550,4 +551,38 @@ async fn the_python_suites_curve_cases() {
                       "stopped_by": "stopper", "samples": [[0, 0], [10, 20]], "samples_total": 2});
     let (s, b) = t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await;
     assert_eq!((s, serde_json::from_slice::<Value>(&b).unwrap()["samples_ignored"].clone()), (201, json!(false)));
+}
+
+/// The pre-brewing a shot was pulled with (pull-hub d6404c9): stored as
+/// sent, first drops counted after the pause, and older bodies still fine.
+#[tokio::test]
+async fn a_shot_keeps_its_pre_brew() {
+    let t = setup().await;
+    let (id, op) = shot(None, Some(1795150000), StoppedBy::Paddle);
+    let Op::Create(rec) = op else { unreachable!() };
+    let op = Op::Create(ShotRecord { pre_brew: Some(pull_core::queue::PreBrew { in_ds: 15, out_ds: 30 }), ..rec });
+    let (s, _) = t.op(&t.kitchen, &op).await;
+    assert_eq!(api::outcome(Some(s)), Outcome::Ack);
+    let rec = t.pull.shot(id.as_str()).await.unwrap();
+    assert_eq!((rec.pre_brew_in_ds, rec.pre_brew_out_ds), (Some(15), Some(30)));
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (_, b) = t.req("GET", &format!("/api/v1/shots/{}", id.as_str()), Some(&phone), None).await;
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!(v["pre_brew"], json!({"in": 1.5, "out": 3.0}));
+
+    // 1.2 g through while the pump ran, drops from 6 s: first drops after the
+    // pause, the 1.2 g on its own.
+    let samples: Vec<(u16, i16)> = (0..=250u16).map(|t| (t, match t { 0..=14 => 0, 15..=59 => 12, _ => (12 + (t - 60) * 2) as i16 })).collect();
+    let (s, v) = t.op(&t.kitchen, &Op::SetCurve { id: id.clone(), curve: pull_core::curve::CurveData { samples, total: 251 } }).await;
+    assert_eq!((s, v["samples_ignored"].clone()), (200, json!(false)));
+    let c = t.pull.curve(id.as_str()).await.unwrap().unwrap();
+    assert_eq!((c.first_drops_ds, c.prebrew_dg), (Some(65), Some(12)));
+
+    // Without pre_brew (older firmware, pre-brewing off): as before.
+    let (id2, op) = shot(None, None, StoppedBy::Paddle);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    assert_eq!(t.pull.shot(id2.as_str()).await.unwrap().pre_brew(), None);
+    // A broken pre_brew never costs the shot.
+    let body = json!({ "id": pull_domain::new_id(), "duration_ds": 250, "source": "paddle", "ended": "manual", "pre_brew": {"in": "x"} });
+    assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 201);
 }

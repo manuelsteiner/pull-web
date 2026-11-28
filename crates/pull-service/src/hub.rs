@@ -113,6 +113,12 @@ impl HubShot {
             grind: None,
             dose_dg: None,
             note: None,
+            // A bad pre_brew is dropped, never the shot (a 400 would make
+            // the hub's queue throw the shot away).
+            pre_brew: pull_domain::shot::pre_brew(b.get("pre_brew")).unwrap_or_else(|why| {
+                tracing::warn!("shot {}: pre_brew ignored: {why}", b.get("id").and_then(serde_json::Value::as_str).unwrap_or("?"));
+                None
+            }),
         }))
     }
 }

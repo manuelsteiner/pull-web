@@ -12,7 +12,10 @@ pub const MAX_SAMPLES: usize = 3000;
 /// Bump when [`derive`] changes; stored curves are then derived again.
 /// 2 (27 Nov): only the samples up to the stop count (the drip after it
 /// diluted the mean and made the end flow the drip's).
-pub const ALGO: i64 = 2;
+/// 3 (28 Nov): with pre-brewing, first drops count from the end of the
+/// pause, as the first 1 g rise over the weight then; what came through
+/// during pre-brewing is kept on its own.
+pub const ALGO: i64 = 3;
 
 const W_MIN: i64 = -1000; // −100.0 g
 const W_MAX: i64 = 20000; // 2000.0 g
@@ -83,6 +86,8 @@ pub struct Derived {
     pub peak_flow: Option<f64>,
     /// Flow over the last 2 s before the stop.
     pub end_flow: Option<f64>,
+    /// Weight (0.1 g) at the end of pre-brewing, when it reached 1 g.
+    pub prebrew_dg: Option<i64>,
 }
 
 /// Least-squares slope of the samples with `lo <= t <= hi` (≥ 3 of them,
@@ -112,21 +117,30 @@ pub fn flow_series(s: &[(i64, i64)], from: i64) -> Vec<(i64, f64)> {
 /// `stop_ds`: the shot's duration on the ShotStopper's clock. The curve
 /// runs on for ~3 s of drip after it (the ShotStopper sends until FF14), so
 /// only the samples up to the stop count; `0` (unknown) uses all of them.
-pub fn derive(all: &[(i64, i64)], stop_ds: i64) -> Derived {
+/// `pre_brew`: `(in, out)` in 0.1 s when the shot had pre-brewing: pump on
+/// for `in`, a pause for `out`, both on the shot clock from 0.
+pub fn derive(all: &[(i64, i64)], stop_ds: i64, pre_brew: Option<(i64, i64)>) -> Derived {
     let end = if stop_ds > 0 { all.partition_point(|(t, _)| *t <= stop_ds) } else { all.len() };
     let s = &all[..end];
     if s.len() < 2 {
         return Derived::default();
     }
-    let Some(first) = s.iter().enumerate().find(|(i, (t, w))| *w >= 10 && s[*i..].iter().take_while(|(u, _)| *u <= t + 10).all(|(_, x)| *x >= 10)).map(|(i, _)| i) else {
-        return Derived::default();
+    // After pre-brewing, drops count as a rise over the weight then.
+    let (from_t, base) = match pre_brew.map(|(i, o)| i + o).filter(|t| *t > 0) {
+        Some(t0) => (t0, s.iter().take_while(|(t, _)| *t <= t0).last().or(s.first()).map(|p| p.1).unwrap_or(0)),
+        None => (0, 0),
+    };
+    let prebrew_dg = pre_brew.and(Some(base)).filter(|w| *w >= 10);
+    let risen = |w: i64| w - base >= 10;
+    let Some(first) = s.iter().enumerate().find(|(i, (t, w))| *t >= from_t && risen(*w) && s[*i..].iter().take_while(|(u, _)| *u <= t + 10).all(|(_, x)| risen(*x))).map(|(i, _)| i) else {
+        return Derived { prebrew_dg, ..Derived::default() };
     };
     let (t_end, w_end) = s[s.len() - 1];
     let (t0, w0) = s[first];
     let mean_flow = (t_end - t0 >= 10).then(|| round2((w_end - w0) as f64 / (t_end - t0) as f64));
     let peak_flow = flow_series(s, t0).into_iter().map(|(_, f)| f).fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f))));
     let end_flow = slope(s, t_end - 20, t_end).map(round2);
-    Derived { first_drops_ds: Some(t0), mean_flow, peak_flow, end_flow }
+    Derived { first_drops_ds: Some(t0), mean_flow, peak_flow, end_flow, prebrew_dg }
 }
 
 #[cfg(test)]
@@ -142,7 +156,7 @@ mod tests {
 
     #[test]
     fn derives_first_drops_and_flow() {
-        let d = derive(&shot(), 300);
+        let d = derive(&shot(), 300, None);
         // 1 g at 3.5 s (w = 10 dg).
         assert_eq!(d.first_drops_ds, Some(35));
         assert_eq!(d.mean_flow, Some(2.0));
@@ -154,7 +168,7 @@ mod tests {
     fn a_blip_is_not_first_drops() {
         let mut s = shot();
         s[5].1 = 15; // a bump on the scale at 0.5 s
-        assert_eq!(derive(&s, 300).first_drops_ds, Some(35));
+        assert_eq!(derive(&s, 300, None).first_drops_ds, Some(35));
     }
 
     /// 2 g/s until the stop at 25 s, then 3 s of drip at 0.2 g/s.
@@ -163,17 +177,43 @@ mod tests {
         let mut s: Vec<(i64, i64)> = (0..=250).map(|t| (t, if t < 30 { 0 } else { (t - 30) * 2 })).collect();
         let w_stop = s.last().unwrap().1;
         s.extend((251..=280).map(|t| (t, w_stop + (t - 250) / 5)));
-        let d = derive(&s, 250);
+        let d = derive(&s, 250, None);
         assert_eq!((d.mean_flow, d.end_flow, d.peak_flow), (Some(2.0), Some(2.0), Some(2.0)));
         // Without the stop the drip shows: the end flow is the drip's.
-        let all = derive(&s, 0);
+        let all = derive(&s, 0, None);
         assert!(all.end_flow.unwrap() < 0.5 && all.mean_flow.unwrap() < 2.0, "{all:?}");
+    }
+
+    /// Pump on 1.5 s (1.2 g drips through), pause 3 s, drops from 6.0 s.
+    #[test]
+    fn first_drops_after_pre_brewing() {
+        let s: Vec<(i64, i64)> = (0..=280)
+            .map(|t| {
+                let w = match t {
+                    0..=14 => 0,
+                    15..=44 => 12, // 1.2 g came through while the pump ran
+                    45..=59 => 14, // nothing new in the first 1.5 s after the pause
+                    _ => 14 + (t - 60) * 2,
+                };
+                (t, w)
+            })
+            .collect();
+        let d = derive(&s, 280, Some((15, 30)));
+        assert_eq!(d.prebrew_dg, Some(14));
+        // 1 g over the 1.4 g at 4.5 s: 2.4 g, reached at 6.5 s.
+        assert_eq!(d.first_drops_ds, Some(65));
+        assert_eq!(d.mean_flow, Some(2.0));
+        // Without the setting the 1.2 g would have been first drops.
+        assert_eq!(derive(&s, 280, None).first_drops_ds, Some(15));
+        // Under 1 g during pre-brewing: no note.
+        let dry: Vec<(i64, i64)> = s.iter().map(|&(t, w)| (t, if t < 60 { 5 } else { w })).collect();
+        assert_eq!(derive(&dry, 280, Some((15, 30))).prebrew_dg, None);
     }
 
     #[test]
     fn nothing_without_first_drops() {
         let flat: Vec<(i64, i64)> = (0..=100).map(|t| (t, 3)).collect();
-        assert_eq!(derive(&flat, 100), Derived::default());
+        assert_eq!(derive(&flat, 100, None), Derived::default());
     }
 
     #[test]

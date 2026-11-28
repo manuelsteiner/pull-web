@@ -36,7 +36,7 @@ fn nice_step(max: f64, n: f64) -> f64 {
 /// gridlines, dashed markers (first drops, the stop), and hover points once
 /// a second. One series per chart: weight and flow get a chart each.
 #[topcoat::view::component]
-async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, markers: Vec<(f64, String)>, tips: Vec<(f64, f64, String)>) -> Result<impl View> {
+async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, markers: Vec<(f64, String)>, tips: Vec<(f64, f64, String)>, bands: Vec<(f64, f64, &'static str, &'static str)>) -> Result<impl View> {
     let y_lo = pts.iter().map(|p| p.1).fold(0.0, f64::min);
     let y_hi = pts.iter().map(|p| p.1).fold(f64::MIN, f64::max).max(y_lo + 1.0);
     let ystep = nice_step(y_hi - y_lo, 3.0);
@@ -62,6 +62,9 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
     let line: String = pts.iter().enumerate().map(|(i, (a, b))| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { "L" }, x(*a), y(*b))).collect();
     // A label near the right edge hangs to the left of its line.
     let marks: Vec<(f64, String, bool)> = markers.into_iter().map(|(t, l)| (x(t), l, x(t) > 70.0)).collect();
+    // Pre-brewing phases behind the curve: (left %, width %, label, class);
+    // a label only where it fits.
+    let bands: Vec<(f64, f64, &'static str, &'static str)> = bands.into_iter().filter(|(a, b, _, _)| b > a).map(|(a, b, l, c)| (x(a), x(b.min(x_max)) - x(a), l, c)).collect();
     let dots: Vec<(String, String)> = tips.iter().map(|(a, b, l)| (format!("left:{:.2}%;top:{:.2}%", x(*a), y(*b)), l.clone())).collect();
     Ok(view! {
         <figure class="chart curve" role="img" aria-label=(format!("{title} over the shot, in {unit}"))>
@@ -72,10 +75,16 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
                 </div>
                 <div class="area">
                     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        for (bx, bw, _, bc) in &bands { <rect class=(format!("band {bc}")) x=(format!("{bx:.2}")) y="0" width=(format!("{bw:.2}")) height="100"></rect> }
                         for (ty, _, zero) in &yticks { <line class=(if *zero { "grid base" } else { "grid" }) x1="0" x2="100" y1=(*ty) y2=(*ty)></line> }
                         for (mx, _, _) in &marks { <line class="marker" x1=(*mx) x2=(*mx) y1="0" y2="100"></line> }
                         <path class="series" d=(line)></path>
                     </svg>
+                    for (bx, bw, bl, _) in &bands {
+                        // The long label where it fits, else a short one.
+                        if *bw >= 9.0 { <span class="band-label" style=(format!("left:{bx:.2}%;width:{bw:.2}%"))>(bl)</span> }
+                        else if *bw >= 4.0 { <span class="band-label" style=(format!("left:{bx:.2}%;width:{bw:.2}%"))>(if *bl == "Water on" { "On" } else { "" })</span> }
+                    }
                     for (mx, ml, end) in &marks { <span class=(if *end { "mark-label end" } else { "mark-label" }) style=(format!("left:{mx:.2}%"))>(ml)</span> }
                     for (style, label) in &dots {
                         <span class="pt ghost" style=(style) data-tip=(label)><span class="dot"></span></span>
@@ -87,6 +96,11 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
             </div>
         </figure>
     })
+}
+
+/// 30 → "3", 15 → "1.5".
+fn secs(ds: i64) -> String {
+    if ds % 10 == 0 { (ds / 10).to_string() } else { tenths(ds) }
 }
 
 #[page]
@@ -127,6 +141,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         (curve.is_some() && s.duration_ds > 0 && (s.duration_ds as f64 / 10.0) < x_max - 0.5).then(|| (s.duration_ds as f64 / 10.0, format!("Stop {} s", tenths(s.duration_ds)))).into_iter().collect();
     let markers: Vec<(f64, String)> = curve.as_ref().and_then(|c| c.first_drops_ds).map(|d| (d as f64 / 10.0, format!("First drops {} s", tenths(d)))).into_iter().chain(stop.iter().cloned()).collect();
     let fmt_flow = |f: Option<f64>| f.map(|f| format!("{f:.1} g/s")).unwrap_or_else(|| "–".into());
+    // Pump on 0..in, pause in..in+out, on the shot clock.
+    let bands: Vec<(f64, f64, &'static str, &'static str)> = s
+        .pre_brew()
+        .filter(|_| curve.is_some())
+        .map(|(i, o)| vec![(0.0, i as f64 / 10.0, "Water on", "on"), (i as f64 / 10.0, (i + o) as f64 / 10.0, "Pause", "pause")])
+        .unwrap_or_default();
+    let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
@@ -163,6 +184,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
                     <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
                     <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
+                    if let Some(pl) = &pre_label { <div class="r"><span class="l">"Pre-brew"</span><span>(pl)</span></div> }
                     if s.source.is_none() && s.device_id.is_none() {
                         <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
                     } else {
@@ -173,12 +195,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 if let Some(c) = &curve {
                     <section class="card">
-                        curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone())
+                        curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone(), bands: bands.clone())
                         if flow.len() >= 2 {
-                            curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, markers: stop.clone(), tips: f_tips.clone())
+                            curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, markers: stop.clone(), tips: f_tips.clone(), bands: bands.clone())
                         }
                         <div class="rows">
-                            <div class="r"><span class="l">"First drops"</span><span>(c.first_drops_ds.map(|d| format!("{} s", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
+                            <div class="r"><span class="l">"First drops" if s.pre_brew().is_some() { <span class="secondary">" after pre-brew"</span> }</span>
+                                <span>(c.first_drops_ds.map(|d| format!("{} s", tenths(d))).unwrap_or_else(|| "–".into()))
+                                    if let Some(w) = c.prebrew_dg { <span class="secondary">" · " (tenths(w)) " g during pre-brew"</span> }</span>
+                            </div>
                             <div class="r"><span class="l">"Mean flow"</span><span>(fmt_flow(c.mean_flow))</span></div>
                             <div class="r"><span class="l">"Peak flow"</span><span>(fmt_flow(c.peak_flow))</span></div>
                             <div class="r"><span class="l">"Flow at the end"</span><span>(fmt_flow(c.end_flow))</span></div>

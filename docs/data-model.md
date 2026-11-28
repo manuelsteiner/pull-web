@@ -328,13 +328,20 @@ CREATE TABLE shot_curves (
 
 Its own table, so shot lists, stats and sync stay light; the app reads it
 from `GET /api/v1/shots/{id}/curve`. Derived on save (`pull_domain::curve`,
-algorithm 2), flows in g/s. Only the samples up to the stop count
+algorithm 3), flows in g/s. Only the samples up to the stop count
 (`t ≤ duration_ds`, the ShotStopper's clock): the curve runs on for ~3 s
 of drip after it (the ShotStopper sends until FF14), which diluted the mean
 and turned the end flow into the drip's 0.1–0.2 g/s in algorithm 1. Same
 rule as pull-hub's `curves.pb.js`. Without first drops all four are empty.
 
 - **First drops**: the first sample at ≥ 1 g that stays ≥ 1 g for a second.
+  With pre-brewing (`brews.pre_brew_in_ds`/`_out_ds`, algorithm 3): the
+  first sample at or after `in + out` that is ≥ 1 g over the weight then
+  and stays so for a second. What came through during pre-brewing (the
+  weight at `in + out`) is kept as `shot_curves.prebrew_dg` when it reached
+  1 g and shown as "x g during pre-brew"; it doesn't count as first drops.
+  First drops only compare between shots with the same pre-brew setting
+  (grouping by it: later).
 - **Mean flow**: from first drops to the stop.
 - **Peak flow**: the highest flow between first drops and the stop, as a
   least-squares slope over ±1 s (10 Hz scale noise makes anything shorter
@@ -342,7 +349,8 @@ rule as pull-hub's `curves.pb.js`. Without first drops all four are empty.
 - **Flow at the end**: the slope over the last 2 s before the stop.
 
 The shot page marks the stop on both charts; the drip after it is still
-drawn.
+drawn. With pre-brewing, faint bands behind the curve mark the pump-on
+phase (0..in) and the pause (in..in+out).
 
 When the algorithm changes, `ALGO` goes up and the server derives every
 older curve again at startup from the stored samples. Curves come for every

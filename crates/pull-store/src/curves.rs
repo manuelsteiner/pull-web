@@ -18,6 +18,8 @@ pub struct CurveRow {
     pub peak_flow: Option<f64>,
     pub end_flow: Option<f64>,
     pub created_at: i64,
+    /// Weight (0.1 g) at the end of pre-brewing, when it reached 1 g.
+    pub prebrew_dg: Option<i64>,
     pub updated_at: i64,
 }
 
@@ -37,7 +39,7 @@ pub struct CurveFacts {
     pub end_flow: Option<f64>,
 }
 
-const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, updated_at";
+const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, prebrew_dg, updated_at";
 
 impl Store {
     /// Store or replace a shot's curve.
@@ -45,11 +47,11 @@ impl Store {
         let json = serde_json::to_string(&c.samples.iter().map(|(t, w)| [*t, *w]).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
         let t = now();
         sqlx::query(
-            "INSERT INTO shot_curves (shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO shot_curves (shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, prebrew_dg, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (shot_id) DO UPDATE SET samples = excluded.samples, n = excluded.n, samples_total = excluded.samples_total,
                algo = excluded.algo, first_drops_ds = excluded.first_drops_ds, mean_flow = excluded.mean_flow,
-               peak_flow = excluded.peak_flow, end_flow = excluded.end_flow, updated_at = excluded.updated_at",
+               peak_flow = excluded.peak_flow, end_flow = excluded.end_flow, prebrew_dg = excluded.prebrew_dg, updated_at = excluded.updated_at",
         )
         .bind(shot_id)
         .bind(json)
@@ -60,6 +62,7 @@ impl Store {
         .bind(d.mean_flow)
         .bind(d.peak_flow)
         .bind(d.end_flow)
+        .bind(d.prebrew_dg)
         .bind(t)
         .bind(t)
         .execute(&self.pool)
@@ -86,12 +89,13 @@ impl Store {
     }
 
     pub async fn set_curve_derived(&self, shot_id: &str, algo: i64, d: &Derived) -> Result<()> {
-        sqlx::query("UPDATE shot_curves SET algo = ?, first_drops_ds = ?, mean_flow = ?, peak_flow = ?, end_flow = ? WHERE shot_id = ?")
+        sqlx::query("UPDATE shot_curves SET algo = ?, first_drops_ds = ?, mean_flow = ?, peak_flow = ?, end_flow = ?, prebrew_dg = ? WHERE shot_id = ?")
             .bind(algo)
             .bind(d.first_drops_ds)
             .bind(d.mean_flow)
             .bind(d.peak_flow)
             .bind(d.end_flow)
+            .bind(d.prebrew_dg)
             .bind(shot_id)
             .execute(&self.pool)
             .await?;

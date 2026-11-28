@@ -168,3 +168,33 @@ mod tests {
         assert_eq!(Rating::new(4).unwrap().get(), 4);
     }
 }
+
+/// `pre_brew` from a shot body: `{"in": 1.5, "out": 3.0}` seconds (pump on,
+/// then the pause) → `(15, 30)` in 0.1 s. Absent or null: `None`. Each part
+/// 0–60 s; `Err(why)` when present but unusable.
+pub fn pre_brew(v: Option<&serde_json::Value>) -> Result<Option<(i64, i64)>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
+    let part = |k: &str| -> Result<i64, String> {
+        let s = v.get(k).and_then(serde_json::Value::as_f64).ok_or_else(|| format!("pre_brew.{k} is not a number"))?;
+        if !(0.0..=60.0).contains(&s) {
+            return Err(format!("pre_brew.{k} is outside 0–60 s"));
+        }
+        Ok((s * 10.0).round() as i64)
+    };
+    Ok(Some((part("in")?, part("out")?)))
+}
+
+#[cfg(test)]
+mod pre_brew_tests {
+    use serde_json::json;
+
+    #[test]
+    fn reads_pre_brew() {
+        assert_eq!(super::pre_brew(Some(&json!({"in": 1.5, "out": 3.0}))), Ok(Some((15, 30))));
+        assert_eq!(super::pre_brew(None), Ok(None));
+        assert_eq!(super::pre_brew(Some(&json!(null))), Ok(None));
+        for bad in [json!({"in": 1.5}), json!({"in": -1, "out": 2}), json!({"in": "1", "out": 2}), json!(3), json!({"in": 1, "out": 99})] {
+            assert!(super::pre_brew(Some(&bad)).is_err(), "{bad}");
+        }
+    }
+}

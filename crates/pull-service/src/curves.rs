@@ -15,7 +15,7 @@ impl Pull {
         match curve::parse(body.get("samples"), body.get("samples_total"), shot.duration_ds) {
             Ok(None) => Ok(None),
             Ok(Some(c)) => {
-                let d = curve::derive(&c.samples, shot.duration_ds);
+                let d = curve::derive(&c.samples, shot.duration_ds, shot.pre_brew());
                 self.store().put_curve(shot_id, &c, ALGO, &d).await?;
                 self.emit(Event::ShotChanged(shot_id.to_owned()));
                 Ok(Some(false))
@@ -35,8 +35,8 @@ impl Pull {
     pub async fn refresh_curves(&self) -> Result<usize> {
         let stale = self.store().stale_curves(ALGO).await?;
         for c in &stale {
-            let stop = self.store().brew(&c.shot_id).await.map(|b| b.duration_ds).unwrap_or(0);
-            self.store().set_curve_derived(&c.shot_id, ALGO, &curve::derive(&c.points(), stop)).await?;
+            let (stop, pre) = self.store().brew(&c.shot_id).await.map(|b| (b.duration_ds, b.pre_brew())).unwrap_or((0, None));
+            self.store().set_curve_derived(&c.shot_id, ALGO, &curve::derive(&c.points(), stop, pre)).await?;
         }
         Ok(stale.len())
     }

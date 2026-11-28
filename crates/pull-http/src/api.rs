@@ -197,6 +197,7 @@ pub fn shot_json(s: &Brew) -> Value {
         "source": s.source, "ended": s.ended, "dose_dg": s.dose_dg, "grind": s.grind, "rating": s.rating, "note": s.note,
         "ratio": match (s.yield_dg, s.dose_dg) { (Some(y), Some(d)) if d > 0 => json!((y as f64 / d as f64 * 100.0).round() / 100.0), _ => Value::Null },
         "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind })),
+        "pre_brew": s.pre_brew().map(|(i, o)| json!({ "in": i as f64 / 10.0, "out": o as f64 / 10.0 })),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
 }
@@ -212,6 +213,7 @@ async fn shot_curve(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Stri
         "samples_received": c.n, "samples_total": c.samples_total,
         "algo": c.algo,
         "first_drops_ds": c.first_drops_ds, "mean_flow": c.mean_flow, "peak_flow": c.peak_flow, "end_flow": c.end_flow,
+        "prebrew_g": c.prebrew_dg.map(|w| w as f64 / 10.0),
         "flow": flow.iter().map(|(t, f)| json!([t, f])).collect::<Vec<_>>(),
         "updated_at": c.updated_at,
     })))
@@ -328,6 +330,7 @@ async fn create_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         grind: b.get("grind").and_then(Value::as_str).map(str::to_owned),
         dose_dg: int("dose_dg"),
         note: b.get("note").and_then(Value::as_str).map(str::to_owned),
+        pre_brew: pull_domain::shot::pre_brew(b.get("pre_brew")).unwrap_or(None),
     };
     Ok(match pull.store().create_brew(&new).await.map_err(pull_service::Error::from)? {
         pull_store::Created::New { bean_missing } => {
