@@ -273,6 +273,34 @@ Both stages:
 - **Config**: a TOML file plus env vars for secrets (session key, OIDC
   client secret, APNs key path, team and key ids).
 
+### Public hosting (planned, 28 Nov)
+
+The plan once pull-web is hosted properly: production at `pull.<domain>`,
+and the existing static update host `updates.pull.<domain>` pointed at
+pull-web in the reverse proxy, since pull-web serves the update folders
+itself; staging the same with a `staging.` (or `dev.`) prefix. Hubs and the
+ShotStopper keep their update host setting, so nothing is reflashed. The
+real names stay out of this repo. Checklist for the move:
+
+- **Update paths under any host name**: `/hub/manifest.json`,
+  `/hub/<file>`, `/hub/<channel>/…`, `/shotstopper/…` are routed by path
+  only, so both names reach them; keep it that way (no host-based routing).
+- **HTTPS behind the proxy**: `--public-url https://…` (`PULL_PUBLIC_URL`)
+  so absolute URLs (OAuth metadata, issuer and redirects, the MCP URL in
+  Settings, pairing QR codes, push links) use the public name, and no
+  `--insecure-cookies` (the `__Host-` session cookie needs HTTPS). Check
+  anything that still builds URLs from the request's `Host` or assumes
+  `http://`.
+- **Passkeys and single sign-on**: the passkey relying-party id is the host
+  name, so passkeys made on the LAN address don't carry over; the OIDC
+  callback becomes `https://<public name>/oidc/callback` at the provider.
+- **Two instances, one browser**: production and staging on different
+  host names no longer share cookies; `PULL_COOKIE_NAME` can stay as a
+  belt-and-braces difference.
+- **Devices**: the ShotStopper trusts only Let's Encrypt over HTTPS (HTTP
+  as fallback); the hub's own server setting moves to the public name only
+  if it should leave the LAN path.
+
 ### Cutover from PocketBase
 
 1. pull-web passes the contract tests (Rust and the ported Python suite).
