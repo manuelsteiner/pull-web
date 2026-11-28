@@ -689,7 +689,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .lm-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 12px; }
 .lm-row details.add { margin-top: 0; flex-basis: 100%; order: 3; }
 .lm-row details.add[open] { margin-bottom: 4px; }
-.seg-choice { border: 0; margin: 0 0 4px; padding: 3px; display: inline-flex; gap: 2px; border-radius: 999px; background: var(--background); max-width: 100%; }
+.seg-choice { border: 0; margin: 0 0 4px; padding: 3px; display: inline-flex; justify-self: start; width: fit-content; min-inline-size: 0; gap: 2px; border-radius: 999px; background: var(--background); max-width: 100%; }
 .seg-choice label { position: relative; }
 .seg-choice input { position: absolute; opacity: 0; pointer-events: none; }
 .seg-choice span { display: block; padding: 7px 14px; border-radius: 999px; color: var(--muted); cursor: pointer; white-space: nowrap; }
@@ -698,3 +698,31 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .pre-form .pre-times { display: none; }
 .pre-form:has(input[name=mode][value=PreBrewing]:checked) .pre-times[data-for=PreBrewing],
 .pre-form:has(input[name=mode][value=PreInfusion]:checked) .pre-times[data-for=PreInfusion] { display: block; }
+
+/* Machine page */
+.calm { color: var(--muted); margin: 0 0 12px; }
+.stale .rows, .rows.stale, .card.stale .form, .card.stale .toggle-row, .card.stale .wake { opacity: 0.55; }
+fieldset.plain { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; gap: 14px; }
+fieldset.plain.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.machine-now .section-head { align-items: center; }
+.inline-set { display: flex; gap: 8px; align-items: center; }
+.inline-set .with-unit { flex: 1; max-width: 200px; }
+.steam-form { margin-top: 16px; }
+.steam-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.steam-row .seg-choice { margin: 0; }
+.label { font-size: var(--fs-secondary); color: var(--muted); }
+.toggle-row { padding: 12px 0; border-top: 1px solid var(--divider); }
+.toggle-row:first-of-type { border-top: 0; }
+.form + .toggle-row { margin-top: 12px; border-top: 1px solid var(--divider); }
+label.check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+label.check input { width: 18px; height: 18px; accent-color: var(--text); }
+.wake { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); display: grid; gap: 6px; }
+.wake-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.wake-item .what { display: grid; gap: 2px; }
+fieldset.days { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+fieldset.days legend { width: 100%; margin-bottom: 6px; }
+fieldset.days label { position: relative; }
+fieldset.days input { position: absolute; opacity: 0; pointer-events: none; }
+fieldset.days span { display: block; padding: 6px 12px; border-radius: 999px; border: 1.5px solid var(--hairline); color: var(--muted); cursor: pointer; }
+fieldset.days input:checked + span { border-color: var(--text); color: var(--text); background: var(--hover); }
+fieldset.days input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }

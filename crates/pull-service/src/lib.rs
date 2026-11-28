@@ -17,6 +17,7 @@ mod curves;
 mod machines;
 pub mod lamarzocco;
 mod pre_extraction;
+mod machine_cloud;
 mod firmware;
 
 use std::{path::Path, sync::Arc};
@@ -33,6 +34,7 @@ pub use passkey::PasskeyInfo;
 pub use push::Notice;
 pub use pull_store::PushSubscription;
 pub use machines::{MachineInput, check_ble_token};
+pub use machine_cloud::{MachineChange, SmartStandby, WakeUp, view as machine_cloud_view};
 pub use pre_extraction::{InOut as PreInOut, OutOnly as PreOutOnly, PreChange, PreError, view as pre_extraction_view};
 pub use firmware::{FirmwareOverview, signature_ok};
 pub use pull_store::{Channel as FirmwareChannel, Release};

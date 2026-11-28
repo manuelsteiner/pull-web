@@ -363,9 +363,25 @@ impl Client {
         found.ok_or(LmError::Offline)
     }
 
+    /// A GET under `/things/{serial}/…`.
+    pub async fn thing(&self, serial: &str, path: &str) -> Result<Value, LmError> {
+        self.call(reqwest::Method::GET, &format!("/things/{serial}/{path}"), None).await
+    }
+
+    pub async fn dashboard(&self, serial: &str) -> Result<Value, LmError> {
+        self.thing(serial, "dashboard").await
+    }
+
     pub async fn prebrew(&self, serial: &str) -> Result<PreBrew, LmError> {
-        let v = self.call(reqwest::Method::GET, &format!("/things/{serial}/dashboard"), None).await?;
-        if let Some(p) = parse_dashboard(serial, &v) {
+        let v = self.dashboard(serial).await?;
+        prebrew_from(serial, &v)
+    }
+}
+
+/// Pre-brewing from a dashboard answer, or why there is none.
+pub fn prebrew_from(serial: &str, v: &Value) -> Result<PreBrew, LmError> {
+    {
+        if let Some(p) = parse_dashboard(serial, v) {
             return Ok(p);
         }
         // A machine away from La Marzocco's cloud (switched off, no Wi-Fi)
@@ -377,6 +393,9 @@ impl Client {
         tracing::warn!(?codes, "la marzocco: dashboard without CMPreBrewing");
         Err(LmError::Unreachable(format!("the machine's dashboard has no pre-brewing (widgets: {})", codes.join(", "))))
     }
+}
+
+impl Client {
 
     /// Everything La Marzocco reports for a machine (dashboard, settings,
     /// schedule, statistics), with secrets removed, to see what this
@@ -393,7 +412,7 @@ impl Client {
         Value::Object(out)
     }
 
-    async fn command(&self, serial: &str, name: &str, body: Value) -> Result<(), LmError> {
+    pub async fn command(&self, serial: &str, name: &str, body: Value) -> Result<(), LmError> {
         let v = self.call(reqwest::Method::POST, &format!("/things/{serial}/command/{name}"), Some(&body)).await?;
         let status = v.as_array().and_then(|a| a.first()).and_then(|c| c.get("status")).and_then(Value::as_str).unwrap_or("");
         if status.eq_ignore_ascii_case("error") {

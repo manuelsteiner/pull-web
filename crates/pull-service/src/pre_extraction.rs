@@ -115,6 +115,14 @@ pub fn view(m: &Machine) -> Option<Value> {
     })
 }
 
+fn strip_at(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("at");
+        o.remove("details_at");
+    }
+    v
+}
+
 /// The view without `at`, for the hub state's version.
 pub fn view_for_version(m: &Machine) -> Option<Value> {
     view(m).map(|mut v| {
@@ -204,34 +212,59 @@ impl Pull {
     /// Read the pre-brewing from La Marzocco into the cache. A failure keeps
     /// the last values and records why.
     pub async fn refresh_pre_extraction(&self, machine_id: &str) -> Result<Option<Value>, PreError> {
+        self.refresh_machine(machine_id, false).await
+    }
+
+    /// Read the machine from La Marzocco: the dashboard (pre-brewing, status,
+    /// boilers) always, settings/schedule/counters when due or `details`.
+    /// A failure keeps the last values and records why. Answers with the
+    /// pre-extraction view.
+    pub async fn refresh_machine(&self, machine_id: &str, details: bool) -> Result<Option<Value>, PreError> {
         let m = self.store().machine(machine_id).await.map_err(|_| PreError::NotFound)?;
-        let before = view_for_version(&m);
-        let read = self.read_lm(&m).await;
+        let before = (view_for_version(&m), crate::machine_cloud::view(&m).map(strip_at));
+        let (serial, read) = self.read_lm(&m, details).await;
         match &read {
-            Ok((serial, p)) => {
+            Ok(p) => {
                 let state = serde_json::to_string(p).unwrap_or_default();
                 let err = (!p.connected).then_some("offline");
-                let _ = self.store().set_machine_lm_read(machine_id, Some(serial), Some(&state), err).await;
+                let _ = self.store().set_machine_lm_read(machine_id, serial.as_deref(), Some(&state), err).await;
             }
             Err(PreError::Lm(e)) => {
-                let _ = self.store().set_machine_lm_read(machine_id, None, None, Some(e.code())).await;
+                let _ = self.store().set_machine_lm_read(machine_id, serial.as_deref(), None, Some(e.code())).await;
             }
             Err(_) => {}
         }
         let m = self.store().machine(machine_id).await.map_err(|_| PreError::NotFound)?;
-        if view_for_version(&m) != before {
+        if (view_for_version(&m), crate::machine_cloud::view(&m).map(strip_at)) != before {
             self.emit(Event::MachineChanged(machine_id.to_owned()));
         }
         read.map(|_| view(&m))
     }
 
-    async fn read_lm(&self, m: &Machine) -> Result<(String, PreBrew), PreError> {
-        let client = self.lm_client(m).await?;
+    pub(crate) async fn lm_client_for(&self, m: &Machine) -> Result<Arc<Client>, PreError> {
+        self.lm_client(m).await
+    }
+
+    /// The serial it answered for (also when the machine is away), and the
+    /// pre-brewing or why not.
+    async fn read_lm(&self, m: &Machine, details: bool) -> (Option<String>, Result<PreBrew, PreError>) {
+        let client = match self.lm_client(m).await {
+            Ok(c) => c,
+            Err(e) => return (None, Err(e)),
+        };
         let serial = match m.lm_serial.clone().or_else(|| Some(m.serial.trim().to_owned()).filter(|s| !s.is_empty())) {
             Some(s) => s,
-            None => client.first_machine().await?,
+            None => match client.first_machine().await {
+                Ok(s) => s,
+                Err(e) => return (None, Err(e.into())),
+            },
         };
-        let read = client.prebrew(&serial).await;
+        let dash = match client.dashboard(&serial).await {
+            Ok(d) => d,
+            Err(e) => return (Some(serial), Err(e.into())),
+        };
+        self.update_overview(m, &client, &serial, &dash, details).await;
+        let read = crate::lamarzocco::prebrew_from(&serial, &dash);
         // A snapshot the first time the machine is seen away and seen
         // connected, so what a connected one reports is on record.
         match &read {
@@ -239,7 +272,7 @@ impl Pull {
             Err(LmError::Offline) => self.save_snapshot(&client, &m.id, &serial, false).await,
             Err(_) => {}
         }
-        Ok((serial, read?))
+        (Some(serial), read.map_err(Into::into))
     }
 
     /// Once per machine and run (and on "Read again"), what La Marzocco
@@ -275,12 +308,13 @@ impl Pull {
         }
         let client = self.lm_client(&m).await?;
         // Validate against what La Marzocco says now.
-        let (serial, cur) = match self.read_lm(&m).await {
-            Ok(v) => v,
-            Err(e) => {
+        let (serial, cur) = match self.read_lm(&m, false).await {
+            (Some(serial), Ok(p)) => (serial, p),
+            (_, Err(e)) => {
                 let _ = self.refresh_pre_extraction(machine_id).await;
                 return Err(e);
             }
+            (None, Ok(_)) => return Err(PreError::Lm(LmError::Unreachable("no serial".into()))),
         };
         if !cur.connected {
             let _ = self.refresh_pre_extraction(machine_id).await;
@@ -355,7 +389,7 @@ impl Pull {
         self.refresh_pre_extraction(machine_id).await.map(|_| ())
     }
 
-    /// Keep every machine's pre-brewing fresh (started from `main`).
+    /// Keep every machine's reading fresh (started from `main`).
     pub async fn poll_pre_extraction(self) {
         loop {
             if let Ok(ms) = self.store().machines().await {

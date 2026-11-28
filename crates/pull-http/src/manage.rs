@@ -49,6 +49,10 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/lm-login", put(set_lm_login).delete(remove_lm_login))
         .route("/machines/{id}/pre-extraction", get(get_pre_extraction).put(put_pre_extraction))
         .route("/machines/{id}/lm-policy", post(accept_lm_policy))
+        .route("/machines/{id}/settings", get(get_machine_settings).put(put_machine_settings))
+        .route("/machines/{id}/backflush", post(start_backflush))
+        .route("/machines/{id}/wake-ups", post(add_wake_up))
+        .route("/machines/{id}/wake-ups/{schedule}", delete(delete_wake_up))
         .route("/stats", get(overview))
         .route("/stats/beans/{id}", get(bean_stats))
 }
@@ -361,7 +365,7 @@ fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
 /// A machine without its token: lists never carry it.
 fn machine_json(m: &pull_service::Machine) -> Value {
     json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at,
-            "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m),
+            "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m), "cloud": pull_service::machine_cloud_view(m),
             "created_at": m.created_at, "updated_at": m.updated_at })
 }
 
@@ -450,6 +454,56 @@ async fn accept_lm_policy(State(pull): State<Pull>, ClientAuth(d): ClientAuth, P
         Ok(()) => Json(pull_service::pre_extraction_view(&pull.machine(&id).await?)).into_response(),
         Err(e) => crate::hub::pre_error(e),
     })
+}
+
+#[derive(Deserialize)]
+struct FreshQuery {
+    #[serde(default)]
+    fresh: bool,
+}
+
+/// What La Marzocco last reported (`?fresh=true` reads it now, details too).
+async fn get_machine_settings(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Query(q): Query<FreshQuery>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    if q.fresh {
+        let _ = pull.refresh_machine(&id, true).await;
+    }
+    Ok(Json(pull_service::machine_cloud_view(&pull.machine(&id).await?)).into_response())
+}
+
+fn cloud_answer(r: Result<Value, pull_service::PreError>) -> Response {
+    match r {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => crate::hub::pre_error(e),
+    }
+}
+
+async fn put_machine_settings(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let change: pull_service::MachineChange = match serde_json::from_slice(&body) {
+        Ok(c) => c,
+        Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a settings change: {e}")))),
+    };
+    Ok(cloud_answer(pull.set_machine_settings(&id, &change).await))
+}
+
+async fn start_backflush(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    Ok(cloud_answer(pull.start_backflush(&id).await))
+}
+
+async fn add_wake_up(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: axum::body::Bytes) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    let w: pull_service::WakeUp = match serde_json::from_slice(&body) {
+        Ok(w) => w,
+        Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a schedule: {e}")))),
+    };
+    Ok(cloud_answer(pull.add_wake_up(&id, &w).await))
+}
+
+async fn delete_wake_up(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path((id, schedule)): Path<(String, String)>) -> Result<Response, ApiError> {
+    phone_only(&d)?;
+    Ok(cloud_answer(pull.delete_wake_up(&id, &schedule).await))
 }
 
 #[derive(Deserialize)]

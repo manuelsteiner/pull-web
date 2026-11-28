@@ -134,6 +134,42 @@ password}` (then reads at once), `DELETE /machines/{id}/lm-login`,
 optional profiling or marketing consents). Machine objects carry
 `lm_username` and `pre_extraction`, never the password.
 
+### Machine settings through La Marzocco (built 28 Nov)
+
+What a real Micra reports (logged 28 Nov): dashboard widgets
+`CMMachineStatus`, `CMCoffeeBoiler`, `CMSteamBoilerLevel`, `CMPreBrewing`,
+`CMBackFlush`; settings (firmware, plumb-in, Wi-Fi signal); schedule (smart
+standby, early start, smart wake-up/sleep; weekly and auto on/off not
+supported); the coffee/flush counter. Switched off, it reports
+`connected: false` and only `CMMachineStatus`.
+
+The machine is the source of truth (the hub changes power, the coffee
+temperature, steam and standby over Bluetooth too). pull-web keeps what it
+last read: the dashboard every 3 minutes, settings/schedule/counters every
+30 minutes, after every change and on request. It writes only on a
+deliberate change and confirms each by reading back (10 s). Phone API, all
+phone only:
+
+```
+GET    /machines/{id}/settings[?fresh=true]   the view below (fresh: read now, details too)
+PUT    /machines/{id}/settings                any subset of {power, coffee_target, steam, steam_level,
+                                              plumb_in, smart_standby: {enabled, minutes, after}, early_start}
+POST   /machines/{id}/backflush               start the program (machine on)
+POST   /machines/{id}/wake-ups                {on_minute, off_minute, steam, days: ["Monday", …]}
+DELETE /machines/{id}/wake-ups/{schedule}
+```
+
+View: `{connected, status: {status, mode, modes, last_coffee_at, …},
+coffee_boiler: {status, target, min, max, step, ready_at}, steam_boiler:
+{status, enabled, can_switch, level, levels, ready_at}, backflush, plumb_in,
+firmware, auto_update, wifi_rssi, smart_standby, early_start, wake_ups,
+counters, error, at, details_at}`; a part the machine doesn't report is
+`null`. Errors as for pre-extraction (`400 range`, `409 not_configured`,
+`502 offline | signin | policy | unreachable | rejected | timeout`); away
+from the cloud every change is `502 offline` and the last values stay.
+The steam levels are only `Level1`–`Level3` in the cloud (no °C). The hub
+API is unchanged (only `machine.pre_extraction`).
+
 ## Phone and web API (`/api/v1`)
 
 ### Auth

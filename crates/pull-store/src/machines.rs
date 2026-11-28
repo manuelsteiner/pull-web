@@ -23,6 +23,8 @@ pub struct Machine {
     pub lm_state: Option<String>,
     pub lm_error: Option<String>,
     pub lm_read_at: Option<i64>,
+    /// What La Marzocco reports besides pre-brewing (JSON, secrets removed).
+    pub lm_overview: Option<String>,
 }
 
 impl std::fmt::Debug for Machine {
@@ -41,7 +43,7 @@ impl std::fmt::Debug for Machine {
     }
 }
 
-const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at";
+const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at, lm_overview";
 
 impl Store {
     pub async fn machines(&self) -> Result<Vec<Machine>> {
@@ -111,7 +113,7 @@ impl Store {
     /// Set (or with `None` remove) the La Marzocco login; what was read
     /// with the old one is dropped.
     pub async fn set_machine_lm_login(&self, id: &str, login: Option<(&str, &str)>) -> Result<()> {
-        let r = sqlx::query("UPDATE machines SET lm_username = ?, lm_password = ?, lm_serial = NULL, lm_state = NULL, lm_error = NULL, lm_read_at = NULL, updated_at = ? WHERE id = ?")
+        let r = sqlx::query("UPDATE machines SET lm_username = ?, lm_password = ?, lm_serial = NULL, lm_state = NULL, lm_error = NULL, lm_read_at = NULL, lm_overview = NULL, updated_at = ? WHERE id = ?")
             .bind(login.map(|l| l.0))
             .bind(login.map(|l| l.1))
             .bind(now())
@@ -135,6 +137,11 @@ impl Store {
             .bind(id)
             .execute(&self.pool)
             .await?;
+        Ok(())
+    }
+
+    pub async fn set_machine_lm_overview(&self, id: &str, overview: &str) -> Result<()> {
+        sqlx::query("UPDATE machines SET lm_overview = ? WHERE id = ?").bind(overview).bind(id).execute(&self.pool).await?;
         Ok(())
     }
 

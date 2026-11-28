@@ -36,6 +36,11 @@ struct Lm {
     bad_signatures: usize,
     /// A Micra not plumbed in: no pre-infusion (as the real one reports).
     no_preinfusion: bool,
+    power: String,
+    coffee: f64,
+    steam: bool,
+    level: String,
+    standby: (bool, i64, String),
 }
 
 type Mock = Arc<Mutex<Lm>>;
@@ -129,7 +134,9 @@ async fn dashboard(State(m): State<Mock>, h: HeaderMap, Path(serial): Path<Strin
         return Json(json!({"serialNumber": SERIAL, "connected": false, "widgets": [{"code": "CMMachineStatus", "index": 1, "output": {"mode": "BrewingMode", "status": "Off"}}]})).into_response();
     }
     Json(json!({"serialNumber": SERIAL, "connected": lm.connected, "widgets": [
-        {"code": "CMMachineStatus", "index": 1, "output": {}},
+        {"code": "CMMachineStatus", "index": 1, "output": {"availableModes": ["BrewingMode", "StandBy"], "mode": lm.power, "status": if lm.power == "BrewingMode" { "PoweredOn" } else { "StandBy" }}},
+        {"code": "CMCoffeeBoiler", "index": 1, "output": {"enabled": true, "status": "Ready", "targetTemperature": lm.coffee, "targetTemperatureMin": 80, "targetTemperatureMax": 100, "targetTemperatureStep": 0.1}},
+        {"code": "CMSteamBoilerLevel", "index": 1, "output": {"enabled": lm.steam, "enabledSupported": true, "status": "Ready", "targetLevel": lm.level, "targetLevelSupported": true}},
         if lm.no_preinfusion {
             json!({"code": "CMPreBrewing", "index": 1, "output": {"availableModes": ["PreBrewing", "Disabled"], "mode": lm.mode,
                 "times": {"PreBrewing": [entry(lm.prebrew, 9.0)]}, "doseIndexSupported": false}})
@@ -148,6 +155,11 @@ async fn command(State(m): State<Mock>, h: HeaderMap, Path((_, name)): Path<(Str
     lm.commands.push((name.clone(), b.clone()));
     match name.as_str() {
         "CoffeeMachinePreBrewingChangeMode" => lm.mode = b["mode"].as_str().unwrap().to_owned(),
+        "CoffeeMachineChangeMode" => lm.power = b["mode"].as_str().unwrap().to_owned(),
+        "CoffeeMachineSettingCoffeeBoilerTargetTemperature" => lm.coffee = b["targetTemperature"].as_f64().unwrap(),
+        "CoffeeMachineSettingSteamBoilerEnabled" => lm.steam = b["enabled"].as_bool().unwrap(),
+        "CoffeeMachineSettingSteamBoilerTargetLevel" => lm.level = b["targetLevel"].as_str().unwrap().to_owned(),
+        "CoffeeMachineSettingSmartStandBy" => lm.standby = (b["enabled"].as_bool().unwrap(), b["minutes"].as_i64().unwrap(), b["after"].as_str().unwrap().to_owned()),
         "CoffeeMachinePreBrewingSettingTimes" => {
             let t = (b["times"]["In"].as_f64().unwrap(), b["times"]["Out"].as_f64().unwrap());
             if lm.mode == "PreBrewing" { lm.prebrew = t } else { lm.preinfusion = t }
@@ -157,14 +169,34 @@ async fn command(State(m): State<Mock>, h: HeaderMap, Path((_, name)): Path<(Str
     Json(json!([{"id": "cmd-1", "status": "Pending"}])).into_response()
 }
 
+async fn scheduling(State(m): State<Mock>, h: HeaderMap) -> Response {
+    let mut lm = m.lock().unwrap();
+    if let Some(r) = refused(&mut lm, &h) {
+        return r;
+    }
+    let (en, min, after) = lm.standby.clone();
+    Json(json!({"bleAuthToken": "secret-ble", "smartStandBySupported": true, "smartStandBy": {"enabled": en, "minutes": min, "minutesMin": 1, "minutesMax": 240, "minutesStep": 1, "after": after},
+        "earlyStartSupported": true, "earlyStart": {"enabled": false}, "smartWakeUpSleepSupported": false})).into_response()
+}
+
+async fn settings(State(m): State<Mock>, h: HeaderMap) -> Response {
+    let mut lm = m.lock().unwrap();
+    if let Some(r) = refused(&mut lm, &h) {
+        return r;
+    }
+    Json(json!({"bleAuthToken": "secret-ble", "actualFirmwares": [{"type": "Machine", "buildVersion": "v1.17", "status": "Updated"}], "isPlumbedIn": false, "plumbInSupported": true, "wifiRssi": -62})).into_response()
+}
+
 async fn mock() -> (String, Mock) {
-    let m: Mock = Arc::new(Mutex::new(Lm { password: "right".into(), connected: true, mode: "PreInfusion".into(), prebrew: (5.0, 5.0), preinfusion: (0.0, 4.0), ..Default::default() }));
+    let m: Mock = Arc::new(Mutex::new(Lm { password: "right".into(), connected: true, mode: "PreInfusion".into(), prebrew: (5.0, 5.0), preinfusion: (0.0, 4.0), power: "BrewingMode".into(), coffee: 93.0, steam: true, level: "Level2".into(), standby: (true, 30, "LastBrewing".into()), ..Default::default() }));
     let app = Router::new()
         .route("/auth/init", post(init))
         .route("/auth/signin", post(signin))
         .route("/users/policy", put(policy))
         .route("/things", get(things))
         .route("/things/{serial}/dashboard", get(dashboard))
+        .route("/things/{serial}/scheduling", get(scheduling))
+        .route("/things/{serial}/settings", get(settings))
         .route("/things/{serial}/command/{name}", post(command))
         .with_state(m.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -292,4 +324,47 @@ async fn pre_brewing_through_la_marzocco() {
     let gone = pull.machine(&m.id).await.unwrap();
     assert!(gone.lm_password.is_none() && !format!("{gone:?}").contains("right"));
     assert_eq!(pe(&call(&app, "GET", "/hub/state", &hub, None).await.1), Value::Null);
+}
+
+#[tokio::test]
+async fn machine_settings_through_la_marzocco() {
+    let (url, lm) = mock().await;
+    let pull = Pull::new(Store::memory().await.unwrap(), pull_media::Files::new(std::env::temp_dir().join(format!("pull-lm-{}", pull_domain::new_id()))));
+    pull.set_lm_base(&url);
+    let app = pull_http::router(pull.clone());
+    let (_, phone) = pull.create_device(DeviceKind::Phone, "Phone").await.unwrap();
+    let m = pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), ..Default::default() }).await.unwrap();
+    call(&app, "PUT", &format!("/api/v1/machines/{}/lm-login", m.id), &phone, Some(json!({"username": "owner@example.com", "password": "right"}))).await;
+    let base = format!("/api/v1/machines/{}", m.id);
+
+    let (s, v) = call(&app, "GET", &format!("{base}/settings?fresh=true"), &phone, None).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((v["connected"].clone(), v["status"]["mode"].clone(), v["coffee_boiler"]["target"].clone()), (json!(true), json!("BrewingMode"), json!(93.0)));
+    assert_eq!((v["steam_boiler"]["level"].clone(), v["smart_standby"]["minutes"].clone(), v["plumb_in"]["on"].clone()), (json!("Level2"), json!(30), json!(false)));
+    assert_eq!(v["firmware"][0]["version"], "v1.17");
+    assert!(!v.to_string().contains("secret-ble"), "secrets never stored or shown");
+
+    // Several at once, each confirmed by reading back.
+    let (s, v) = call(&app, "PUT", &format!("{base}/settings"), &phone, Some(json!({"coffee_target": 94.5, "steam_level": "Level3", "smart_standby": {"minutes": 45}}))).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((v["coffee_boiler"]["target"].clone(), v["steam_boiler"]["level"].clone(), v["smart_standby"]["minutes"].clone()), (json!(94.5), json!("Level3"), json!(45)));
+    assert_eq!(lm.lock().unwrap().standby, (true, 45, "LastBrewing".to_owned()), "unchanged parts sent as they were");
+
+    // Refused here, nothing sent.
+    let sent = lm.lock().unwrap().commands.len();
+    for body in [json!({"coffee_target": 120.0}), json!({"coffee_target": 93.05}), json!({"steam_level": "Level9"}), json!({"smart_standby": {"minutes": 0}}), json!({"speed": 1})] {
+        let (s, b) = call(&app, "PUT", &format!("{base}/settings"), &phone, Some(body.clone())).await;
+        assert_eq!((s, b["error"].as_str()), (400, Some("range")), "{body}");
+    }
+    assert_eq!(lm.lock().unwrap().commands.len(), sent);
+
+    // Standby, then the machine goes away: changes wait for it.
+    let (s, v) = call(&app, "PUT", &format!("{base}/settings"), &phone, Some(json!({"power": false}))).await;
+    assert_eq!((s, v["status"]["mode"].clone()), (200, json!("StandBy")));
+    lm.lock().unwrap().connected = false;
+    let (s, b) = call(&app, "PUT", &format!("{base}/settings"), &phone, Some(json!({"power": true}))).await;
+    assert_eq!((s, b["error"].as_str()), (502, Some("offline")));
+    let (_, v) = call(&app, "GET", &format!("{base}/settings"), &phone, None).await;
+    assert_eq!((v["connected"].clone(), v["coffee_boiler"]["target"].clone()), (json!(false), json!(94.5)), "last values stay");
+    assert_eq!(lm.lock().unwrap().bad_signatures, 0);
 }

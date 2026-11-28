@@ -1,5 +1,6 @@
-//! One machine: name, model, serial, and its BLE token (set or replaced
-//! here, never shown back).
+//! One machine: what La Marzocco's cloud reports and lets you change
+//! (power, boilers, pre-brewing, standby, schedule, cleaning), the La
+//! Marzocco login, the BLE token (never shown back), name and serial.
 
 use serde::Deserialize;
 use topcoat::{
@@ -53,47 +54,134 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (pi_out_lo, pi_out_hi) = (raw("/limits/preinfusion/out/0"), raw("/limits/preinfusion/out/1"));
     let read_at = pe.as_ref().and_then(|v| v["at"].as_i64());
     let modes: Vec<String> = pe.as_ref().and_then(|v| v["modes"].as_array()).map(|a| a.iter().filter_map(|m| m.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    // Everything else La Marzocco reports (last read; the machine decides).
+    let cv = pull_service::machine_cloud_view(&m).unwrap_or_default();
+    let has_lm = m.lm_username.is_some();
+    let has_view = cv.is_object();
+    let offline = has_lm && (lm_err.as_deref() == Some("offline") || (has_view && cv["connected"] == false));
+    let problem = lm_err.as_deref().filter(|c| *c != "offline").map(lm_message);
+    let s_ = |p: &str| cv.pointer(p).and_then(|v| v.as_str()).map(str::to_owned);
+    let f_ = |p: &str| cv.pointer(p).and_then(|v| v.as_f64());
+    let i_ = |p: &str| cv.pointer(p).and_then(|v| v.as_i64());
+    let b_ = |p: &str| cv.pointer(p).and_then(|v| v.as_bool());
+    let on = s_("/status/mode").as_deref() == Some("BrewingMode");
+    let status_text = match (offline, s_("/status/status").as_deref(), on) {
+        (true, _, _) => "Off".to_owned(),
+        (_, Some("StandBy"), _) | (_, _, false) => "Standby".to_owned(),
+        (_, Some("PoweredOn"), true) => "On".to_owned(),
+        (_, Some(st), true) => humanize(st),
+        _ => "–".to_owned(),
+    };
+    let boiler = |status: Option<String>, ready: Option<i64>| -> String {
+        match (status.as_deref(), ready) {
+            (Some("Ready"), _) => "Ready".to_owned(),
+            (Some(st), Some(t)) if t > pull_service::now() => format!("{} · ready around {}", humanize(st), crate::ui::hm(&tz, t)),
+            (Some(st), _) => humanize(st),
+            _ => "–".to_owned(),
+        }
+    };
+    // Off, a boiler's last status means nothing; its target still does.
+    let coffee_line = if offline { "Off".to_owned() } else { boiler(s_("/coffee_boiler/status"), i_("/coffee_boiler/ready_at")) };
+    let steam_on = b_("/steam_boiler/enabled").unwrap_or(false);
+    let steam_line = if steam_on && !offline { boiler(s_("/steam_boiler/status"), i_("/steam_boiler/ready_at")) } else { "Off".to_owned() };
+    let coffee_target = f_("/coffee_boiler/target").map(|t| format!("{t:.1}")).unwrap_or_default();
+    let (coffee_lo, coffee_hi, coffee_step) = (f_("/coffee_boiler/min").unwrap_or(80.0), f_("/coffee_boiler/max").unwrap_or(100.0), f_("/coffee_boiler/step").unwrap_or(0.1));
+    let steam_level = s_("/steam_boiler/level").unwrap_or_default();
+    let has_levels = cv.pointer("/steam_boiler/levels").is_some_and(|v| v.is_array());
+    let ss = cv.pointer("/smart_standby").filter(|v| v.is_object()).cloned();
+    let early = b_("/early_start/enabled");
+    let wake = cv.pointer("/wake_ups").filter(|v| v.is_object()).cloned();
+    let wakes: Vec<serde_json::Value> = wake.as_ref().and_then(|w| w["schedules"].as_array().cloned()).unwrap_or_default();
+    let plumb = b_("/plumb_in/on");
+    let bf_status = s_("/backflush/status");
+    let bf_last = i_("/backflush/last_started_at");
+    let firmware: Vec<(String, String)> = cv.pointer("/firmware").and_then(|v| v.as_array()).map(|a| a.iter().map(|f| (f["part"].as_str().unwrap_or("").to_owned(), f["version"].as_str().unwrap_or("").to_owned())).collect()).unwrap_or_default();
+    let wifi = i_("/wifi_rssi");
+    let coffees = i_("/counters/coffees");
+    let flushes = i_("/counters/flushes");
+    let last_coffee = i_("/status/last_coffee_at");
+    let cv_at = i_("/at").or(read_at);
+    let dim = if offline { "card stale" } else { "card" };
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>(&m.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <section class="card rows">
-                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
-                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { "–" } else { &m.serial })</span></div>
-                <div class="r"><span class="l">"BLE token"</span>
-                    <span>
-                        if let Some(at) = m.token_set_at.filter(|_| has_token) { <span class="dot green"></span> "Set " (date_label(&tz, at)) } else { <span class="dot amber"></span> "Not set" }
-                    </span>
-                </div>
-                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
-            </section>
 
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "key") "BLE token"</h2></div>
-                <p class="secondary">"The hub and the PULL app use it to talk to the machine. Get it with Apollo 2's lmtoken; it only changes when the machine is paired again."</p>
-                <details class="add" open=(!has_token)>
-                    <summary class="pill small">icon(name: if has_token { "edit" } else { "plus" }) (if has_token { "Replace token" } else { "Add token" })</summary>
-                    <form class="form" method="post" action=(format!("{}/token", here(&id)))>
-                        <div class="field">
-                            <label for="ble_token">(if has_token { "New token" } else { "Token" })</label>
-                            ble_token_input(id: "ble_token", required: true)
-                            <span class="help">"Paste the 64 characters. It isn't shown again; the hub picks it up within seconds."</span>
-                        </div>
-                        <div class="actions"><button class="pill main" type="submit">"Save token"</button></div>
-                    </form>
-                </details>
-                if has_token {
-                    <form method="post" action=(format!("{}/clear-token", here(&id))) class="signout" data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
-                        <button class="pill small" type="submit">"Remove token"</button>
-                    </form>
-                }
-            </section>
+            if has_lm && has_view {
+                <section class="card machine-now">
+                    <div class="section-head">
+                        <h2>icon(name: "machine") "On the machine"</h2>
+                        <form method="post" action=(format!("{}/lm-refresh", here(&id)))><button class="pill small" type="submit">"Read again"</button></form>
+                    </div>
+                    if offline {
+                        <p class="calm">"The " (&m.name) " is off. Its settings show when it's on." if let Some(t) = cv_at { " Last read " (seen(Some(t)).0.trim_start_matches("seen ").to_owned()) "." }</p>
+                    } else if let Some(pmsg) = problem {
+                        <div class="notice amber" role="alert">(pmsg)</div>
+                    }
+                    <div class=(if offline { "rows stale" } else { "rows" })>
+                        <div class="r"><span class="l">"Status"</span><span>(&status_text)</span></div>
+                        <div class="r"><span class="l">"Coffee boiler"</span><span>(&coffee_line) if !coffee_target.is_empty() { <span class="secondary">" · " (&coffee_target) " °C"</span> }</span></div>
+                        <div class="r"><span class="l">"Steam boiler"</span><span>(&steam_line) if steam_on && !offline && !steam_level.is_empty() { <span class="secondary">" · " (level_label(&steam_level))</span> }</span></div>
+                        if let Some(t) = last_coffee { <div class="r"><span class="l">"Last coffee"</span><span>(date_label(&tz, t)) ", " (crate::ui::hm(&tz, t))</span></div> }
+                    </div>
+                    if !offline {
+                        <form method="post" action=(format!("{}/power", here(&id))) class="lm-row">
+                            if on {
+                                <input type="hidden" name="on" value="false">
+                                <button class="pill small" type="submit">"Switch to standby"</button>
+                            } else {
+                                <input type="hidden" name="on" value="true">
+                                <button class="pill small main" type="submit">"Switch on"</button>
+                            }
+                        </form>
+                    }
+                </section>
 
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "machine") "Pre-brewing"</h2></div>
-                if m.lm_username.is_none() {
-                    <p class="secondary">"Pre-brewing and pre-infusion are set through La Marzocco's cloud. Enter the login of the La Marzocco app: this server keeps it to talk to La Marzocco for the hub and the app, and never shows the password again."</p>
+                <section class=(dim)>
+                    <div class="section-head"><h2>"Temperatures"</h2></div>
+                    <form class="form" method="post" action=(format!("{}/coffee", here(&id)))>
+                        <fieldset class="plain" disabled=(offline)>
+                            <div class="field">
+                                <label for="coffee-t">"Coffee boiler"</label>
+                                <div class="inline-set">
+                                    <div class="with-unit"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
+                                    <button class="pill" type="submit">"Set"</button>
+                                </div>
+                                <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C. The hub can change it too; this shows what the machine has."))</span>
+                            </div>
+                        </fieldset>
+                    </form>
+                    if cv.pointer("/steam_boiler").is_some_and(|v| v.is_object()) {
+                        <form class="form steam-form" method="post" action=(format!("{}/steam", here(&id)))>
+                            <fieldset class="plain" disabled=(offline)>
+                                <span class="label">"Steam boiler"</span>
+                                <div class="steam-row">
+                                    <fieldset class="seg-choice">
+                                        <legend class="visually-hidden">"Steam boiler"</legend>
+                                        <label><input type="radio" name="steam" value="false" checked=(!steam_on)><span>"Off"</span></label>
+                                        <label><input type="radio" name="steam" value="true" checked=(steam_on)><span>"On"</span></label>
+                                    </fieldset>
+                                    if has_levels {
+                                        <fieldset class="seg-choice">
+                                            <legend class="visually-hidden">"Steam level"</legend>
+                                            for l in ["Level1", "Level2", "Level3"] {
+                                                <label><input type="radio" name="level" value=(l) checked=(steam_level == l)><span>(level_label(l))</span></label>
+                                            }
+                                        </fieldset>
+                                    }
+                                    <button class="pill" type="submit">"Set"</button>
+                                </div>
+                            </fieldset>
+                        </form>
+                    }
+                </section>
+            }
+
+            <section class=(if offline { "card stale" } else { "card" })>
+                <div class="section-head"><h2>"Pre-brewing"</h2></div>
+                if !has_lm {
+                    <p class="secondary">"Pre-brewing, the boilers, standby and cleaning can be set through La Marzocco's cloud. Enter the login of the La Marzocco app: this server keeps it to talk to La Marzocco for the hub and the app, and never shows the password again."</p>
                     <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
                         <div class="field-row two">
                             <div class="field">
@@ -107,24 +195,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
                     </form>
-                } else {
-                    <div class="lm-status secondary">
-                        match lm_err.as_deref() {
-                            None if read_at.is_some() => { <span class="dot green"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · read " (seen(read_at).0.trim_start_matches("seen ").to_owned()) }
-                            None => { <span class="dot amber"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · not read yet" }
-                            Some(code) => { <span class="dot amber"></span> (lm_message(code)) }
-                        }
-                    </div>
-                    if lm_err.as_deref() == Some("policy") {
-                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
-                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
-                        </form>
-                    }
-                    if let Some(cur) = &mode {
-                        <form class="form pre-form" method="post" action=(format!("{}/pre", here(&id)))>
+                } else if let Some(cur) = &mode {
+                    <form class="form pre-form" method="post" action=(format!("{}/pre", here(&id)))>
+                        <fieldset class="plain" disabled=(offline)>
                             <fieldset class="seg-choice">
                                 <legend class="visually-hidden">"Mode"</legend>
-                                for (val, label) in [("PreBrewing", "Pre-brewing"), ("PreInfusion", "Pre-infusion"), ("Disabled", "Off")].into_iter().filter(|(v, _)| modes.is_empty() || modes.iter().any(|m| m == v)) {
+                                for (val, label) in [("Disabled", "Off"), ("PreBrewing", "Pre-brew"), ("PreInfusion", "Pre-infuse")].into_iter().filter(|(v, _)| modes.is_empty() || modes.iter().any(|m| m == v)) {
                                     <label><input type="radio" name="mode" value=(val) checked=(cur == val)><span>(label)</span></label>
                                 }
                             </fieldset>
@@ -149,10 +225,138 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 </div>
                             </div>
                             <div class="actions"><button class="pill main" type="submit">"Set on the machine"</button></div>
+                        </fieldset>
+                    </form>
+                } else if offline {
+                    <p class="calm">"The " (&m.name) " is off. Pre-brewing shows when it's on."</p>
+                } else {
+                    <p class="secondary">"Not read yet."</p>
+                }
+            </section>
+
+            if has_lm && has_view && (ss.is_some() || early.is_some() || wake.is_some()) {
+                <section class=(dim)>
+                    <div class="section-head"><h2>"Standby and schedule"</h2></div>
+                    if let Some(ss) = &ss {
+                        <form class="form" method="post" action=(format!("{}/standby", here(&id)))>
+                            <fieldset class="plain" disabled=(offline)>
+                                <label class="check"><input type="checkbox" name="enabled" value="true" checked=(ss["enabled"] == true)><span>"Go to standby on its own"</span></label>
+                                <div class="field-row two">
+                                    <div class="field">
+                                        <label for="ss-min">"After"</label>
+                                        <div class="with-unit"><input id="ss-min" name="minutes" type="number" inputmode="numeric" step="1" min=(ss["min"].as_i64().unwrap_or(1).to_string()) max=(ss["max"].as_i64().unwrap_or(240).to_string()) value=(ss["minutes"].as_i64().map(|v| v.to_string()).unwrap_or_default())><span class="u">"min"</span></div>
+                                    </div>
+                                    <div class="field">
+                                        <label for="ss-after">"Counted from"</label>
+                                        <select id="ss-after" name="after">
+                                            <option value="LastBrewing" selected=(ss["after"] == "LastBrewing")>"The last shot"</option>
+                                            <option value="PowerOn" selected=(ss["after"] == "PowerOn")>"Switching on"</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="actions"><button class="pill" type="submit">"Save standby"</button></div>
+                            </fieldset>
+                        </form>
+                    }
+                    if let Some(e) = early {
+                        <form class="toggle-row" method="post" action=(format!("{}/early-start", here(&id)))>
+                            <fieldset class="plain row" disabled=(offline)>
+                                <span><b>"Early start"</b> <span class="secondary">(if e { " · on" } else { " · off" })</span><br><span class="help">"Heats up ahead of a wake-up time so it's ready on the minute."</span></span>
+                                <input type="hidden" name="on" value=(if e { "false" } else { "true" })>
+                                <button class="pill small" type="submit">(if e { "Turn off" } else { "Turn on" })</button>
+                            </fieldset>
+                        </form>
+                    }
+                    if let Some(w) = &wake {
+                        <div class="wake">
+                            <span class="label">"Wake-up times"</span>
+                            if wakes.is_empty() { <p class="secondary">"None. The machine wakes when you switch it on."</p> }
+                            <ul class="list">
+                                for sch in &wakes {
+                                    <li class="wake-item">
+                                        <span class="what"><span>(minute_label(sch["on_minute"].as_i64().unwrap_or(0))) "–" (minute_label(sch["off_minute"].as_i64().unwrap_or(0))) if sch["enabled"] == false { <span class="secondary">" · paused"</span> }</span>
+                                            <span class="secondary">(days_label(&sch["days"])) if sch["steam"] == true { " · with steam" }</span></span>
+                                        <form method="post" action=(format!("{}/wake-delete", here(&id))) data-confirm="Delete this wake-up time?">
+                                            <input type="hidden" name="schedule" value=(sch["id"].as_str().unwrap_or("").to_owned())>
+                                            <button class="icon-btn small" type="submit" aria-label="Delete" disabled=(offline)>icon(name: "trash")</button>
+                                        </form>
+                                    </li>
+                                }
+                            </ul>
+                            if !offline {
+                                <details class="add">
+                                    <summary class="pill small">icon(name: "plus") "Add a wake-up time"</summary>
+                                    <form class="form" method="post" action=(format!("{}/wake-add", here(&id)))>
+                                        <div class="field-row two">
+                                            <div class="field"><label for="w-on">"On at"</label><input id="w-on" name="on" type="time" required="" value="07:00"></div>
+                                            <div class="field"><label for="w-off">"Off at"</label><input id="w-off" name="off" type="time" required="" value="09:00"></div>
+                                        </div>
+                                        <fieldset class="days">
+                                            <legend class="label">"Days"</legend>
+                                            for (d, short) in [("Monday", "Mon"), ("Tuesday", "Tue"), ("Wednesday", "Wed"), ("Thursday", "Thu"), ("Friday", "Fri"), ("Saturday", "Sat"), ("Sunday", "Sun")] {
+                                                <label><input type="checkbox" name=(d) value="1" checked=(!matches!(d, "Saturday" | "Sunday"))><span>(short)</span></label>
+                                            }
+                                        </fieldset>
+                                        if w["steam_supported"] == true {
+                                            <label class="check"><input type="checkbox" name="steam" value="true"><span>"Steam boiler on too"</span></label>
+                                        }
+                                        <div class="actions"><button class="pill main" type="submit">"Add"</button></div>
+                                    </form>
+                                </details>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+
+            if has_lm && has_view && (bf_status.is_some() || plumb.is_some()) {
+                <section class=(dim)>
+                    <div class="section-head"><h2>"Cleaning and water"</h2></div>
+                    if bf_status.is_some() {
+                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id))) data-confirm="Start the backflush program now? Put the blind basket with detergent in the group first.">
+                            <fieldset class="plain row" disabled=(offline || !on)>
+                                <span><b>"Backflush"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
+                                    <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
+                                <button class="pill small" type="submit">"Start"</button>
+                            </fieldset>
+                        </form>
+                    }
+                    if let Some(pl) = plumb {
+                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id))) data-confirm=(if pl { "Switch plumb-in off? The machine then uses its water tank." } else { "Switch plumb-in on? Only if the machine is connected to a water line." })>
+                            <fieldset class="plain row" disabled=(offline)>
+                                <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
+                                <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
+                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
+                            </fieldset>
+                        </form>
+                    }
+                </section>
+            }
+
+            if has_lm && has_view && (!firmware.is_empty() || coffees.is_some()) {
+                <section class="card rows">
+                    if let Some(c) = coffees { <div class="r"><span class="l">"Coffees"</span><span>(c) if let Some(f) = flushes { <span class="secondary">" · " (f) " flushes"</span> }</span></div> }
+                    for (part, ver) in &firmware { <div class="r"><span class="l">(part) " firmware"</span><span>(ver)</span></div> }
+                    if let Some(r) = wifi { <div class="r"><span class="l">"Wi-Fi signal"</span><span>(wifi_label(r))</span></div> }
+                </section>
+            }
+
+            if has_lm {
+                <section class="card">
+                    <div class="section-head"><h2>"La Marzocco account"</h2></div>
+                    <div class="lm-status secondary">
+                        match lm_err.as_deref() {
+                            Some(code) if code != "offline" => { <span class="dot amber"></span> (lm_message(code)) }
+                            _ if read_at.is_some() || cv_at.is_some() => { <span class="dot green"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · read " (seen(cv_at.or(read_at)).0.trim_start_matches("seen ").to_owned()) }
+                            _ => { <span class="dot amber"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · not read yet" }
+                        }
+                    </div>
+                    if lm_err.as_deref() == Some("policy") {
+                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
+                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
                         </form>
                     }
                     <div class="lm-row">
-                        <form method="post" action=(format!("{}/lm-refresh", here(&id)))><button class="pill small" type="submit">"Read again"</button></form>
                         <details class="add inline">
                             <summary class="pill small">"Change login"</summary>
                             <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
@@ -163,10 +367,39 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
                             </form>
                         </details>
-                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change pre-brewing until it's added again.">
+                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change machine settings through the cloud until it's added again.">
                             <button class="pill small" type="submit">"Remove login"</button>
                         </form>
                     </div>
+                </section>
+            }
+
+            <section class="card rows">
+                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
+                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
+                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
+            </section>
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "key") "BLE token"</h2>
+                    <span class="secondary">if let Some(at) = m.token_set_at.filter(|_| has_token) { <span class="dot green"></span> " Set " (date_label(&tz, at)) } else { <span class="dot amber"></span> " Not set" }</span>
+                </div>
+                <p class="secondary">"The hub and the PULL app use it to talk to the machine over Bluetooth. Get it with Apollo 2's lmtoken; it only changes when the machine is paired again."</p>
+                <details class="add" open=(!has_token)>
+                    <summary class="pill small">icon(name: if has_token { "edit" } else { "plus" }) (if has_token { "Replace token" } else { "Add token" })</summary>
+                    <form class="form" method="post" action=(format!("{}/token", here(&id)))>
+                        <div class="field">
+                            <label for="ble_token">(if has_token { "New token" } else { "Token" })</label>
+                            ble_token_input(id: "ble_token", required: true)
+                            <span class="help">"Paste the 64 characters. It isn't shown again; the hub picks it up within seconds."</span>
+                        </div>
+                        <div class="actions"><button class="pill main" type="submit">"Save token"</button></div>
+                    </form>
+                </details>
+                if has_token {
+                    <form method="post" action=(format!("{}/clear-token", here(&id))) class="signout" data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
+                        <button class="pill small" type="submit">"Remove token"</button>
+                    </form>
                 }
             </section>
 
@@ -200,11 +433,52 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     })
 }
 
+/// "PoweredOn" → "Powered on".
+fn humanize(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    if out.is_empty() { "–".into() } else { out }
+}
+
+fn level_label(l: &str) -> String {
+    l.strip_prefix("Level").map(|n| format!("Level {n}")).unwrap_or_else(|| l.to_owned())
+}
+
+fn minute_label(m: i64) -> String {
+    format!("{:02}:{:02}", m / 60, m % 60)
+}
+
+fn days_label(days: &serde_json::Value) -> String {
+    let all: Vec<&str> = days.as_array().map(|a| a.iter().filter_map(|d| d.as_str()).collect()).unwrap_or_default();
+    match all.len() {
+        7 => "Every day".into(),
+        0 => "No days".into(),
+        _ => all.iter().map(|d| &d[..3]).collect::<Vec<_>>().join(", "),
+    }
+}
+
+fn wifi_label(rssi: i64) -> String {
+    let q = match rssi {
+        r if r >= -55 => "strong",
+        r if r >= -67 => "good",
+        r if r >= -75 => "fair",
+        _ => "weak",
+    };
+    format!("{q} ({rssi} dBm)")
+}
+
 fn lm_message(code: &str) -> &'static str {
     match code {
         "signin" => "La Marzocco didn't accept the login. Change it below.",
         "policy" => "La Marzocco asks the account to accept its latest privacy policy.",
-        "offline" => "The machine isn't connected to La Marzocco's cloud right now.",
+        "offline" => "The machine is off or not connected to La Marzocco's cloud.",
         _ => "Couldn't reach La Marzocco; it tries again in a few minutes.",
     }
 }
@@ -243,7 +517,7 @@ pub async fn lm_refresh(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
     pull(cx).forget_snapshot(&id);
-    Ok(match pull(cx).refresh_pre_extraction(&id).await {
+    Ok(match pull(cx).refresh_machine(&id, true).await {
         Ok(_) => back(&here(&id), "saved", "Read from La Marzocco"),
         Err(e) => back(&here(&id), "error", &e.message()),
     })
@@ -285,6 +559,177 @@ pub async fn set_pre(cx: &Cx, Form(f): Form<PreForm>) -> Result<SeeOther> {
     }
     Ok(match pull(cx).set_pre_extraction(&id, &change).await {
         Ok(_) => back(&here(&id), "saved", "Set on the machine"),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+/// A change through La Marzocco, answered on the page.
+async fn apply(cx: &Cx, change: pull_service::MachineChange, done: &str) -> Result<SeeOther> {
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).set_machine_settings(&id, &change).await {
+        Ok(_) => back(&here(&id), "saved", done),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct OnForm {
+    #[serde(default)]
+    on: String,
+}
+
+#[route(POST "./power")]
+pub async fn set_power(cx: &Cx, Form(f): Form<OnForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let on = f.on == "true";
+    apply(cx, pull_service::MachineChange { power: Some(on), ..Default::default() }, if on { "Switched on" } else { "Switched to standby" }).await
+}
+
+#[derive(Deserialize)]
+pub struct CoffeeForm {
+    #[serde(default)]
+    target: String,
+}
+
+#[route(POST "./coffee")]
+pub async fn set_coffee(cx: &Cx, Form(f): Form<CoffeeForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let Ok(t) = f.target.trim().replace(',', ".").parse::<f64>() else {
+        let id = machine_id(cx)?.clone();
+        return Ok(back(&here(&id), "error", "Enter a temperature like 93.0."));
+    };
+    apply(cx, pull_service::MachineChange { coffee_target: Some(t), ..Default::default() }, "Coffee temperature set").await
+}
+
+#[derive(Deserialize)]
+pub struct SteamForm {
+    #[serde(default)]
+    steam: String,
+    #[serde(default)]
+    level: String,
+}
+
+#[route(POST "./steam")]
+pub async fn set_steam(cx: &Cx, Form(f): Form<SteamForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let cur = pull_service::machine_cloud_view(&pull(cx).machine(&id).await?).unwrap_or_default();
+    let on = f.steam == "true";
+    let mut c = pull_service::MachineChange::default();
+    if cur.pointer("/steam_boiler/enabled").and_then(|v| v.as_bool()) != Some(on) {
+        c.steam = Some(on);
+    }
+    if !f.level.is_empty() && cur.pointer("/steam_boiler/level").and_then(|v| v.as_str()) != Some(f.level.as_str()) {
+        c.steam_level = Some(f.level);
+    }
+    if c.steam.is_none() && c.steam_level.is_none() {
+        return Ok(back(&here(&id), "saved", "Nothing to change"));
+    }
+    apply(cx, c, "Steam set").await
+}
+
+#[derive(Deserialize)]
+pub struct StandbyForm {
+    #[serde(default)]
+    enabled: String,
+    #[serde(default)]
+    minutes: String,
+    #[serde(default)]
+    after: String,
+}
+
+#[route(POST "./standby")]
+pub async fn set_standby(cx: &Cx, Form(f): Form<StandbyForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let ss = pull_service::SmartStandby { enabled: Some(f.enabled == "true"), minutes: f.minutes.trim().parse().ok(), after: Some(f.after).filter(|a| !a.is_empty()) };
+    apply(cx, pull_service::MachineChange { smart_standby: Some(ss), ..Default::default() }, "Standby saved").await
+}
+
+#[route(POST "./early-start")]
+pub async fn set_early_start(cx: &Cx, Form(f): Form<OnForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let on = f.on == "true";
+    apply(cx, pull_service::MachineChange { early_start: Some(on), ..Default::default() }, if on { "Early start on" } else { "Early start off" }).await
+}
+
+#[route(POST "./plumb")]
+pub async fn set_plumb(cx: &Cx, Form(f): Form<OnForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let on = f.on == "true";
+    apply(cx, pull_service::MachineChange { plumb_in: Some(on), ..Default::default() }, if on { "Plumb-in on" } else { "Plumb-in off" }).await
+}
+
+#[route(POST "./backflush")]
+pub async fn run_backflush(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).start_backflush(&id).await {
+        Ok(_) => back(&here(&id), "saved", "Backflush started"),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WakeForm {
+    #[serde(default, rename = "on")]
+    on: String,
+    #[serde(default, rename = "off")]
+    off: String,
+    #[serde(default, rename = "steam")]
+    steam: String,
+    #[serde(default)]
+    monday: Option<String>,
+    #[serde(default)]
+    tuesday: Option<String>,
+    #[serde(default)]
+    wednesday: Option<String>,
+    #[serde(default)]
+    thursday: Option<String>,
+    #[serde(default)]
+    friday: Option<String>,
+    #[serde(default)]
+    saturday: Option<String>,
+    #[serde(default)]
+    sunday: Option<String>,
+}
+
+fn minutes(hm: &str) -> Option<i64> {
+    let (h, m) = hm.split_once(':')?;
+    Some(h.parse::<i64>().ok()? * 60 + m.parse::<i64>().ok()?)
+}
+
+#[route(POST "./wake-add")]
+pub async fn add_wake(cx: &Cx, Form(f): Form<WakeForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let days: Vec<String> = [("Monday", &f.monday), ("Tuesday", &f.tuesday), ("Wednesday", &f.wednesday), ("Thursday", &f.thursday), ("Friday", &f.friday), ("Saturday", &f.saturday), ("Sunday", &f.sunday)]
+        .into_iter()
+        .filter(|(_, v)| v.is_some())
+        .map(|(d, _)| d.to_owned())
+        .collect();
+    let (Some(on), Some(off)) = (minutes(&f.on), minutes(&f.off)) else {
+        return Ok(back(&here(&id), "error", "Enter both times."));
+    };
+    let w = pull_service::WakeUp { on_minute: on, off_minute: off, steam: f.steam == "true", days };
+    Ok(match pull(cx).add_wake_up(&id, &w).await {
+        Ok(_) => back(&here(&id), "saved", "Wake-up time added"),
+        Err(e) => back(&here(&id), "error", &e.message()),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct ScheduleForm {
+    #[serde(default)]
+    schedule: String,
+}
+
+#[route(POST "./wake-delete")]
+pub async fn delete_wake(cx: &Cx, Form(f): Form<ScheduleForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).delete_wake_up(&id, &f.schedule).await {
+        Ok(_) => back(&here(&id), "saved", "Wake-up time deleted"),
         Err(e) => back(&here(&id), "error", &e.message()),
     })
 }
