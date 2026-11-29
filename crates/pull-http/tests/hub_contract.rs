@@ -735,8 +735,8 @@ async fn a_shot_keeps_its_boiler_reading() {
     }
 }
 
-/// Puck prep: the hub sends none; a shot copies the steps of its bag's last
-/// shot, else of the last shot at all, so a routine set once carries on.
+/// Puck prep: the hub sends none; a shot copies the steps of the last shot,
+/// whatever the bag, so a routine set once carries on everywhere.
 #[tokio::test]
 async fn puck_prep_carries_forward() {
     let t = setup().await;
@@ -754,7 +754,7 @@ async fn puck_prep_carries_forward() {
     let s = t.pull.edit_shot(first.as_str(), &BrewEdit { prep: Some(steps), ..Default::default() }, None).await.unwrap();
     assert_eq!(pull_store::prep_label(&s.prep()), "WDT · Distributor 4");
 
-    // The next shot of the bag, and a shot of a bag with no shots yet, copy it.
+    // The next shot of the bag, and a shot of another bag, copy it.
     let (second, op) = shot(Some(&a), Some(1790003600), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     assert_eq!(pull_store::prep_label(&t.pull.shot(second.as_str()).await.unwrap().prep()), "WDT · Distributor 4");
@@ -762,8 +762,9 @@ async fn puck_prep_carries_forward() {
     t.op(&t.kitchen, &op).await;
     assert_eq!(pull_store::prep_label(&t.pull.shot(other.as_str()).await.unwrap().prep()), "WDT · Distributor 4");
 
-    // A new setting on the latest shot of bag A is what A's next shot gets.
-    t.pull.edit_shot(second.as_str(), &BrewEdit { prep: Some(vec![PrepEntry { tool: dist.id.clone(), setting: "5".into() }]), ..Default::default() }, None).await.unwrap();
+    // A new setting on the latest shot (bag B) is what bag A's next shot gets:
+    // the routine, not the bean.
+    t.pull.edit_shot(other.as_str(), &BrewEdit { prep: Some(vec![PrepEntry { tool: dist.id.clone(), setting: "5".into() }]), ..Default::default() }, None).await.unwrap();
     let (third, op) = shot(Some(&a), Some(1790010800), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     let third_shot = t.pull.shot(third.as_str()).await.unwrap();
@@ -783,7 +784,7 @@ async fn puck_prep_carries_forward() {
 
     // The API: shots carry it, PATCH sets it.
     let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
-    let (st, body) = t.req("GET", &format!("/api/v1/shots/{}", second.as_str()), Some(&phone), None).await;
+    let (st, body) = t.req("GET", &format!("/api/v1/shots/{}", other.as_str()), Some(&phone), None).await;
     assert_eq!(st, 200);
     let v: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["prep"], json!([{ "tool_id": dist.id, "name": "Cera+", "setting": "5" }]));

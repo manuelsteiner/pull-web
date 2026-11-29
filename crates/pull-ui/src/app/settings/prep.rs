@@ -32,7 +32,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>"Puck prep"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <p class="secondary lead">"Your prep tools and how you set them. A shot lists the steps in order; each new shot copies the steps of the bag's last shot, or of your last shot, so a settled routine needs no typing. Change it on a shot and the next ones follow."</p>
+            <p class="secondary lead">"Your prep tools and how you set them. A shot lists the steps in order; each new shot copies the steps of your last shot, whatever the bag, so a settled routine needs no typing. Change it on a shot and the next ones follow."</p>
 
             if !tools.is_empty() {
                 <section class="card">

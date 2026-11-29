@@ -167,22 +167,10 @@ impl Store {
         Ok(serde_json::to_string(&out).expect("serializes"))
     }
 
-    /// The steps a new shot starts with: the last shot of its bag, else the
-    /// last shot at all (`except` is the shot itself).
-    pub async fn default_prep(&self, bean_id: Option<&str>, except: &str) -> Result<String> {
-        if let Some(b) = bean_id {
-            let same: Option<String> = sqlx::query_scalar(
-                "SELECT prep FROM brews WHERE bean_id = ? AND id != ? AND deleted_at IS NULL
-                 ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
-            )
-            .bind(b)
-            .bind(except)
-            .fetch_optional(&self.pool)
-            .await?;
-            if let Some(p) = same {
-                return Ok(p);
-            }
-        }
+    /// The steps a new shot starts with: those of the last shot, whatever
+    /// the bag (prep is the routine and the gear, not the bean's). `except`
+    /// is the shot itself.
+    pub async fn default_prep(&self, except: &str) -> Result<String> {
         let last: Option<String> = sqlx::query_scalar(
             "SELECT prep FROM brews WHERE id != ? AND deleted_at IS NULL ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
         )

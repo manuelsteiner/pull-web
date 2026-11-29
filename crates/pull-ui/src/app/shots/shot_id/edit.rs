@@ -48,7 +48,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 data-secondary=(format!("{}{}", b.roaster_name.clone().unwrap_or_default(), if b.row.archived_at.is_some() { " · finished" } else { "" }))>(&b.row.name)</option>
                         }
                     </select>
-                    <span class="help">"Changing the bean keeps a grind or dose you typed."</span>
+                    <span class="help">"Changing the bean keeps a grind or dose you typed, and the prep."</span>
                 </div>
                 <div class="field-row">
                     <div class="field">

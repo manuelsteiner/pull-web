@@ -172,7 +172,7 @@ impl Store {
             Some(id) => self.defaults_for(id, &b.id).await?,
             None => (None, String::new()),
         };
-        let prep = self.default_prep(bean.as_deref(), &b.id).await?;
+        let prep = self.default_prep(&b.id).await?;
         let t = now();
         sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
@@ -236,12 +236,10 @@ impl Store {
                 Some(b) => self.defaults_for(b, id).await?,
                 None => (None, String::new()),
             };
-            let prep = self.default_prep(bean.as_deref(), id).await?;
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
                    dose_dg = CASE WHEN ? THEN dose_dg ELSE ? END,
                    grind = CASE WHEN ? THEN grind ELSE ? END,
-                   prep = CASE WHEN prep_set_by_hand = 1 THEN prep ELSE ? END,
                    updated_at = ? WHERE id = ?",
             )
             .bind(&bean)
@@ -249,7 +247,6 @@ impl Store {
             .bind(dose)
             .bind(grind_hand != 0)
             .bind(grind)
-            .bind(prep)
             .bind(now())
             .bind(id)
             .execute(&self.pool)
@@ -277,10 +274,6 @@ impl Store {
             Some(None) => Some((None, String::new())),
             None => None,
         };
-        let default_prep = match &e.bean_id {
-            Some(b) => Some(self.default_prep(b.as_deref(), id).await?),
-            None => None,
-        };
         let prep = match &e.prep {
             Some(p) => Some(self.clean_prep(p).await?),
             None => None,
@@ -290,13 +283,11 @@ impl Store {
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
                    dose_dg = CASE WHEN dose_set_by_hand = 1 THEN dose_dg ELSE ? END,
-                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END,
-                   prep = CASE WHEN prep_set_by_hand = 1 THEN prep ELSE ? END WHERE id = ?",
+                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?",
             )
             .bind(bean)
             .bind(dose)
             .bind(grind)
-            .bind(default_prep)
             .bind(id)
             .execute(&mut *tx)
             .await?;

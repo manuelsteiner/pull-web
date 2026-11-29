@@ -414,9 +414,9 @@ PATCH /api/v1/shots/{id}                {"prep": [{"tool_id", "setting"?}, …]}
 
 `setting` on a tool is its usual one: a step sent without a setting gets it.
 The hub knows nothing of prep, so a new shot (hub or phone) copies `prep`
-from the last shot of its bag, else from the last shot at all, like grind.
-Changing it on the latest shot carries forward to the next ones. A bean
-correction re-copies it, unless it was set by hand on that shot. Renaming a
+from the last shot, whatever the bag: prep is the routine and the gear, not
+the bean's (grind stays per bag). Changing it on the latest shot carries
+forward to the next ones; a bean correction leaves it alone. Renaming a
 tool changes the name on every shot (a `prep_tool` change in the feed);
 the shots keep their own settings. MCP: `list_prep_tools`, `puck_prep` on
 shots and in `update_shot`.
