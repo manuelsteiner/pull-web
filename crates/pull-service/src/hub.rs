@@ -38,6 +38,8 @@ pub struct StateBean {
     /// The espresso window in days after roasting, `[from, to]` inclusive;
     /// null without a degree. The hub counts days in its own time zone.
     pub rest_days: Option<[i64; 2]>,
+    /// The bag's latest shot (any source, not deleted), 0.1 s; null without one.
+    pub last_shot_ds: Option<i64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -166,6 +168,7 @@ impl Pull {
                 target_g: b.row.target_g,
                 added_at: b.row.created_at,
                 last_pulled_at: b.last_pulled_at,
+                last_shot_ds: b.last_shot_ds,
                 rest_days: b.row.roast_level.as_deref().and_then(pull_domain::roast::rest_days).map(|(f, t)| [f, t]),
                 roast_date: b.row.roast_date,
                 roast_level: b.row.roast_level,

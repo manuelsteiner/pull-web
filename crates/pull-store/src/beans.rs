@@ -45,6 +45,8 @@ pub struct Bean {
     pub cutout_id: Option<String>,
     pub cutout_sha: Option<String>,
     pub last_grind: Option<String>,
+    /// Duration of the bag's latest shot (any source, not deleted), 0.1 s.
+    pub last_shot_ds: Option<i64>,
 }
 
 /// Fields a client may set on a bag. `None` = leave as is (on update).
@@ -74,7 +76,9 @@ SELECT b.*, r.name AS roaster_name,
   (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_id,
   (SELECT i.sha256 FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_sha,
   (SELECT s.grind FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.grind != ''
-     ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 1) AS last_grind
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 1) AS last_grind,
+  (SELECT s.duration_ds FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS last_shot_ds
 FROM beans b LEFT JOIN roasters r ON r.id = b.roaster_id";
 
 fn check_date(d: &str) -> Result<()> {

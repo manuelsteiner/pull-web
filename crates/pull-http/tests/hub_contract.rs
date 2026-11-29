@@ -821,3 +821,36 @@ async fn the_state_carries_the_rest_window() {
     // The firmware's own parser still reads the state.
     assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
 }
+
+/// `last_shot_ds`: the bag's latest shot duration, any source, deleted ones
+/// skipped; null for a bag without shots.
+#[tokio::test]
+async fn the_state_carries_the_last_shot_duration() {
+    let t = setup().await;
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let empty = t.bean("Santa Bárbara", "Colombia, washed", 34).await;
+    let last = |v: &Value, id: &str| v["beans"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap()["last_shot_ds"].clone();
+    let state = || async {
+        let (s, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+        assert_eq!(s, 200);
+        serde_json::from_slice::<Value>(&body).unwrap()
+    };
+    assert_eq!(last(&state().await, &bag), Value::Null);
+    // Two hub shots: the later one counts.
+    let mut ids = Vec::new();
+    for (at, ds) in [(1790000000, 270), (1790003600, 305)] {
+        let (id, mut op) = shot(Some(&bag), Some(at), StoppedBy::Stopper);
+        if let Op::Create(r) = &mut op {
+            r.duration_ds = ds;
+        }
+        assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+        ids.push(id);
+    }
+    assert_eq!(last(&state().await, &bag), json!(305));
+    assert_eq!(last(&state().await, &empty), Value::Null);
+    // A deleted shot no longer counts.
+    t.pull.delete_shot(ids[1].as_str(), false, None).await.unwrap();
+    assert_eq!(last(&state().await, &bag), json!(270));
+    // The firmware's parser still reads the state.
+    assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
+}
