@@ -38,7 +38,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="wide-page">
             <a class="back" href=(format!("/settings/hubs/{hub}"))>icon(name: "back") (&h.name)</a>
             <div class="page-head">
-                <h1>(if log.reason == "crash" { "Crash log" } else { "Log" })</h1>
+                <h1>(match log.reason.as_str() { "crash" => "Crash log".to_owned(), "request" => "Log".to_owned(), other => format!("Log: {other}") })</h1>
                 <div class="head-actions">
                     <a class="pill" href=(href) download=(file)>icon(name: "download") <span class="lbl">"Download"</span></a>
                     <form method="post" action=(format!("/settings/hubs/{hub}/logs/{id}/delete")) data-confirm="Delete this log?">

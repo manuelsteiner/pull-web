@@ -233,8 +233,10 @@ impl Pull {
     /// `POST /hub/logs`: store the text (secrets this server knows blanked
     /// out). `reason`: `request` (answers "Get logs") or `crash`.
     pub async fn hub_upload_log(&self, hub: &Device, reason: &str, build: Option<i64>, uptime_ms: Option<i64>, body: &[u8]) -> Result<String> {
-        if !matches!(reason, "request" | "crash") {
-            return Err(Error::Invalid("X-Pull-Reason must be request or crash.".into()));
+        // request, crash, soak, …: a short lowercase word, shown as-is.
+        let ok = reason.len() <= 24 && reason.starts_with(|c: char| c.is_ascii_lowercase()) && reason.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+        if !ok {
+            return Err(Error::Invalid("X-Pull-Reason must match [a-z][a-z-]{0,23} (request, crash, soak, …).".into()));
         }
         if body.len() > MAX_LOG {
             return Err(Error::Invalid("Logs are 64 KB at most.".into()));

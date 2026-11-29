@@ -26,7 +26,7 @@ pub use error::ApiError;
 /// All machine routes. The web pages are added by the server as the fallback.
 pub fn router(pull: Pull) -> Router {
     Router::new()
-        .merge(hub::router())
+        .merge(hub::router(pull.clone()))
         .merge(updates::router())
         .merge(oauth::router(pull.clone()))
         .nest("/api/v1", api::router().merge(manage::router()).merge(firmware_api::router()))

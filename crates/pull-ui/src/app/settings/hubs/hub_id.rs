@@ -197,7 +197,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <span>(crate::ui::date_label(&tz, l.created_at)) ", " (crate::ui::hm(&tz, l.created_at))
                                         if l.reason == "crash" { " " <span class=(if l.seen_at.is_none() { "badge amber" } else { "badge" })>"Crash"</span> }
                                     </span>
-                                    <span class="secondary">(if l.reason == "crash" { "After a crash restart" } else { "On request" })
+                                    <span class="secondary">(match l.reason.as_str() { "crash" => "After a crash restart".to_owned(), "request" => "On request".to_owned(), other => other.to_owned() })
                                         if let Some(v) = log_versions.get(&l.id) { " · " (v) } " · " (logs::log_id::kb(l.size))</span>
                                 </span>
                                 icon(name: "next")

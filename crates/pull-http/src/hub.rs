@@ -17,8 +17,8 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::ApiError;
 
-pub fn router() -> Router<Pull> {
-    Router::new()
+pub fn router(pull: Pull) -> Router<Pull> {
+    let r = Router::new()
         .route("/hub/state", get(state))
         .route("/hub/shots", post(create_shot))
         .route("/hub/shots/{id}", patch(patch_shot))
@@ -26,7 +26,8 @@ pub fn router() -> Router<Pull> {
         .route("/hub/beans/{id}/image", get(bean_image))
         .route("/hub/pick", put(put_pick))
         .route("/hub/machine/pre-extraction", put(put_pre_extraction))
-        .route("/hub/logs", post(post_logs))
+        .route("/hub/logs", post(post_logs));
+    r.layer(axum::middleware::from_fn_with_state(pull, log_rejections))
 }
 
 /// A failed pre-extraction change: `{"error": code, "message"}` with 409
@@ -65,6 +66,25 @@ async fn put_pre_extraction(State(pull): State<Pull>, HubAuth(hub): HubAuth, bod
         Ok(v) => Json(v).into_response(),
         Err(e) => pre_error(e),
     }
+}
+
+/// Every 4xx on the hub API, with the hub's name, at WARN: a refused
+/// request leaves a trace (for log uploads also the reason and size).
+async fn log_rejections(State(pull): State<Pull>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let (method, path) = (req.method().clone(), req.uri().path().to_owned());
+    let token = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(|t| t.trim().to_owned());
+    let reason = req.headers().get("x-pull-reason").and_then(|v| v.to_str().ok()).map(|r| r.chars().take(40).collect::<String>());
+    let size = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let res = next.run(req).await;
+    let status = res.status().as_u16();
+    if (400..500).contains(&status) {
+        let hub = match &token {
+            Some(t) => pull.device_by_token(t).await.ok().flatten().filter(|d| d.kind() == DeviceKind::Hub).map(|d| d.name).unwrap_or_else(|| "unknown token".into()),
+            None => "no token".into(),
+        };
+        tracing::warn!(%method, %path, status, %hub, reason = reason.as_deref().unwrap_or("-"), size, "hub request refused");
+    }
+    res
 }
 
 /// The hub for `Authorization: Bearer <hub token>`, or a 401.

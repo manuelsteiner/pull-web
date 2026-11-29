@@ -652,7 +652,11 @@ async fn hub_logs() {
 
     // Refused: too big, unknown reason, no hub token.
     assert_eq!(post(vec![b'x'; 64 * 1024 + 1], "request").await.0, 413);
-    assert_eq!(post(b"x".to_vec(), "bored").await.0, 400);
+    assert_eq!(post(b"x".to_vec(), "soak test").await.0, 400, "a space");
+    assert_eq!(post(b"x".to_vec(), "Soak").await.0, 400, "upper case");
+    let (s, v) = post(b"soak run 3: 30 sessions".to_vec(), "soak").await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(t.pull.store().hub_log(v["id"].as_str().unwrap()).await.unwrap().unwrap().0.reason, "soak");
     let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
     let req = Request::post("/hub/logs").header("Authorization", format!("Bearer {phone}")).header("X-Pull-Reason", "request").body(Body::from("x")).unwrap();
     assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), 401);
@@ -662,7 +666,7 @@ async fn hub_logs() {
     for _ in 0..30 {
         statuses.push(post(b"x".to_vec(), "request").await.0);
     }
-    assert_eq!(statuses.iter().filter(|s| **s == 201).count(), 28, "2 were sent above");
+    assert_eq!(statuses.iter().filter(|s| **s == 201).count(), 27, "3 were stored above");
     assert_eq!(statuses.last(), Some(&429));
     assert_eq!(t.pull.store().hub_logs(&t.kitchen_id).await.unwrap().len(), 20);
 }
