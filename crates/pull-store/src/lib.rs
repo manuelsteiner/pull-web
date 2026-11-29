@@ -19,6 +19,7 @@ mod images;
 mod machines;
 mod oauth;
 mod owner;
+mod prep;
 mod push;
 mod signin;
 mod sync;
@@ -41,6 +42,7 @@ pub use images::{Image, NewImage};
 pub use machines::Machine;
 pub use signin::{OidcIdentity, PasskeyRow};
 pub use sync::Change;
+pub use prep::{MAX_STEPS, PrepEntry, PrepStep, PrepTool, prep_label};
 pub use push::PushSubscription;
 pub use oauth::{ACCESS_TTL, CODE_TTL, OAuthClient, OAuthCode, OAuthGrant, REFRESH_TTL, TokenPair};
 

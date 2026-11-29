@@ -56,6 +56,8 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/backflush", post(start_backflush))
         .route("/machines/{id}/wake-ups", post(add_wake_up))
         .route("/machines/{id}/wake-ups/{schedule}", delete(delete_wake_up))
+        .route("/prep-tools", get(prep_tools).post(create_prep_tool))
+        .route("/prep-tools/{id}", axum::routing::patch(update_prep_tool).delete(delete_prep_tool))
         .route("/stats", get(overview))
         .route("/stats/beans/{id}", get(bean_stats))
 }
@@ -205,6 +207,45 @@ async fn delete_image(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<St
 
 fn roaster_json(r: &pull_service::Roaster) -> Value {
     json!({ "id": r.id, "name": r.name, "url": r.url })
+}
+
+async fn prep_tools(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "prep_tools": pull.prep_tools().await?.iter().map(crate::api::prep_tool_json).collect::<Vec<_>>() })))
+}
+
+#[derive(Deserialize)]
+struct PrepToolBody {
+    name: String,
+    #[serde(default)]
+    setting: String,
+    #[serde(default)]
+    note: String,
+}
+
+async fn create_prep_tool(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<PrepToolBody>) -> Result<Response, ApiError> {
+    let t = pull.add_prep_tool(&b.name, &b.setting, &b.note).await?;
+    Ok((StatusCode::CREATED, Json(crate::api::prep_tool_json(&t))).into_response())
+}
+
+/// Any of name, setting, note; `archived: true|false` puts it away or back.
+async fn update_prep_tool(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let b = body_object(&v)?;
+    let cur = pull.prep_tool(&id).await?;
+    let text = |k: &str, cur: &str| -> Result<String, ApiError> { Ok(field::<String>(b, k)?.map(Option::unwrap_or_default).unwrap_or_else(|| cur.to_owned())) };
+    let (name, setting, note) = (text("name", &cur.name)?, text("setting", &cur.setting)?, text("note", &cur.note)?);
+    if (name.as_str(), setting.as_str(), note.as_str()) != (cur.name.as_str(), cur.setting.as_str(), cur.note.as_str()) {
+        pull.edit_prep_tool(&id, &name, &setting, &note).await?;
+    }
+    if let Some(Some(a)) = field::<bool>(b, "archived")? {
+        pull.archive_prep_tool(&id, a).await?;
+    }
+    Ok(Json(crate::api::prep_tool_json(&pull.prep_tool(&id).await?)))
+}
+
+/// Only a tool no shot used (409 otherwise: archive it).
+async fn delete_prep_tool(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_prep_tool(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn roasters(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {

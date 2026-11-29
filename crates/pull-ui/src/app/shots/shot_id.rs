@@ -17,12 +17,16 @@ use crate::{
 
 module_param!(pub shot_id: String else bad_request);
 
-pub fn source_label(s: Option<&str>) -> &'static str {
-    match s {
-        Some("paddle") => "Paddle",
-        Some("hub") => "Hub",
-        Some("phone") => "Phone",
-        _ => "Hub or paddle",
+/// How the shot ended. The hub only knows how it stopped (pull-hub's
+/// `stopped_by`: stopper, paddle, hub); `source` paddle/hub on a hub shot
+/// is that stop, not who started it.
+pub fn ended_label(source: Option<&str>, ended: Option<&str>) -> &'static str {
+    match (ended, source) {
+        (Some("auto"), _) => "Automatic",
+        (Some("manual"), Some("paddle")) => "Paddle",
+        (Some("manual"), Some("hub")) => "Hold to stop",
+        (Some("manual"), _) => "By hand",
+        _ => "–",
     }
 }
 
@@ -149,6 +153,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .map(|(i, o)| vec![(0.0, i as f64 / 10.0, "Water on", "on"), (i as f64 / 10.0, (i + o) as f64 / 10.0, "Pause", "pause")])
         .unwrap_or_default();
     let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
+    let prep = pull_store::prep_label(&s.prep());
     // Compare with the previous shot of the same bean, else pick one.
     let previous = match &s.bean_id {
         Some(b) => p.shots(&pull_store::ShotQuery { bean_id: Some(b.clone()), before: Some((s.when(), s.id.clone())), limit: 1 }).await?.into_iter().next(),
@@ -194,6 +199,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="card rows">
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
                     <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
+                    if !prep.is_empty() { <div class="r"><span class="l">"Puck prep"</span><span>(&prep)</span></div> }
                     <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
                     if let Some(pl) = &pre_label { <div class="r"><span class="l">"Pre-brew"</span><span>(pl)</span></div> }
                     if s.boiler_current_c.is_some() || s.boiler_target_c.is_some() {
@@ -205,8 +211,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if s.source.is_none() && s.device_id.is_none() {
                         <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
                     } else {
-                        <div class="r"><span class="l">"Started on"</span><span>(source_label(s.source.as_deref()))</span></div>
-                        <div class="r"><span class="l">"Ended"</span><span>(match s.ended.as_deref() { Some("manual") => "By hand", Some("auto") => "Automatic", _ => "–" })</span></div>
+                        // Only the phone knows who started a shot.
+                        if s.source.as_deref() == Some("phone") { <div class="r"><span class="l">"Started on"</span><span>"Phone"</span></div> }
+                        <div class="r"><span class="l">"Ended"</span><span>(ended_label(s.source.as_deref(), s.ended.as_deref()))</span></div>
                         <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
                     }
                 </div>

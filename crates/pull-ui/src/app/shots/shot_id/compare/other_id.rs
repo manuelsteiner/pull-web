@@ -164,6 +164,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         }
     };
     text("Grind", &a.grind, &b.grind, &mut rows);
+    let (pa, pbp) = (pull_store::prep_label(&a.prep()), pull_store::prep_label(&b.prep()));
+    text("Puck prep", &pa, &pbp, &mut rows);
     let pb = |s: &pull_store::Brew| s.pre_brew().map(|(i, o)| format!("{} + {} s", secs_label(i), secs_label(o))).unwrap_or_default();
     let (pba, pbb) = (pb(&a), pb(&b));
     text("Pre-brew", &pba, &pbb, &mut rows);

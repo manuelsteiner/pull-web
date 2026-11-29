@@ -367,6 +367,8 @@ A shot:
   "note": "sweeter than yesterday",
   "ratio": 2.01,
   "device": {"id": "x2k8…", "name": "kitchen", "kind": "hub"},
+  "prep": [{"tool_id": "w3d7t0o1l2a4b5c", "name": "WDT", "setting": ""},
+           {"tool_id": "d1s7r1b9t0r3a6e", "name": "Distributor", "setting": "4"}],
   "created_at": 1795150032,
   "updated_at": 1795150900
 }
@@ -392,6 +394,32 @@ POST /api/v1/shots
 
 The phone may include `rating`, `grind`, `dose_dg` and `note` in the first
 upload, since it is the only writer. Later corrections go through `PATCH`.
+
+### Puck prep (built 29 Nov)
+
+The owner's prep tools (a distributor with its setting, WDT, a tamper, a
+puck screen…) are one list for the machine, after Beanconqueror's
+preparation tools (there per brew method; pull-web has one machine). A shot
+carries `prep`: its steps in order, each a tool and the setting it was used
+with (`name` is the tool's current name). Usually one step, but any number
+up to 10.
+
+```
+GET  /api/v1/prep-tools                 {"prep_tools": [{"id", "name", "setting", "note", "archived_at", "shots"}]}   shots:read
+POST /api/v1/prep-tools                 {"name", "setting"?, "note"?} → 201        shots:write
+PATCH /api/v1/prep-tools/{id}           any of name, setting, note; "archived": true|false
+DELETE /api/v1/prep-tools/{id}          only a tool no shot used (409: archive it)
+PATCH /api/v1/shots/{id}                {"prep": [{"tool_id", "setting"?}, …]}   the whole list; [] or null clears
+```
+
+`setting` on a tool is its usual one: a step sent without a setting gets it.
+The hub knows nothing of prep, so a new shot (hub or phone) copies `prep`
+from the last shot of its bag, else from the last shot at all, like grind.
+Changing it on the latest shot carries forward to the next ones. A bean
+correction re-copies it, unless it was set by hand on that shot. Renaming a
+tool changes the name on every shot (a `prep_tool` change in the feed);
+the shots keep their own settings. MCP: `list_prep_tools`, `puck_prep` on
+shots and in `update_shot`.
 
 ### Finding a hub-saved shot
 
@@ -504,9 +532,9 @@ The phone fetches the changed entities (or `?include=1` inlines them).
 `op: "delete"` / `upsert` with `archived_at`.
 
 As built (26 Nov): each entity appears once, at its latest change. Entities
-are `bean`, `brew`, `roaster`, `hub`, `image`; `include=1` inlines `data` for
+are `bean`, `brew`, `roaster`, `hub`, `image`, `prep_tool`; `include=1` inlines `data` for
 upserts of beans (as `GET /beans/{id}`), brews (as `GET /shots/{id}`),
-roasters and images. Each change also has `at` and `device_id`. `limit`
+roasters, images and prep tools. Each change also has `at` and `device_id`. `limit`
 defaults to 500 (at most 1000).
 
 ### Events

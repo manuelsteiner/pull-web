@@ -6,6 +6,7 @@ pub mod hubs;
 pub mod keys;
 pub mod machines;
 pub mod pair;
+pub mod prep;
 
 use serde::Deserialize;
 use topcoat::{
@@ -39,6 +40,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
     let keys = p.store().api_keys().await?;
+    let prep_tools = p.prep_tools().await?;
     let connectors = p.store().connectors().await?;
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
     let mut crashed: Vec<Option<i64>> = Vec::new();
@@ -139,6 +141,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">"Add machine"</button></div>
                     </form>
                 </details>
+            </section>
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "shots") "Puck prep"</h2></div>
+                <ul class="list">
+                    <li>
+                        <a href="/settings/prep">
+                            <span class="what"><span>"Prep tools"</span>
+                                <span class="secondary">
+                                    if prep_tools.is_empty() { "Distributor, WDT, tamp… with their settings" }
+                                    (prep_tools.iter().filter(|t| t.archived_at.is_none()).map(|t| t.name.clone()).collect::<Vec<_>>().join(" · "))
+                                </span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
+                </ul>
             </section>
 
             <section class="card">

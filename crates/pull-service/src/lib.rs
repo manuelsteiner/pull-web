@@ -280,6 +280,30 @@ impl Pull {
         Ok(self.0.store.bean(id).await?)
     }
 
+    pub async fn prep_tools(&self) -> Result<Vec<pull_store::PrepTool>> {
+        Ok(self.0.store.prep_tools().await?)
+    }
+
+    pub async fn prep_tool(&self, id: &str) -> Result<pull_store::PrepTool> {
+        Ok(self.0.store.prep_tool(id).await?)
+    }
+
+    pub async fn add_prep_tool(&self, name: &str, setting: &str, note: &str) -> Result<pull_store::PrepTool> {
+        Ok(self.0.store.add_prep_tool(name, setting, note).await?)
+    }
+
+    pub async fn edit_prep_tool(&self, id: &str, name: &str, setting: &str, note: &str) -> Result<pull_store::PrepTool> {
+        Ok(self.0.store.edit_prep_tool(id, name, setting, note).await?)
+    }
+
+    pub async fn archive_prep_tool(&self, id: &str, archived: bool) -> Result<()> {
+        Ok(self.0.store.archive_prep_tool(id, archived).await?)
+    }
+
+    pub async fn delete_prep_tool(&self, id: &str) -> Result<()> {
+        Ok(self.0.store.delete_prep_tool(id).await?)
+    }
+
     pub async fn roasters(&self) -> Result<Vec<Roaster>> {
         Ok(self.0.store.roasters().await?)
     }

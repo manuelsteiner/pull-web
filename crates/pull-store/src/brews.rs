@@ -32,12 +32,19 @@ pub struct Brew {
     /// The coffee boiler at the pull, °C (from the hub).
     pub boiler_current_c: Option<f64>,
     pub boiler_target_c: Option<f64>,
+    /// The puck prep steps with the tools' names, as JSON (see [`Brew::prep`]).
+    pub prep_json: String,
 }
 
 impl Brew {
     /// `(in, out)` in 0.1 s, when the shot had pre-brewing.
     pub fn pre_brew(&self) -> Option<(i64, i64)> {
         Some((self.pre_brew_in_ds?, self.pre_brew_out_ds?))
+    }
+
+    /// The puck prep steps, in order.
+    pub fn prep(&self) -> Vec<crate::PrepStep> {
+        serde_json::from_str(&self.prep_json).unwrap_or_default()
     }
 
     /// Start time, or the server's receive time when the clock wasn't set.
@@ -77,6 +84,8 @@ pub struct BrewEdit {
     pub rating: Option<Option<i64>>,
     pub note: Option<String>,
     pub yield_dg: Option<Option<i64>>,
+    /// The whole list of steps, in order (empty: no prep).
+    pub prep: Option<Vec<crate::PrepEntry>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -90,7 +99,9 @@ pub struct ShotQuery {
 const SELECT: &str = "
 SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s.started_at, s.duration_ds, s.yield_dg,
   s.target_g, s.source, s.ended, s.dose_dg, s.grind, s.rating, s.note, s.device_id, d.name AS device_name, d.kind AS device_kind,
-  s.created_at, s.updated_at, s.deleted_at, s.pre_brew_in_ds, s.pre_brew_out_ds, s.boiler_current_c, s.boiler_target_c
+  s.created_at, s.updated_at, s.deleted_at, s.pre_brew_in_ds, s.pre_brew_out_ds, s.boiler_current_c, s.boiler_target_c,
+  (SELECT json_group_array(json_object('tool_id', j.value->>'tool', 'name', COALESCE(t.name, '?'), 'setting', COALESCE(j.value->>'setting', '')) ORDER BY j.key)
+     FROM json_each(s.prep) j LEFT JOIN prep_tools t ON t.id = j.value->>'tool') AS prep_json
 FROM brews s
 LEFT JOIN beans b ON b.id = s.bean_id
 LEFT JOIN roasters r ON r.id = b.roaster_id
@@ -161,11 +172,12 @@ impl Store {
             Some(id) => self.defaults_for(id, &b.id).await?,
             None => (None, String::new()),
         };
+        let prep = self.default_prep(bean.as_deref(), &b.id).await?;
         let t = now();
         sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
-               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&b.id)
         .bind(&bean)
@@ -188,6 +200,7 @@ impl Store {
         .bind(b.pre_brew.map(|p| p.1))
         .bind(b.boiler.and_then(|b| b.0))
         .bind(b.boiler.and_then(|b| b.1))
+        .bind(prep)
         .execute(&self.pool)
         .await?;
         self.change("brew", &b.id, "upsert", b.device_id.as_deref()).await?;
@@ -223,10 +236,12 @@ impl Store {
                 Some(b) => self.defaults_for(b, id).await?,
                 None => (None, String::new()),
             };
+            let prep = self.default_prep(bean.as_deref(), id).await?;
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
                    dose_dg = CASE WHEN ? THEN dose_dg ELSE ? END,
                    grind = CASE WHEN ? THEN grind ELSE ? END,
+                   prep = CASE WHEN prep_set_by_hand = 1 THEN prep ELSE ? END,
                    updated_at = ? WHERE id = ?",
             )
             .bind(&bean)
@@ -234,6 +249,7 @@ impl Store {
             .bind(dose)
             .bind(grind_hand != 0)
             .bind(grind)
+            .bind(prep)
             .bind(now())
             .bind(id)
             .execute(&self.pool)
@@ -261,16 +277,26 @@ impl Store {
             Some(None) => Some((None, String::new())),
             None => None,
         };
+        let default_prep = match &e.bean_id {
+            Some(b) => Some(self.default_prep(b.as_deref(), id).await?),
+            None => None,
+        };
+        let prep = match &e.prep {
+            Some(p) => Some(self.clean_prep(p).await?),
+            None => None,
+        };
         let mut tx = self.pool.begin().await?;
         if let (Some(bean), Some((dose, grind))) = (&e.bean_id, defaults) {
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
                    dose_dg = CASE WHEN dose_set_by_hand = 1 THEN dose_dg ELSE ? END,
-                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?",
+                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END,
+                   prep = CASE WHEN prep_set_by_hand = 1 THEN prep ELSE ? END WHERE id = ?",
             )
             .bind(bean)
             .bind(dose)
             .bind(grind)
+            .bind(default_prep)
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -288,6 +314,9 @@ impl Store {
                 return Err(pull_domain::Invalid::new("grind must be at most 40 characters").into());
             }
             sqlx::query("UPDATE brews SET grind = ?, grind_set_by_hand = 1 WHERE id = ?").bind(g.trim()).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(p) = prep {
+            sqlx::query("UPDATE brews SET prep = ?, prep_set_by_hand = 1 WHERE id = ?").bind(p).bind(id).execute(&mut *tx).await?;
         }
         if let Some(r) = e.rating {
             if let Some(v) = r {

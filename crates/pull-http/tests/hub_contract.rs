@@ -13,7 +13,7 @@ use pull_core::{
     queue::{Op, ShotId, ShotRecord, StoppedBy},
 };
 use pull_service::Pull;
-use pull_store::{BeanInput, BrewEdit, Store};
+use pull_store::{BeanInput, BrewEdit, PrepEntry, Store};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -733,4 +733,66 @@ async fn a_shot_keeps_its_boiler_reading() {
         assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 201, "{body}");
         assert_eq!(t.pull.shot(&sid).await.unwrap().boiler_current_c, want, "{body}");
     }
+}
+
+/// Puck prep: the hub sends none; a shot copies the steps of its bag's last
+/// shot, else of the last shot at all, so a routine set once carries on.
+#[tokio::test]
+async fn puck_prep_carries_forward() {
+    let t = setup().await;
+    let a = t.bean("Forever", "Peru & Guatemala, blend", 36).await;
+    let b = t.bean("Kigeyo", "Rwanda, washed", 38).await;
+    let dist = t.pull.add_prep_tool("Distributor", "4", "").await.unwrap();
+    let wdt = t.pull.add_prep_tool("WDT", "", "").await.unwrap();
+    assert!(t.pull.add_prep_tool("wdt", "", "").await.is_err(), "names are unique, any case");
+
+    let (first, op) = shot(Some(&a), Some(1790000000), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert!(t.pull.shot(first.as_str()).await.unwrap().prep().is_empty());
+    // WDT, then the distributor at its usual setting (an empty setting).
+    let steps = vec![PrepEntry { tool: wdt.id.clone(), setting: String::new() }, PrepEntry { tool: dist.id.clone(), setting: String::new() }];
+    let s = t.pull.edit_shot(first.as_str(), &BrewEdit { prep: Some(steps), ..Default::default() }, None).await.unwrap();
+    assert_eq!(pull_store::prep_label(&s.prep()), "WDT · Distributor 4");
+
+    // The next shot of the bag, and a shot of a bag with no shots yet, copy it.
+    let (second, op) = shot(Some(&a), Some(1790003600), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert_eq!(pull_store::prep_label(&t.pull.shot(second.as_str()).await.unwrap().prep()), "WDT · Distributor 4");
+    let (other, op) = shot(Some(&b), Some(1790007200), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert_eq!(pull_store::prep_label(&t.pull.shot(other.as_str()).await.unwrap().prep()), "WDT · Distributor 4");
+
+    // A new setting on the latest shot of bag A is what A's next shot gets.
+    t.pull.edit_shot(second.as_str(), &BrewEdit { prep: Some(vec![PrepEntry { tool: dist.id.clone(), setting: "5".into() }]), ..Default::default() }, None).await.unwrap();
+    let (third, op) = shot(Some(&a), Some(1790010800), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let third_shot = t.pull.shot(third.as_str()).await.unwrap();
+    assert_eq!(pull_store::prep_label(&third_shot.prep()), "Distributor 5");
+
+    // Renaming shows everywhere; the shot keeps its own setting.
+    t.pull.edit_prep_tool(&dist.id, "Cera+", "6", "").await.unwrap();
+    assert_eq!(pull_store::prep_label(&t.pull.shot(third.as_str()).await.unwrap().prep()), "Cera+ 5");
+    // A used tool is put away, not deleted; an unknown tool is refused.
+    assert!(t.pull.delete_prep_tool(&dist.id).await.is_err());
+    assert!(t.pull.edit_shot(third.as_str(), &BrewEdit { prep: Some(vec![PrepEntry { tool: "nope".into(), setting: String::new() }]), ..Default::default() }, None).await.is_err());
+    // An empty list clears it, and that carries forward too.
+    t.pull.edit_shot(third.as_str(), &BrewEdit { prep: Some(vec![]), ..Default::default() }, None).await.unwrap();
+    let (fourth, op) = shot(Some(&a), Some(1790014400), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert!(t.pull.shot(fourth.as_str()).await.unwrap().prep().is_empty());
+
+    // The API: shots carry it, PATCH sets it.
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (st, body) = t.req("GET", &format!("/api/v1/shots/{}", second.as_str()), Some(&phone), None).await;
+    assert_eq!(st, 200);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["prep"], json!([{ "tool_id": dist.id, "name": "Cera+", "setting": "5" }]));
+    let patch = json!({ "prep": [{ "tool_id": wdt.id }, { "tool_id": dist.id, "setting": "7" }] }).to_string();
+    let (st, body) = t.req("PATCH", &format!("/api/v1/shots/{}", fourth.as_str()), Some(&phone), Some(patch)).await;
+    assert_eq!(st, 200);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["prep"][1], json!({ "tool_id": dist.id, "name": "Cera+", "setting": "7" }));
+    let (st, body) = t.req("GET", "/api/v1/prep-tools", Some(&phone), None).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((st, v["prep_tools"].as_array().map(Vec::len)), (200, Some(2)));
 }

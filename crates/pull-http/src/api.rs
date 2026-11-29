@@ -91,6 +91,7 @@ async fn changes(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Change
                 "bean" => pull.bean(&c.entity_id).await.map(|b| bean_json(&b)).unwrap_or(Value::Null),
                 "brew" => pull.shot(&c.entity_id).await.map(|s| shot_json(&s)).unwrap_or(Value::Null),
                 "roaster" => pull.roaster(&c.entity_id).await.map(|r| json!({ "id": r.id, "name": r.name, "url": r.url })).unwrap_or(Value::Null),
+                "prep_tool" => pull.prep_tool(&c.entity_id).await.map(|t| prep_tool_json(&t)).unwrap_or(Value::Null),
                 "image" => pull
                     .image(&c.entity_id)
                     .await
@@ -207,6 +208,8 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
         (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"], true) => Access::Scopes(&["shots:read"]),
         (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
+        (["prep-tools"], true) => Access::Scopes(&["shots:read"]),
+        (["prep-tools", ..], false) => Access::Scopes(&["shots:write"]),
         (["changes"] | ["events"], true) => Access::Scopes(&["beans:read", "shots:read"]),
         (["hubs"], true) => Access::Scopes(&["hubs:read"]),
         (["hubs", _, "pick"], false) => Access::Scopes(&["hubs:write"]),
@@ -251,6 +254,7 @@ pub fn shot_json(s: &Brew) -> Value {
         "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind })),
         "pre_brew": s.pre_brew().map(|(i, o)| json!({ "in": i as f64 / 10.0, "out": o as f64 / 10.0 })),
         "boiler": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
+        "prep": s.prep(),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
 }
@@ -329,6 +333,22 @@ async fn match_shots(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Ma
     Ok(Json(json!({ "shots": list.iter().map(shot_json).collect::<Vec<_>>() })))
 }
 
+/// `"prep": [{"tool_id": "…", "setting": "4"}, …]` in order; `null` or
+/// `[]` clears it.
+pub(crate) fn prep_field(b: &serde_json::Map<String, Value>) -> Result<Option<Vec<pull_store::PrepEntry>>, ApiError> {
+    #[derive(Deserialize)]
+    struct Step {
+        tool_id: String,
+        #[serde(default)]
+        setting: String,
+    }
+    Ok(patch_field::<Vec<Step>>(b, "prep")?.map(|v| v.unwrap_or_default().into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting }).collect()))
+}
+
+pub fn prep_tool_json(t: &pull_store::PrepTool) -> Value {
+    json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots })
+}
+
 /// `null` clears, a missing key leaves it.
 fn patch_field<T: serde::de::DeserializeOwned>(b: &serde_json::Map<String, Value>, k: &str) -> Result<Option<Option<T>>, ApiError> {
     match b.get(k) {
@@ -348,6 +368,7 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         rating: patch_field(b, "rating")?,
         note: patch_field::<String>(b, "note")?.map(Option::unwrap_or_default),
         yield_dg: None,
+        prep: prep_field(b)?,
     };
     Ok(Json(shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?)))
 }
