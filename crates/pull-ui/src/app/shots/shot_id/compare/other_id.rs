@@ -164,8 +164,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         }
     };
     text("Grind", &a.grind, &b.grind, &mut rows);
-    let (pa, pbp) = (pull_store::prep_label(&a.prep()), pull_store::prep_label(&b.prep()));
-    text("Puck prep", &pa, &pbp, &mut rows);
+    // Puck prep gets its own cells (steps stacked, or once when the same);
+    // this row only marks its place.
+    let (prep_a, prep_b) = (a.prep(), b.prep());
+    let prep_same = prep_a == prep_b;
+    if !prep_a.is_empty() || !prep_b.is_empty() {
+        rows.push((PREP, String::new(), String::new(), if prep_same { "same".into() } else { String::new() }));
+    }
     let pb = |s: &pull_store::Brew| s.pre_brew().map(|(i, o)| format!("{} + {} s", secs_label(i), secs_label(o))).unwrap_or_default();
     let (pba, pbb) = (pb(&a), pb(&b));
     text("Pre-brew", &pba, &pbb, &mut rows);
@@ -203,11 +208,47 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <thead><tr><th scope="col"></th><th scope="col"><span class="swatch this"></span>"This"</th><th scope="col"><span class="swatch other"></span>"Other"</th><th scope="col">"Difference"</th></tr></thead>
                     <tbody>
                         for (label, va, vb, d) in &rows {
-                            <tr><th scope="row">(*label)</th><td>(va)</td><td>(vb)</td><td class="diff">(d)</td></tr>
+                            if *label == PREP {
+                                <tr><th scope="row">(*label)</th>
+                                    if prep_same {
+                                        <td colspan="2" class="wrap">prep_steps(steps: prep_a.clone())</td>
+                                    } else {
+                                        <td class="wrap">prep_steps(steps: prep_a.clone())</td>
+                                        <td class="wrap">prep_steps(steps: prep_b.clone())</td>
+                                    }
+                                    <td class="diff">(d)</td>
+                                </tr>
+                            } else {
+                                <tr><th scope="row">(*label)</th>
+                                    <td class=(if TEXT_ROWS.contains(label) { "wrap" } else { "" })>(va)</td>
+                                    <td class=(if TEXT_ROWS.contains(label) { "wrap" } else { "" })>(vb)</td>
+                                    <td class="diff">(d)</td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
             </section>
         </main>
+    })
+}
+
+const PREP: &str = "Puck prep";
+/// Rows whose values are words, so they may wrap (numbers stay whole).
+const TEXT_ROWS: [&str; 3] = ["Grind", "Pre-brew", "Bean"];
+
+/// A shot's prep steps, one per line, the setting muted; "–" for none.
+#[topcoat::view::component]
+async fn prep_steps(cx: &Cx, steps: Vec<pull_store::PrepStep>) -> Result<impl View> {
+    Ok(view! {
+        if steps.is_empty() {
+            "–"
+        } else {
+            <ol class="prep-list">
+                for st in &steps {
+                    <li><span>(&st.name)</span> if !st.setting.is_empty() { <span class="muted">(&st.setting)</span> }</li>
+                }
+            </ol>
+        }
     })
 }
