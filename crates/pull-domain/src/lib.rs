@@ -6,6 +6,7 @@
 pub mod curve;
 pub mod firmware;
 pub mod id;
+pub mod roast;
 pub mod rules;
 pub mod scopes;
 pub mod shot;

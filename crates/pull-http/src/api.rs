@@ -235,6 +235,8 @@ pub fn bean_json(b: &Bean) -> Value {
         "id": r.id, "name": r.name, "origin": r.origin,
         "roaster": b.roaster_name.as_ref().map(|n| json!({ "id": r.roaster_id, "name": n })),
         "target_g": r.target_g, "dose_dg": r.dose_dg, "roast_date": r.roast_date, "bag_g": r.bag_g,
+        "roast_level": r.roast_level,
+        "rest_days": r.roast_level.as_deref().and_then(pull_domain::roast::rest_days).map(|(f, t)| [f, t]),
         "url": r.url, "note": r.note, "archived_at": r.archived_at,
         "created_at": r.created_at, "updated_at": r.updated_at,
         "last_pulled_at": b.last_pulled_at, "shots": b.shots,

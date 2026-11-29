@@ -65,6 +65,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" placeholder="250"><span class="u">"g"</span></div>
                     </div>
                 </div>
+                crate::app::beans::roast_field(current: None, hint: None)
                 <div class="field">
                     <label for="url">"Shop page"</label>
                     <input id="url" name="url" type="url" placeholder="https://example.com/hartume">

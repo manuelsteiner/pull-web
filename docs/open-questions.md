@@ -41,6 +41,11 @@ phone's FF11 write.
 
 ## Later (notes, not questions)
 
+- **Grind suggestion per bean.** Open: how to tell a deliberate change
+  (dialling in, taste) from drift; what counts as within margin; whether to
+  suggest only finer/coarser or real clicks.
+- **Export** of beans and shots (CSV, maybe Beanconqueror's format).
+
 - **Firmware update files on the web** (built 27 Nov, Settings → Firmware): upload signed releases, see what
   each channel serves, promote dev to stable; maybe serve them from pull-web
   instead of the separate update host. The signing key stays off the server.

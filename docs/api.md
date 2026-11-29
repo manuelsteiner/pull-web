@@ -17,7 +17,7 @@ ids 15 characters `[a-z0-9]`.
 
 | Route | pull-web notes |
 |---|---|
-| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. |
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive; null without a degree). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). **Added 28 Nov:** optional `pre_brew` `{"in": 1.5, "out": 3.0}` (seconds: pump on, then the pause, as the server last read the machine's pre-brewing; left out when off). Stored on the shot (`pre_brew` in the phone API, `pre_brew_s` in MCP). Each part 0–60 s; a malformed one is logged and dropped, never a 400 (the queue would lose the shot). `duration_ds` is unchanged (pre-brewing included). **Added 29 Nov:** optional `boiler` `{"current": 92.5, "target": 93.0}` (°C, the Micra's coffee boiler at the pull: its last reading from at most 30 s before, machine on; either part may be null), stored on the shot (`boiler` in the phone API, `boiler_c` in MCP, "Boiler 92.5 °C (target 93.0)" on the shot page); a malformed one is logged and dropped, never a 400. Unknown fields in the body are ignored (never a 400). |
 | `PATCH /hub/shots/{id}` | `bean_id` and/or `yield_dg`; `200 {"id", "bean_missing"}`, `400`, `404` when the id is not one this hub saved (`device_id`). **Weight curve (27 Nov):** `samples: [[t_ds, w_dg], …]` (ShotStopper shot clock in 0.1 s, weight in 0.1 g signed, pre-tare samples dropped, ~10 Hz, 2–3000 samples, `t` non-decreasing and at most duration + 10 s, `w` −100.0…2000.0 g) and `samples_total` (samples the ShotStopper produced, ≥ the count sent). The hub sends it as its own queued PATCH after the POST; `POST /hub/shots` takes the same fields. A stored curve replaces the old one. A bad curve is never a 400 (the queue would drop the op): the answer gets `"samples_ignored": true` and the shot is unchanged; a good one `"samples_ignored": false`; no `samples`, no field. |
@@ -293,6 +293,8 @@ A bean as the phone sees it (made-up data):
   "target_g": 40,
   "dose_dg": 180,
   "roast_date": "2026-11-10",
+  "roast_level": "light",
+  "rest_days": [10, 21],
   "bag_g": 250,
   "url": "https://example.com/hartume",
   "note": "",
@@ -309,7 +311,13 @@ A bean as the phone sees it (made-up data):
 }
 ```
 
-`shots_left` and `last_grind` are derived (null when unknown). The phone's
+`shots_left` and `last_grind` are derived (null when unknown).
+`roast_level` is `light`, `medium`, `dark` or null (not set: no resting
+window); PATCH it like the other fields. `rest_days` is the espresso window
+in days after roasting, `[from, to]` inclusive, from the degree (null
+without one): light 10–21, medium 7–14, dark 3–10, after Simon & Bearns'
+espresso resting guidance (see `pull_domain::roast` for the sources). Before
+`from` the bag is resting, after `to` past its best. The phone's
 bean picker needs exactly these: name, roaster, days off roast (from
 `roast_date`), shots left, target, cutout thumbnail.
 

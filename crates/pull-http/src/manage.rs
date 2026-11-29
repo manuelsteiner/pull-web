@@ -87,6 +87,7 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         bag_g: field(b, "bag_g")?,
         url: field(b, "url")?,
         note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
+        roast_level: field(b, "roast_level")?,
     })
 }
 

@@ -25,6 +25,8 @@ pub struct BeanForm {
     pub url: String,
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub roast_level: String,
 }
 
 fn opt(s: &str) -> Option<String> {
@@ -62,6 +64,29 @@ impl BeanForm {
             bag_g: Some(parse_int(&self.bag_g, "Bag size")?),
             url: Some(opt(&self.url)),
             note: Some(self.note.trim().to_owned()),
+            roast_level: Some(opt(&self.roast_level)),
         })
     }
+}
+
+/// The roast degree select; `hint` is a degree the bag's words name, offered
+/// but not set.
+#[topcoat::view::component]
+pub async fn roast_field(cx: &topcoat::context::Cx, current: Option<String>, hint: Option<&'static str>) -> topcoat::Result<impl topcoat::view::View> {
+    let hint_label = hint.and_then(pull_domain::roast::level_label).map(str::to_lowercase);
+    Ok(topcoat::view::view! {
+        <div class="field">
+            <label for="roast_level">"Roast"</label>
+            <select id="roast_level" name="roast_level">
+                <option value="" selected=(current.is_none())>"Not set"</option>
+                for (k, l) in pull_domain::roast::LEVELS {
+                    <option value=(k) selected=(current.as_deref() == Some(k))>(l)</option>
+                }
+            </select>
+            <span class="help">
+                if let Some(h) = &hint_label { "The description says " (h) " roast; pick it if that's right. " }
+                "Sets the resting window for espresso; leave it unset to show none."
+            </span>
+        </div>
+    })
 }

@@ -31,6 +31,13 @@ pub struct StateBean {
     pub added_at: i64,
     pub last_pulled_at: Option<i64>,
     pub image: Option<String>,
+    /// YYYY-MM-DD, or null.
+    pub roast_date: Option<String>,
+    /// light, medium, dark, or null (no window).
+    pub roast_level: Option<String>,
+    /// The espresso window in days after roasting, `[from, to]` inclusive;
+    /// null without a degree. The hub counts days in its own time zone.
+    pub rest_days: Option<[i64; 2]>,
 }
 
 #[derive(Clone, Serialize)]
@@ -159,6 +166,9 @@ impl Pull {
                 target_g: b.row.target_g,
                 added_at: b.row.created_at,
                 last_pulled_at: b.last_pulled_at,
+                rest_days: b.row.roast_level.as_deref().and_then(pull_domain::roast::rest_days).map(|(f, t)| [f, t]),
+                roast_date: b.row.roast_date,
+                roast_level: b.row.roast_level,
             })
             .collect();
         let pick = hub.pick_bean_id.clone().map(|bean_id| StatePick { bean_id, at: hub.pick_at });

@@ -797,3 +797,27 @@ async fn puck_prep_carries_forward() {
     let v: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!((st, v["prep_tools"].as_array().map(Vec::len)), (200, Some(2)));
 }
+
+/// Roast degree: the hub gets the roast date, the degree and the espresso
+/// window in days (it counts days in its own zone); none without a degree.
+#[tokio::test]
+async fn the_state_carries_the_rest_window() {
+    let t = setup().await;
+    let light = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let plain = t.bean("Santa Bárbara", "Colombia, washed", 34).await;
+    t.pull
+        .update_bean(&light, &BeanInput { roast_date: Some(Some("2026-11-20".into())), roast_level: Some(Some("light".into())), ..Default::default() }, None)
+        .await
+        .unwrap();
+    assert!(t.pull.update_bean(&plain, &BeanInput { roast_level: Some(Some("blonde".into())), ..Default::default() }, None).await.is_err());
+    let (s, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    assert_eq!(s, 200);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let bean = |id: &str| v["beans"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap().clone();
+    assert_eq!(bean(&light)["roast_level"], "light");
+    assert_eq!(bean(&light)["roast_date"], "2026-11-20");
+    assert_eq!(bean(&light)["rest_days"], json!([10, 21]));
+    assert_eq!(bean(&plain)["rest_days"], Value::Null);
+    // The firmware's own parser still reads the state.
+    assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
+}

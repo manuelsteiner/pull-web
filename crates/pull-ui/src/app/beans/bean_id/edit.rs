@@ -76,6 +76,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" value=(r.bag_g.map(|v| v.to_string()).unwrap_or_default())><span class="u">"g"</span></div>
                             </div>
                         </div>
+                        crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin, r.note)) } else { None })
                         <div class="field">
                             <label for="url">"Shop page"</label>
                             <input id="url" name="url" type="url" value=(r.url.clone().unwrap_or_default())>

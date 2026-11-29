@@ -92,6 +92,7 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
                     bag_g: Some(Some(bag)),
                     url: Some(Some(format!("https://example.com/{}", name.to_lowercase().replace(' ', "-")))),
                     note: Some(String::new()),
+                    roast_level: Some(Some(["light", "medium", "dark"][i % 3].into())),
                 },
                 None,
             )

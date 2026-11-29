@@ -126,6 +126,14 @@ fn opt_date(tz: &Tz, t: Option<i64>) -> Value {
     t.map(|t| json!(date(tz, t))).unwrap_or(Value::Null)
 }
 
+/// Where the bag is in its espresso window, or null.
+fn rest_json(level: Option<&str>, roast_date: Option<&str>, today: i64) -> Value {
+    let Some(level) = level else { return Value::Null };
+    let (Some(days), Some((from, to))) = (roast_date.and_then(|d| pull_domain::rules::days_off_roast(d, today)), pull_domain::roast::rest_days(level)) else { return Value::Null };
+    let Some(r) = pull_domain::roast::rest(level, days) else { return Value::Null };
+    json!({ "state": r.key(), "label": r.label(), "window_days": [from, to] })
+}
+
 fn bean_json(b: &Bean, tz: &Tz) -> Value {
     let r = &b.row;
     let today = tz.day(pull_service::now());
@@ -136,6 +144,8 @@ fn bean_json(b: &Bean, tz: &Tz) -> Value {
         "origin": r.origin,
         "roast_date": r.roast_date,
         "days_off_roast": r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)),
+        "roast_level": r.roast_level,
+        "rest": rest_json(r.roast_level.as_deref(), r.roast_date.as_deref(), today),
         "bag_g": r.bag_g,
         "target_g": r.target_g,
         "dose_g": dg(r.dose_dg),
@@ -230,6 +240,9 @@ pub struct BeanFields {
     pub dose_g: Option<f64>,
     /// YYYY-MM-DD; "" clears it.
     pub roast_date: Option<String>,
+    /// light, medium or dark; "" clears it. Only what the roaster states
+    /// (ask the user when unsure); it sets the resting window.
+    pub roast_level: Option<String>,
     /// Bag size in grams (like 250); 0 clears it.
     pub bag_g: Option<i64>,
     /// The shop page; "" clears it.
@@ -253,6 +266,7 @@ impl BeanFields {
             bag_g: self.bag_g.map(|g| (g > 0).then_some(g)),
             url: clearable(&self.url),
             note: self.note.clone(),
+            roast_level: clearable(&self.roast_level),
         })
     }
 }

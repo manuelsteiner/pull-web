@@ -258,6 +258,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some(n) if n >= 0 => format!("{d} · {n} days ago"),
         _ => d,
     });
+    // "Light" and where the bag is in its espresso window, if a degree is set.
+    let roast: Option<(String, Option<(String, &'static str)>)> = r.roast_level.as_deref().and_then(|l| {
+        let label = pull_domain::roast::level_label(l)?.to_owned();
+        let state = r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0).and_then(|d| pull_domain::roast::rest(l, d)).map(|st| {
+            let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot" };
+            (st.label(), dot)
+        });
+        Some((label, state))
+    });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     let tag = if b.shots == 0 { "New bag" } else { "" };
     Ok(view! {
@@ -307,6 +316,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="rows">
                             if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>(rd)</span></div> }
+                            if let Some((level, state)) = &roast {
+                                <div class="r"><span class="l">"Roast"</span><span>
+                                    (level)
+                                    if let Some((label, dot)) = state { " · " <span class=(*dot) aria-hidden="true"></span>(label) }
+                                </span></div>
+                            }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
                             if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }

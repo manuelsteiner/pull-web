@@ -25,6 +25,8 @@ pub struct BeanRow {
     pub url: Option<String>,
     pub note: String,
     pub archived_at: Option<i64>,
+    /// light, medium or dark (pull_domain::roast); None: not set.
+    pub roast_level: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -58,6 +60,8 @@ pub struct BeanInput {
     pub bag_g: Option<Option<i64>>,
     pub url: Option<Option<String>>,
     pub note: Option<String>,
+    /// light, medium, dark; `Some(None)` clears it.
+    pub roast_level: Option<Option<String>>,
 }
 
 const BEAN_SELECT: &str = "
@@ -111,6 +115,11 @@ fn validate(i: &BeanInput) -> Result<()> {
     }
     if let Some(Some(d)) = &i.roast_date {
         check_date(d)?;
+    }
+    if let Some(Some(l)) = &i.roast_level
+        && !pull_domain::roast::is_level(l)
+    {
+        return Err(Invalid::new("roast level must be light, medium or dark").into());
     }
     if let Some(n) = &i.note
         && n.chars().count() > 2000
@@ -249,8 +258,8 @@ impl Store {
         let id = pull_domain::new_id();
         let t = now();
         sqlx::query(
-            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(name)
@@ -264,6 +273,7 @@ impl Store {
         .bind(i.note.as_deref().unwrap_or(""))
         .bind(t)
         .bind(t)
+        .bind(i.roast_level.clone().flatten())
         .execute(&self.pool)
         .await?;
         self.change("bean", &id, "upsert", device).await?;
@@ -278,8 +288,8 @@ impl Store {
             None => cur.roaster_id.clone(),
         };
         sqlx::query(
-            "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?
-             WHERE id = ?",
+            "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?,
+               roast_level = ? WHERE id = ?",
         )
         .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
         .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
@@ -291,6 +301,7 @@ impl Store {
         .bind(i.url.clone().unwrap_or(cur.url))
         .bind(i.note.as_deref().unwrap_or(&cur.note))
         .bind(now())
+        .bind(i.roast_level.clone().unwrap_or(cur.roast_level))
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -325,6 +336,7 @@ impl Store {
             bag_g: Some(b.row.bag_g),
             url: Some(b.row.url),
             note: Some(b.row.note),
+            roast_level: Some(b.row.roast_level),
         };
         self.create_bean(&input, device).await
     }
