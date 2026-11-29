@@ -153,7 +153,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .map(|(i, o)| vec![(0.0, i as f64 / 10.0, "Water on", "on"), (i as f64 / 10.0, (i + o) as f64 / 10.0, "Pause", "pause")])
         .unwrap_or_default();
     let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
-    let prep = pull_store::prep_label(&s.prep());
+    let prep = s.prep();
     // Compare with the previous shot of the same bean, else pick one.
     let previous = match &s.bean_id {
         Some(b) => p.shots(&pull_store::ShotQuery { bean_id: Some(b.clone()), before: Some((s.when(), s.id.clone())), limit: 1 }).await?.into_iter().next(),
@@ -199,7 +199,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="card rows">
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
                     <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
-                    if !prep.is_empty() { <div class="r"><span class="l">"Puck prep"</span><span>(&prep)</span></div> }
+                    if !prep.is_empty() {
+                        <div class="r r-top"><span class="l">"Puck prep"</span>
+                            <ol class="prep-list">
+                                for st in &prep {
+                                    <li><span>(&st.name)</span> if !st.setting.is_empty() { <span class="muted">(&st.setting)</span> }</li>
+                                }
+                            </ol>
+                        </div>
+                    }
                     <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
                     if let Some(pl) = &pre_label { <div class="r"><span class="l">"Pre-brew"</span><span>(pl)</span></div> }
                     if s.boiler_current_c.is_some() || s.boiler_target_c.is_some() {
