@@ -18,6 +18,9 @@ mod machines;
 pub mod lamarzocco;
 mod pre_extraction;
 mod machine_cloud;
+mod care;
+pub use care::{CareDue, CareState};
+pub use pull_store::{CareAdded, CareEntry, NewCare};
 mod firmware;
 
 use std::{path::Path, sync::Arc};

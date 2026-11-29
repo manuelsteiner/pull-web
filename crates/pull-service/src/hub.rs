@@ -53,6 +53,8 @@ pub struct StateMachine {
     /// Pre-brewing / pre-infusion through La Marzocco's cloud; null
     /// without a La Marzocco login (see `pre_extraction::view`).
     pub pre_extraction: Option<Value>,
+    /// When a backflush is due (crate::care); kinds without an interval left out.
+    pub care: crate::CareState,
 }
 
 impl std::fmt::Debug for StateMachine {
@@ -175,10 +177,14 @@ impl Pull {
             })
             .collect();
         let pick = hub.pick_bean_id.clone().map(|bean_id| StatePick { bean_id, at: hub.pick_at });
-        let machine = self.hub_machine(hub.machine_id.as_deref()).await?.map(|m| {
-            let pre_extraction = crate::pre_extraction::view(&m);
-            StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token, pre_extraction }
-        });
+        let machine = match self.hub_machine(hub.machine_id.as_deref()).await? {
+            Some(m) => {
+                let pre_extraction = crate::pre_extraction::view(&m);
+                let care = self.care_state(&m).await?;
+                Some(StateMachine { id: m.id, name: m.name, model: m.model, serial: m.serial, ble_token: m.ble_token, pre_extraction, care })
+            }
+            None => None,
+        };
         let mut st = HubState { version: String::new(), server_time: 0, tz_offset_s: hub.tz_offset_s, tz: hub.tz, beans, pick, machine, logs_wanted: hub.logs_wanted };
         let mut v = serde_json::to_value(&st).map_err(|e| Error::Internal(e.to_string()))?;
         if let Some(o) = v.as_object_mut() {

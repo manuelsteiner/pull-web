@@ -26,7 +26,8 @@ pub fn router(pull: Pull) -> Router<Pull> {
         .route("/hub/beans/{id}/image", get(bean_image))
         .route("/hub/pick", put(put_pick))
         .route("/hub/machine/pre-extraction", put(put_pre_extraction))
-        .route("/hub/logs", post(post_logs));
+        .route("/hub/logs", post(post_logs))
+        .route("/hub/care", post(post_care));
     r.layer(axum::middleware::from_fn_with_state(pull, log_rejections))
 }
 
@@ -238,6 +239,16 @@ async fn events(State(pull): State<Pull>, HubAuth(hub): HubAuth) -> Response {
 
 /// `POST /hub/logs`: the hub's recent log text (text/plain, 64 KB at most),
 /// on request (`logs_wanted` in the state) or after a crash restart.
+/// A cleaning run the hub finished (flush, backflush, detergent backflush).
+/// Idempotent per id, like shots: 201 new, 200 again.
+async fn post_care(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Response, ApiError> {
+    let body = json_body(body).await?;
+    Ok(match pull.hub_care(&hub, &body).await? {
+        pull_service::CareAdded::New(id) => (StatusCode::CREATED, Json(json!({ "id": id, "created": true }))).into_response(),
+        pull_service::CareAdded::Again(id) => (StatusCode::OK, Json(json!({ "id": id, "created": false }))).into_response(),
+    })
+}
+
 async fn post_logs(State(pull): State<Pull>, HubAuth(hub): HubAuth, headers: HeaderMap, body: Bytes) -> Response {
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(str::trim).map(str::to_owned);
     if body.len() > pull_service::MAX_LOG {

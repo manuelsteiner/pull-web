@@ -219,6 +219,8 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["stats"] | ["stats", "beans", _], true) => Access::Scopes(&["stats:read"]),
         (["machines"] | ["machines", _, "settings"] | ["machines", _, "pre-extraction"], true) => Access::Scopes(&["machine:read"]),
         (["machines", _, "settings" | "pre-extraction" | "backflush" | "wake-ups"] | ["machines", _, "wake-ups", _], false) => Access::Scopes(&["machine:write"]),
+        (["machines", _, "care"], true) => Access::Scopes(&["machine:read"]),
+        (["machines", _, "care"] | ["machines", _, "care", _], false) => Access::Scopes(&["machine:write"]),
         // Devices, pairing, hub tokens, settings, the BLE token, the La
         // Marzocco login, adding or removing machines: the app only.
         _ => Access::Phone,

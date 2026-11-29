@@ -25,6 +25,13 @@ pub struct Machine {
     pub lm_read_at: Option<i64>,
     /// What La Marzocco reports besides pre-brewing (JSON, secrets removed).
     pub lm_overview: Option<String>,
+    /// shots or days; both care intervals use it.
+    pub care_unit: String,
+    /// Backflush / detergent backflush every N units; None: not tracked.
+    pub backflush_every: Option<i64>,
+    pub detergent_every: Option<i64>,
+    /// Counting starts here while nothing was logged (None: created_at).
+    pub care_from: Option<i64>,
 }
 
 impl std::fmt::Debug for Machine {
@@ -43,7 +50,7 @@ impl std::fmt::Debug for Machine {
     }
 }
 
-const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at, lm_overview";
+const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at, lm_overview, care_unit, backflush_every, detergent_every, care_from";
 
 impl Store {
     pub async fn machines(&self) -> Result<Vec<Machine>> {

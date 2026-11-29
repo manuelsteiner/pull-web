@@ -142,7 +142,12 @@ impl Pull {
             }
             ov.insert("details_at".into(), json!(now));
         }
-        let _ = self.store().set_machine_lm_overview(&m.id, &Value::Object(ov).to_string()).await;
+        let ov = Value::Object(ov);
+        let last_backflush = widget(&ov, "CMBackFlush").and_then(|b| b["lastCleaningStartTime"].as_i64()).map(|ms| ms / 1000).filter(|t| *t > 1_600_000_000);
+        let _ = self.store().set_machine_lm_overview(&m.id, &ov.to_string()).await;
+        if let Some(at) = last_backflush {
+            self.note_machine_backflush(&m.id, at).await;
+        }
     }
 }
 

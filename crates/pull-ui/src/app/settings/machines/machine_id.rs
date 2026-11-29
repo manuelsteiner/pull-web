@@ -41,6 +41,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .map(|h| h.name)
         .collect();
     let has_token = m.ble_token.is_some();
+    // Care: the due state per kind, and the log.
+    let care = p.care_state(&m).await?;
+    let care_rows: Vec<(&'static str, &'static str, pull_service::CareDue)> =
+        [("backflush", "Backflush", care.backflush.clone()), ("detergent", "Detergent backflush", care.detergent.clone())].into_iter().filter_map(|(k, l, d)| d.map(|d| (k, l, d))).collect();
+    let care_log = p.care_log(&id, 20).await?;
+    let unit = m.care_unit.clone();
+    let now_local = {
+        let t = pull_service::now();
+        let (y, mo, d) = pull_domain::rules::civil_from_days(tz.day(t));
+        let (h, mi) = tz.hm(t);
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}")
+    };
     let pe = pull_service::pre_extraction_view(&m);
     let lm_err: Option<String> = pe.as_ref().and_then(|v| v["error"].as_str().map(str::to_owned));
     let mode = pe.as_ref().and_then(|v| v["mode"].as_str().map(str::to_owned));
@@ -374,6 +386,93 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
+            <section class="card care">
+                <div class="section-head"><h2>"Care"</h2><span class="secondary">"Counted in " (&unit)</span></div>
+                if care_rows.is_empty() {
+                    <p class="secondary">"No backflush interval set."</p>
+                }
+                for (kind, label, d) in &care_rows {
+                    <div class="care-due">
+                        <span class="what"><span>(*label)</span>
+                            <span class=(if d.due { "due" } else { "secondary" })>(care_hint(d))</span>
+                        </span>
+                        <form method="post" action=(format!("{}/care-add", here(&id)))>
+                            <input type="hidden" name="kind" value=(*kind)>
+                            <button class="pill small" type="submit">icon(name: "check") "Done now"</button>
+                        </form>
+                    </div>
+                }
+                if !care_log.is_empty() {
+                    <ul class="list care-log">
+                        for e in &care_log {
+                            <li class="row">
+                                <span class="what">
+                                    <span>(pull_domain::care::kind_label(&e.kind))</span>
+                                    <span class="secondary">(date_label(&tz, e.at)) " · " (care_source(e)) if let Some(c) = e.cycles { " · " (c) " cycles" } if !e.note.is_empty() { " · " (&e.note) }</span>
+                                </span>
+                                if e.source == "machine" && e.kind == "backflush" {
+                                    <form method="post" action=(format!("{}/care-kind", here(&id)))>
+                                        <input type="hidden" name="entry" value=(&e.id)>
+                                        <input type="hidden" name="kind" value="detergent">
+                                        <button class="pill small" type="submit" title="The machine's program ran with detergent">"Was detergent"</button>
+                                    </form>
+                                }
+                                <form method="post" action=(format!("{}/care-delete", here(&id))) data-confirm="Delete this entry?">
+                                    <input type="hidden" name="entry" value=(&e.id)>
+                                    <button class="icon-btn" type="submit" aria-label="Delete entry">icon(name: "trash")</button>
+                                </form>
+                            </li>
+                        }
+                    </ul>
+                }
+                <details class="add">
+                    <summary class="pill small">icon(name: "plus") "Log care"</summary>
+                    <form class="form" method="post" action=(format!("{}/care-add", here(&id)))>
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="care-kind">"What"</label>
+                                <select id="care-kind" name="kind">
+                                    for (k, l) in pull_domain::care::KINDS { <option value=(k)>(l)</option> }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="care-at">"When"</label>
+                                <input id="care-at" name="at" type="datetime-local" value=(&now_local) max=(&now_local)>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="care-note">"Note"</label>
+                            <input id="care-note" name="note" maxlength="500" placeholder="New filter cartridge">
+                        </div>
+                        <div class="actions"><button class="pill main" type="submit">"Log"</button></div>
+                    </form>
+                </details>
+                <details class="add">
+                    <summary class="pill small">icon(name: "settings") "Intervals"</summary>
+                    <form class="form" method="post" action=(format!("{}/care-settings", here(&id)))>
+                        <div class="field">
+                            <label for="care-unit">"Count in"</label>
+                            <select id="care-unit" name="unit">
+                                <option value="shots" selected=(unit == "shots")>"Shots"</option>
+                                <option value="days" selected=(unit == "days")>"Days"</option>
+                            </select>
+                        </div>
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="care-bf">"Backflush every"</label>
+                                <input id="care-bf" name="backflush_every" inputmode="numeric" value=(m.backflush_every.map(|v| v.to_string()).unwrap_or_default())>
+                            </div>
+                            <div class="field">
+                                <label for="care-dt">"Detergent every"</label>
+                                <input id="care-dt" name="detergent_every" inputmode="numeric" value=(m.detergent_every.map(|v| v.to_string()).unwrap_or_default())>
+                            </div>
+                        </div>
+                        <span class="help">"Home defaults: 20 and 60 shots, or 7 and 21 days. Switching the unit with the numbers unchanged takes that unit's defaults. Empty: not tracked."</span>
+                        <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                    </form>
+                </details>
+            </section>
+
             <section class="card rows">
                 <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
                 <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
@@ -657,6 +756,125 @@ pub async fn set_plumb(cx: &Cx, Form(f): Form<OnForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let on = f.on == "true";
     apply(cx, pull_service::MachineChange { plumb_in: Some(on), ..Default::default() }, if on { "Plumb-in on" } else { "Plumb-in off" }).await
+}
+
+/// "Due · 52 shots since the last", "In 8 shots", as on the hub.
+fn care_hint(d: &pull_service::CareDue) -> String {
+    let n = |v: i64| format!("{v} {}", if v == 1 { d.unit.trim_end_matches('s').to_owned() } else { d.unit.clone() });
+    if d.due {
+        if d.last_at.is_some() { format!("Due · {} since the last", n(d.since)) } else { format!("Due · {} since tracking began", n(d.since)) }
+    } else {
+        format!("In {}", n(d.left))
+    }
+}
+
+fn care_source(e: &pull_service::CareEntry) -> String {
+    match e.source.as_str() {
+        "hub" => e.device_name.clone().map(|n| format!("hub {n}")).unwrap_or_else(|| "hub".into()),
+        "machine" => "the machine's program".into(),
+        "app" => "the app".into(),
+        _ => "by hand".into(),
+    }
+}
+
+/// "2026-11-29T21:05" in the server's zone → unix s.
+fn local_input(tz: &pull_domain::tz::Tz, v: &str) -> Option<i64> {
+    let (d, t) = v.trim().split_once('T')?;
+    let mut ymd = d.split('-').map(|x| x.parse::<i64>().ok());
+    let (y, mo, dd) = (ymd.next()??, ymd.next()??, ymd.next()??);
+    let (h, mi) = t.split_once(':')?;
+    let local = pull_domain::rules::days_from_civil(y, mo, dd) * 86400 + h.parse::<i64>().ok()? * 3600 + mi.get(..2)?.parse::<i64>().ok()? * 60;
+    Some(tz.local_to_unix(local))
+}
+
+#[derive(Deserialize)]
+pub struct CareForm {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    at: String,
+    #[serde(default)]
+    note: String,
+}
+
+#[route(POST "./care-add")]
+pub async fn care_add(cx: &Cx, Form(f): Form<CareForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let p = pull(cx);
+    let tz = p.local_tz().await;
+    let now = pull_service::now();
+    let at = local_input(&tz, &f.at).unwrap_or(now).min(now);
+    let c = pull_service::NewCare { id: None, machine_id: id.clone(), kind: f.kind.clone(), at, source: "web".into(), device_id: None, cycles: None, duration_s: None, note: f.note.clone() };
+    Ok(match p.log_care(&c).await {
+        Ok(_) => back(&here(&id), "saved", &format!("{} logged", pull_domain::care::kind_label(&f.kind))),
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct CareEntryForm {
+    entry: String,
+    #[serde(default)]
+    kind: String,
+}
+
+#[route(POST "./care-kind")]
+pub async fn care_kind(cx: &Cx, Form(f): Form<CareEntryForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let p = pull(cx);
+    let note = p.care_log(&id, 500).await?.into_iter().find(|e| e.id == f.entry).map(|e| e.note).unwrap_or_default();
+    Ok(match p.edit_care(&id, &f.entry, &f.kind, &note).await {
+        Ok(()) => back(&here(&id), "saved", "Changed"),
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+    })
+}
+
+#[route(POST "./care-delete")]
+pub async fn care_delete(cx: &Cx, Form(f): Form<CareEntryForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    Ok(match pull(cx).delete_care(&id, &f.entry).await {
+        Ok(()) => back(&here(&id), "saved", "Entry deleted"),
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct CareSettingsForm {
+    #[serde(default)]
+    unit: String,
+    #[serde(default)]
+    backflush_every: String,
+    #[serde(default)]
+    detergent_every: String,
+}
+
+#[route(POST "./care-settings")]
+pub async fn care_settings(cx: &Cx, Form(f): Form<CareSettingsForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let p = pull(cx);
+    let m = p.machine(&id).await?;
+    let num = |s: &str| -> std::result::Result<Option<i64>, String> {
+        let s = s.trim();
+        if s.is_empty() { Ok(None) } else { s.parse().map(Some).map_err(|_| "An interval is a whole number.".to_owned()) }
+    };
+    let (mut bf, mut dt) = match (num(&f.backflush_every), num(&f.detergent_every)) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return Ok(back(&here(&id), "error", &e)),
+    };
+    // A new unit with the old numbers untouched: that unit's defaults.
+    if f.unit != m.care_unit && bf == m.backflush_every && dt == m.detergent_every {
+        let (a, b) = pull_domain::care::defaults(&f.unit);
+        bf = bf.map(|_| a);
+        dt = dt.map(|_| b);
+    }
+    Ok(match p.set_care_settings(&id, &f.unit, bf, dt).await {
+        Ok(()) => back(&here(&id), "saved", "Intervals saved"),
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+    })
 }
 
 #[route(POST "./backflush")]

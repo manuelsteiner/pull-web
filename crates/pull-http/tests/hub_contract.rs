@@ -854,3 +854,56 @@ async fn the_state_carries_the_last_shot_duration() {
     // The firmware's parser still reads the state.
     assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
 }
+
+/// Machine care: the hub reports cleaning runs (`POST /hub/care`, idempotent
+/// per id) and reads when a backflush is due in `machine.care`.
+#[tokio::test]
+async fn care_is_logged_and_due_is_counted() {
+    let t = setup().await;
+    let m = t.pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), model: Some("Linea Micra".into()), serial: Some(String::new()), ble_token: None }).await.unwrap();
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let care = |v: &Value| v["machine"]["care"].clone();
+    let state = || async {
+        let (s, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+        assert_eq!(s, 200);
+        serde_json::from_slice::<Value>(&body).unwrap()
+    };
+    // New machines count in shots: backflush every 20, detergent every 60.
+    let c = care(&state().await);
+    assert_eq!(c["backflush"], json!({ "due": false, "unit": "shots", "since": 0, "left": 20, "every": 20, "last_at": null }));
+    assert_eq!(c["detergent"]["left"], 60);
+    // 21 shots make the backflush due.
+    let now = pull_service::now();
+    for i in 0..21 {
+        let (_, op) = shot(Some(&bag), Some(now + 1 + i), StoppedBy::Stopper);
+        assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    }
+    let c = care(&state().await);
+    assert_eq!((c["backflush"]["due"].clone(), c["backflush"]["since"].clone(), c["backflush"]["left"].clone()), (json!(true), json!(21), json!(0)));
+    assert_eq!(c["detergent"]["left"], 39);
+    // The hub reports a water backflush: the count starts again; again is 200.
+    let id = pull_domain::new_id();
+    let body = json!({ "id": id, "kind": "backflush", "at": now + 30, "cycles": 5, "duration_s": 50 }).to_string();
+    assert_eq!(t.req("POST", "/hub/care", Some(&t.kitchen), Some(body.clone())).await.0, 201);
+    assert_eq!(t.req("POST", "/hub/care", Some(&t.kitchen), Some(body)).await.0, 200);
+    let c = care(&state().await);
+    assert_eq!((c["backflush"]["due"].clone(), c["backflush"]["since"].clone()), (json!(false), json!(0)));
+    assert_eq!(c["backflush"]["last_at"], json!(now + 30));
+    assert_eq!(c["detergent"]["since"], 21, "water doesn't reset detergent");
+    // A detergent run resets both; a flush neither.
+    let det = json!({ "id": pull_domain::new_id(), "kind": "detergent", "at": now + 40 }).to_string();
+    assert_eq!(t.req("POST", "/hub/care", Some(&t.kitchen), Some(det)).await.0, 201);
+    let flush = json!({ "id": pull_domain::new_id(), "kind": "flush" }).to_string();
+    assert_eq!(t.req("POST", "/hub/care", Some(&t.kitchen), Some(flush)).await.0, 201);
+    let c = care(&state().await);
+    assert_eq!((c["backflush"]["last_at"].clone(), c["detergent"]["last_at"].clone()), (json!(now + 40), json!(now + 40)));
+    // Bad kinds are refused; a kind without an interval is left out.
+    let bad = json!({ "id": pull_domain::new_id(), "kind": "descale" }).to_string();
+    assert_eq!(t.req("POST", "/hub/care", Some(&t.kitchen), Some(bad)).await.0, 400);
+    t.pull.set_care_settings(&m.id, "days", Some(7), None).await.unwrap();
+    let c = care(&state().await);
+    assert_eq!(c["backflush"]["unit"], "days");
+    assert!(c.get("detergent").is_none());
+    // The firmware's parser still reads the state.
+    assert!(t.state(&t.kitchen).await.machine.is_some());
+}

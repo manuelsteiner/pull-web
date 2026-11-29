@@ -56,6 +56,8 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/backflush", post(start_backflush))
         .route("/machines/{id}/wake-ups", post(add_wake_up))
         .route("/machines/{id}/wake-ups/{schedule}", delete(delete_wake_up))
+        .route("/machines/{id}/care", get(get_care).post(post_care).put(put_care_settings))
+        .route("/machines/{id}/care/{entry}", axum::routing::patch(patch_care).delete(delete_care))
         .route("/prep-tools", get(prep_tools).post(create_prep_tool))
         .route("/prep-tools/{id}", axum::routing::patch(update_prep_tool).delete(delete_prep_tool))
         .route("/stats", get(overview))
@@ -422,6 +424,60 @@ fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, A
         serial: field::<String>(b, "serial")?.map(Option::unwrap_or_default),
         ble_token: field::<String>(b, "ble_token")?,
     })
+}
+
+fn care_json(e: &pull_service::CareEntry) -> Value {
+    json!({ "id": e.id, "kind": e.kind, "at": e.at, "source": e.source, "device": e.device_name, "cycles": e.cycles, "duration_s": e.duration_s, "note": e.note })
+}
+
+/// The due state and the log, newest first (`?limit=`, default 50).
+async fn get_care(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Query(q): Query<std::collections::HashMap<String, String>>) -> Result<Json<Value>, ApiError> {
+    let m = pull.machine(&id).await?;
+    let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(50).clamp(1, 500);
+    let log = pull.care_log(&id, limit).await?;
+    Ok(Json(json!({
+        "unit": m.care_unit, "backflush_every": m.backflush_every, "detergent_every": m.detergent_every,
+        "due": pull.care_state(&m).await?,
+        "log": log.iter().map(care_json).collect::<Vec<_>>(),
+    })))
+}
+
+/// `{"kind", "at"?, "note"?}`: something done by hand.
+async fn post_care(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Response, ApiError> {
+    let b = body_object(&v)?;
+    let kind = b.get("kind").and_then(Value::as_str).ok_or_else(|| ApiError::bad("kind is required"))?;
+    let at = b.get("at").and_then(Value::as_i64).unwrap_or_else(pull_service::now).min(pull_service::now());
+    let note = b.get("note").and_then(Value::as_str).unwrap_or("").to_owned();
+    let phone = d.kind() == pull_service::DeviceKind::Phone;
+    let source = if phone { "app" } else { "web" };
+    let r = pull.log_care(&pull_service::NewCare { id: None, machine_id: id, kind: kind.to_owned(), at, source: source.into(), device_id: phone.then(|| d.id.clone()), cycles: None, duration_s: None, note }).await?;
+    let (pull_service::CareAdded::New(cid) | pull_service::CareAdded::Again(cid)) = r;
+    Ok((StatusCode::CREATED, Json(json!({ "id": cid }))).into_response())
+}
+
+/// `{"unit": "shots"|"days", "backflush_every": n|null, "detergent_every": n|null}`
+async fn put_care_settings(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let b = body_object(&v)?;
+    let unit = b.get("unit").and_then(Value::as_str).ok_or_else(|| ApiError::bad("unit is required"))?;
+    let every = |k: &str| field::<i64>(b, k).map(Option::flatten);
+    pull.set_care_settings(&id, unit, every("backflush_every")?, every("detergent_every")?).await?;
+    let m = pull.machine(&id).await?;
+    Ok(Json(json!({ "unit": m.care_unit, "backflush_every": m.backflush_every, "detergent_every": m.detergent_every, "due": pull.care_state(&m).await? })))
+}
+
+/// `{"kind"?, "note"?}`
+async fn patch_care(State(pull): State<Pull>, _: ClientAuth, Path((id, entry)): Path<(String, String)>, Json(v): Json<Value>) -> Result<StatusCode, ApiError> {
+    let b = body_object(&v)?;
+    let cur = pull.care_log(&id, 500).await?.into_iter().find(|e| e.id == entry).ok_or_else(|| ApiError::not_found("No such entry."))?;
+    let kind = b.get("kind").and_then(Value::as_str).unwrap_or(&cur.kind);
+    let note = b.get("note").and_then(Value::as_str).unwrap_or(&cur.note);
+    pull.edit_care(&id, &entry, kind, note).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_care(State(pull): State<Pull>, _: ClientAuth, Path((id, entry)): Path<(String, String)>) -> Result<StatusCode, ApiError> {
+    pull.delete_care(&id, &entry).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn machines(State(pull): State<Pull>, ClientAuth(d): ClientAuth) -> Result<Json<Value>, ApiError> {
