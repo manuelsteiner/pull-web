@@ -19,6 +19,7 @@ use crate::{
 pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
     let roasters = pull(cx).roasters().await?;
+    let windows = pull(cx).rest_windows().await?;
     let msg = query_params::<Msg>(cx)?.clone();
     Ok(view! {
         <main id="main" class="narrow">
@@ -47,12 +48,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="field-row">
                     <div class="field">
-                        <label for="target_g">"Target"</label>
-                        <div class="with-unit"><input id="target_g" name="target_g" inputmode="numeric" placeholder="36"><span class="u">"g out"</span></div>
-                    </div>
-                    <div class="field">
                         <label for="dose_g">"Dose"</label>
                         <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
+                    </div>
+                    <div class="field">
+                        <label for="target_g">"Target"</label>
+                        <div class="with-unit"><input id="target_g" name="target_g" inputmode="numeric" placeholder="36"><span class="u">"g out"</span></div>
                     </div>
                 </div>
                 <div class="field-row">
@@ -65,7 +66,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" placeholder="250"><span class="u">"g"</span></div>
                     </div>
                 </div>
-                crate::app::beans::roast_field(current: None, hint: None)
+                crate::app::beans::roast_field(current: None, hint: None, own: None, windows: windows.clone())
                 <div class="field">
                     <label for="url">"Shop page"</label>
                     <input id="url" name="url" type="url" placeholder="https://example.com/hartume">

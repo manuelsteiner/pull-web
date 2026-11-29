@@ -818,6 +818,21 @@ async fn the_state_carries_the_rest_window() {
     assert_eq!(bean(&light)["roast_date"], "2026-11-20");
     assert_eq!(bean(&light)["rest_days"], json!([10, 21]));
     assert_eq!(bean(&plain)["rest_days"], Value::Null);
+    // Settings change a level's window; a bag's own window wins, even
+    // without a level; clearing it goes back to the level's.
+    let mut w = pull_domain::roast::Windows::default();
+    w.set("light", (12, 28));
+    t.pull.set_rest_windows(&w).await.unwrap();
+    t.pull.update_bean(&plain, &BeanInput { rest_window: Some(Some((5, 9))), ..Default::default() }, None).await.unwrap();
+    assert!(t.pull.update_bean(&plain, &BeanInput { rest_window: Some(Some((9, 5))), ..Default::default() }, None).await.is_err());
+    let (_, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let bean = |id: &str| v["beans"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap().clone();
+    assert_eq!(bean(&light)["rest_days"], json!([12, 28]));
+    assert_eq!(bean(&plain)["rest_days"], json!([5, 9]));
+    t.pull.update_bean(&light, &BeanInput { rest_window: Some(Some((9, 20))), ..Default::default() }, None).await.unwrap();
+    t.pull.update_bean(&light, &BeanInput { rest_window: Some(None), ..Default::default() }, None).await.unwrap();
+    assert_eq!(t.pull.bean(&light).await.unwrap().rest_window.map(|w| (w.from, w.to, w.own)), Some((12, 28, false)));
     // The firmware's own parser still reads the state.
     assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
 }

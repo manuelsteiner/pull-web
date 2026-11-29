@@ -150,11 +150,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     num("Time", Some(ds(a.duration_ds)), Some(ds(b.duration_ds)), &secs, "s", 1);
     num("First drops", fda.map(ds), fdb.map(ds), &secs, "s", 1);
     num("Drops to stop", fda.map(|d| ds(a.duration_ds - d)), fdb.map(|d| ds(b.duration_ds - d)), &secs, "s", 1);
+    num("Dose", a.dose_dg.map(ds), b.dose_dg.map(ds), &grams, "g", 1);
     num("Yield", a.yield_dg.map(ds), b.yield_dg.map(ds), &grams, "g", 1);
     num("Mean flow", ca.as_ref().and_then(|c| c.mean_flow), cb.as_ref().and_then(|c| c.mean_flow), &gs, "g/s", 2);
     num("Peak flow", ca.as_ref().and_then(|c| c.peak_flow), cb.as_ref().and_then(|c| c.peak_flow), &gs, "g/s", 2);
     num("Flow at the end", ca.as_ref().and_then(|c| c.end_flow), cb.as_ref().and_then(|c| c.end_flow), &gs, "g/s", 2);
-    num("Dose", a.dose_dg.map(ds), b.dose_dg.map(ds), &grams, "g", 1);
     num("Boiler", a.boiler_current_c, b.boiler_current_c, &deg, "°C", 1);
     num("Boiler target", a.boiler_target_c, b.boiler_target_c, &deg, "°C", 1);
     // The setup in words, below the numbers: (label, this, other). A plain

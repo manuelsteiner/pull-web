@@ -50,16 +50,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="field-row two">
                     <div class="field">
-                        <label for="yield_g">"Yield"</label>
-                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" placeholder="36.0" autofocus=""><span class="u">"g"</span></div>
+                        <label for="dose_g">"Dose"</label>
+                        <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
                     </div>
                     <div class="field">
                         <label for="time_s">"Time"</label>
                         <div class="with-unit"><input id="time_s" name="time_s" inputmode="decimal" required="" placeholder="28"><span class="u">"s"</span></div>
                     </div>
                     <div class="field">
-                        <label for="dose_g">"Dose"</label>
-                        <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
+                        <label for="yield_g">"Yield"</label>
+                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" placeholder="36.0" autofocus=""><span class="u">"g"</span></div>
                     </div>
                     <div class="field">
                         <label for="grind">"Grind"</label>

@@ -17,7 +17,7 @@ ids 15 characters `[a-z0-9]`.
 
 | Route | pull-web notes |
 |---|---|
-| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive; null without a degree). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. Also `last_shot_ds`: the duration (0.1 s, as in `POST /hub/shots`) of the bag's latest shot from any source (hub, phone, typed in), deleted ones skipped; null without one. The done screen compares against it. **Added 29 Nov:** `machine.care`, when a backflush is due: `{"backflush": {"due", "unit", "since", "left", "every", "last_at"}, "detergent": {…}}`. `unit` is `shots` or `days` (one per machine); `since` is the shots or local days since the last one, `left` what remains (0 when due), `every` the interval, `last_at` the last one (unix s, null if none was logged: counted from when tracking began). Backflush counts from the last backflush or detergent backflush, detergent from the last detergent backflush; a flush resets neither. A kind without an interval is left out. Shots change it, so `version` changes after each shot. |
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive: the bag's own window, else its degree's from Settings; null with neither). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. Also `last_shot_ds`: the duration (0.1 s, as in `POST /hub/shots`) of the bag's latest shot from any source (hub, phone, typed in), deleted ones skipped; null without one. The done screen compares against it. **Added 29 Nov:** `machine.care`, when a backflush is due: `{"backflush": {"due", "unit", "since", "left", "every", "last_at"}, "detergent": {…}}`. `unit` is `shots` or `days` (one per machine); `since` is the shots or local days since the last one, `left` what remains (0 when due), `every` the interval, `last_at` the last one (unix s, null if none was logged: counted from when tracking began). Backflush counts from the last backflush or detergent backflush, detergent from the last detergent backflush; a flush resets neither. A kind without an interval is left out. Shots change it, so `version` changes after each shot. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). **Added 28 Nov:** optional `pre_brew` `{"in": 1.5, "out": 3.0}` (seconds: pump on, then the pause, as the server last read the machine's pre-brewing; left out when off). Stored on the shot (`pre_brew` in the phone API, `pre_brew_s` in MCP). Each part 0–60 s; a malformed one is logged and dropped, never a 400 (the queue would lose the shot). `duration_ds` is unchanged (pre-brewing included). **Added 29 Nov:** optional `boiler` `{"current": 92.5, "target": 93.0}` (°C, the Micra's coffee boiler at the pull: its last reading from at most 30 s before, machine on; either part may be null), stored on the shot (`boiler` in the phone API, `boiler_c` in MCP, "Boiler 92.5 °C (target 93.0)" on the shot page); a malformed one is logged and dropped, never a 400. Unknown fields in the body are ignored (never a 400). |
 | `POST /hub/care` | **Added 29 Nov.** A cleaning run the hub finished, on its machine: `{"id": "<15 chars [a-z0-9]>", "kind": "flush" \| "backflush" \| "detergent", "at": unix\|null, "cycles": n\|null, "duration_s": n\|null}`. `backflush` is with water, `detergent` a detergent backflush. Idempotent per id like shots: `201 {"id", "created": true}`, `200 {"id", "created": false}` for this hub's id again, `409` for an id another device used or a hub without a machine, `400` for a malformed body (logged with its reason). `at` null or before 2020: the server's time; at most ten minutes ahead. |
@@ -296,6 +296,7 @@ A bean as the phone sees it (made-up data):
   "roast_date": "2026-11-10",
   "roast_level": "light",
   "rest_days": [10, 21],
+  "rest_window": null,
   "bag_g": 250,
   "url": "https://example.com/hartume",
   "note": "",
@@ -313,12 +314,19 @@ A bean as the phone sees it (made-up data):
 ```
 
 `shots_left` and `last_grind` are derived (null when unknown).
-`roast_level` is `light`, `medium`, `dark` or null (not set: no resting
-window); PATCH it like the other fields. `rest_days` is the espresso window
-in days after roasting, `[from, to]` inclusive, from the degree (null
-without one): light 10–21, medium 7–14, dark 3–10, after Simon & Bearns'
-espresso resting guidance (see `pull_domain::roast` for the sources). Before
-`from` the bag is resting, after `to` past its best. The phone's
+`roast_level` is `light`, `medium`, `dark` or null; PATCH it like the other
+fields. `rest_window` is the bag's own resting window `[from, to]` (days off
+roast, whole days, `0 <= from <= to <= 365`) or null; PATCH `[from, to]` to
+set it, null to go back to the roast's. `rest_days` is the window the bag
+uses: its own, else its roast's from Settings; null with neither. Before
+`from` the bag is resting, after `to` past its best.
+
+The roasts' windows are a setting: `GET /api/v1/settings` has
+`"rest_windows": {"light": [10, 21], "medium": [7, 14], "dark": [3, 10]}`
+(the researched defaults, after Simon & Bearns' espresso resting guidance;
+sources in `pull_domain::roast`). `PATCH /api/v1/settings` with
+`"rest_windows": {"light": [12, 28]}` changes those given; `null` resets all
+three. The phone's
 bean picker needs exactly these: name, roaster, days off roast (from
 `roast_date`), shots left, target, cutout thumbnail.
 

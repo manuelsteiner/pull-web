@@ -579,6 +579,18 @@ impl Pull {
     }
 
     /// The web's time zone (Settings), as an IANA name.
+    pub async fn rest_windows(&self) -> Result<pull_domain::roast::Windows> {
+        Ok(self.0.store.rest_windows().await?)
+    }
+
+    /// Each roast level's resting window; the hub state and the beans carry
+    /// the new windows, so they hear of it.
+    pub async fn set_rest_windows(&self, w: &pull_domain::roast::Windows) -> Result<()> {
+        self.0.store.set_rest_windows(w).await?;
+        self.emit(Event::BeanChanged(String::new()));
+        Ok(())
+    }
+
     pub async fn time_zone(&self) -> String {
         match self.0.store.setting("time_zone").await.ok().flatten() {
             Some(z) if pull_domain::zone::rule(&z).is_some() => z,

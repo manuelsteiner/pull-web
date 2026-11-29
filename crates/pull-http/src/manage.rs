@@ -90,6 +90,8 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         url: field(b, "url")?,
         note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
         roast_level: field(b, "roast_level")?,
+        // The bag's own window `[from, to]`; null goes back to its level's.
+        rest_window: field::<[i64; 2]>(b, "rest_window")?.map(|w| w.map(|[f, t]| (f, t))),
     })
 }
 
@@ -373,15 +375,39 @@ async fn pairing_code(State(pull): State<Pull>, _: ClientAuth) -> Result<Respons
     Ok((StatusCode::CREATED, Json(json!({ "code": code, "expires_at": expires_at }))).into_response())
 }
 
-async fn settings(State(pull): State<Pull>, _: ClientAuth) -> Json<Value> {
-    Json(json!({ "time_zone": pull.time_zone().await }))
+async fn settings_json(pull: &Pull) -> Result<Value, ApiError> {
+    Ok(json!({ "time_zone": pull.time_zone().await, "rest_windows": pull.rest_windows().await?.to_json() }))
 }
 
+async fn settings(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    Ok(Json(settings_json(&pull).await?))
+}
+
+/// `time_zone`; `rest_windows` `{"light": [10, 21], …}` (any of the
+/// degrees), or null to reset all three to the researched values.
 async fn update_settings(State(pull): State<Pull>, _: ClientAuth, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
-    if let Some(Some(z)) = field::<String>(body_object(&v)?, "time_zone")? {
+    let b = body_object(&v)?;
+    if let Some(Some(z)) = field::<String>(b, "time_zone")? {
         pull.set_time_zone(&z).await?;
     }
-    Ok(Json(json!({ "time_zone": pull.time_zone().await })))
+    match b.get("rest_windows") {
+        None => {}
+        Some(Value::Null) => pull.set_rest_windows(&pull_domain::roast::Windows::default()).await?,
+        Some(Value::Object(m)) => {
+            let mut w = pull.rest_windows().await?;
+            for (k, v) in m {
+                if !pull_domain::roast::is_level(k) {
+                    return Err(ApiError::bad(format!("unknown roast level {k}")));
+                }
+                let [f, t]: [i64; 2] = serde_json::from_value(v.clone()).map_err(|_| ApiError::bad("a window is [from, to] in whole days"))?;
+                pull_domain::roast::check_window(f, t).map_err(|e| ApiError::bad(e.0))?;
+                w.set(k, (f, t));
+            }
+            pull.set_rest_windows(&w).await?;
+        }
+        Some(_) => return Err(ApiError::bad("rest_windows must be an object or null")),
+    }
+    Ok(Json(settings_json(&pull).await?))
 }
 
 /// The time zones to pick from: IANA name, city, region.

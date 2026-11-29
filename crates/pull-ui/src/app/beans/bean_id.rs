@@ -258,14 +258,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some(n) if n >= 0 => format!("{d} · {n} days ago"),
         _ => d,
     });
-    // "Light" and where the bag is in its espresso window, if a degree is set.
-    let roast: Option<(String, Option<(String, &'static str)>)> = r.roast_level.as_deref().and_then(|l| {
-        let label = pull_domain::roast::level_label(l)?.to_owned();
-        let state = r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0).and_then(|d| pull_domain::roast::rest(l, d)).map(|st| {
-            let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot" };
-            (st.label(), dot)
-        });
-        Some((label, state))
+    // "Light" and where the bag is in its espresso window (its own, else
+    // its degree's), if it has either.
+    let level_label: Option<String> = r.roast_level.as_deref().and_then(pull_domain::roast::level_label).map(str::to_owned);
+    let rest_state: Option<(String, &'static str)> = b.rest_window.and_then(|w| {
+        let d = r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
+        let st = pull_domain::roast::rest(w, d);
+        let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot" };
+        Some((st.label(), dot))
     });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     let tag = if b.shots == 0 { "New bag" } else { "" };
@@ -310,16 +310,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             (&r.origin)
                         </div>
                         <div class="figures">
-                            <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
                             <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                            <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
                             <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
                         </div>
                         <div class="rows">
                             if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>(rd)</span></div> }
-                            if let Some((level, state)) = &roast {
+                            if level_label.is_some() || rest_state.is_some() {
                                 <div class="r"><span class="l">"Roast"</span><span>
-                                    (level)
-                                    if let Some((label, dot)) = state { " · " <span class=(*dot) aria-hidden="true"></span>(label) }
+                                    if let Some(l) = &level_label { (l) }
+                                    if let Some((label, dot)) = &rest_state { if level_label.is_some() { " · " } <span class=(*dot) aria-hidden="true"></span>(label) }
                                 </span></div>
                             }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }

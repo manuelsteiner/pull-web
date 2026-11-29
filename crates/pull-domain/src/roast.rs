@@ -13,8 +13,10 @@
 //!   matters more than roast speed; light roasts are still degassing a
 //!   month after roasting. Their own light espresso peaks around 30 days.
 //!
-//! The window is a starting point (density, size and processing move it),
-//! so it is only shown when the owner set a degree.
+//! These are the defaults; the owner can change each degree's window in
+//! Settings (the `rest_windows` setting) and give a bag its own. The window
+//! is a starting point (density, size and processing move it), so it is only
+//! shown when a bag has a degree or its own window.
 
 /// Stored values and how they read.
 pub const LEVELS: [(&str, &str); 3] = [("light", "Light"), ("medium", "Medium"), ("dark", "Dark")];
@@ -27,14 +29,82 @@ pub fn level_label(s: &str) -> Option<&'static str> {
     LEVELS.iter().find(|(k, _)| *k == s).map(|(_, l)| *l)
 }
 
-/// Days after roasting the espresso window opens and closes (inclusive).
-pub fn rest_days(level: &str) -> Option<(i64, i64)> {
-    match level {
-        "light" => Some((10, 21)),
-        "medium" => Some((7, 14)),
-        "dark" => Some((3, 10)),
-        _ => None,
+/// The researched windows: days after roasting the espresso window opens
+/// and closes (inclusive), per degree.
+pub const DEFAULT_WINDOWS: [(&str, i64, i64); 3] = [("light", 10, 21), ("medium", 7, 14), ("dark", 3, 10)];
+
+/// The longest window end accepted, in days.
+pub const MAX_DAYS: i64 = 365;
+
+/// A window: whole days, `0 <= from <= to <= 365`.
+pub fn check_window(from: i64, to: i64) -> Result<(), crate::Invalid> {
+    if from < 0 || to < from || to > MAX_DAYS {
+        return Err(crate::Invalid::new("A resting window is whole days: from 0 or more, to at least from, at most 365."));
     }
+    Ok(())
+}
+
+/// Each degree's window, as set in Settings (the defaults until changed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows(pub [(i64, i64); 3]);
+
+impl Default for Windows {
+    fn default() -> Self {
+        Windows(DEFAULT_WINDOWS.map(|(_, f, t)| (f, t)))
+    }
+}
+
+impl Windows {
+    pub fn get(&self, level: &str) -> Option<(i64, i64)> {
+        LEVELS.iter().position(|(k, _)| *k == level).map(|i| self.0[i])
+    }
+
+    pub fn set(&mut self, level: &str, w: (i64, i64)) {
+        if let Some(i) = LEVELS.iter().position(|(k, _)| *k == level) {
+            self.0[i] = w;
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Windows::default()
+    }
+
+    /// `{"light": [10, 21], …}`; anything unreadable falls back to that
+    /// degree's default.
+    pub fn parse(json: &str) -> Windows {
+        let mut w = Windows::default();
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(json) {
+            for (k, _) in LEVELS {
+                if let Some([f, t]) = m.get(k).and_then(|v| serde_json::from_value::<[i64; 2]>(v.clone()).ok())
+                    && check_window(f, t).is_ok()
+                {
+                    w.set(k, (f, t));
+                }
+            }
+        }
+        w
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::Object(LEVELS.iter().zip(self.0).map(|((k, _), (f, t))| ((*k).to_owned(), serde_json::json!([f, t]))).collect())
+    }
+}
+
+/// The window a bag uses: its own, else its degree's from Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RestWindow {
+    pub from: i64,
+    pub to: i64,
+    /// The bag's own window, not its degree's.
+    pub own: bool,
+}
+
+pub fn effective(own: Option<(i64, i64)>, level: Option<&str>, windows: &Windows) -> Option<RestWindow> {
+    if let Some((from, to)) = own {
+        return Some(RestWindow { from, to, own: true });
+    }
+    let (from, to) = windows.get(level?)?;
+    Some(RestWindow { from, to, own: false })
 }
 
 /// Where a bag is.
@@ -70,15 +140,15 @@ impl Rest {
 }
 
 /// The bag's state `days` after roasting (see [`crate::rules::days_off_roast`]).
-pub fn rest(level: &str, days: i64) -> Option<Rest> {
-    let (from, to) = rest_days(level)?;
-    Some(if days < from {
+pub fn rest(w: RestWindow, days: i64) -> Rest {
+    let (from, to) = (w.from, w.to);
+    if days < from {
         Rest::Resting { ready_in: from - days }
     } else if days <= to {
         Rest::Window { days_left: to - days }
     } else {
         Rest::Past { days: days - to }
-    })
+    }
 }
 
 /// A degree the roaster's words name ("light roast", "Medium-Röstung",
@@ -112,14 +182,25 @@ mod tests {
 
     #[test]
     fn windows() {
-        assert_eq!(rest("light", 7), Some(Rest::Resting { ready_in: 3 }));
-        assert_eq!(rest("light", 10), Some(Rest::Window { days_left: 11 }));
-        assert_eq!(rest("medium", 14), Some(Rest::Window { days_left: 0 }));
-        assert_eq!(rest("dark", 12), Some(Rest::Past { days: 2 }));
-        assert_eq!(rest("", 5), None);
-        assert_eq!(rest("light", 7).unwrap().label(), "Resting, ready in 3 days");
-        assert_eq!(rest("medium", 13).unwrap().label(), "In its window, 1 day left");
-        assert_eq!(rest("dark", 30).unwrap().label(), "Past its best");
+        let d = Windows::default();
+        let lvl = |l: &str| effective(None, Some(l), &d).unwrap();
+        assert_eq!(rest(lvl("light"), 7), Rest::Resting { ready_in: 3 });
+        assert_eq!(rest(lvl("light"), 10), Rest::Window { days_left: 11 });
+        assert_eq!(rest(lvl("medium"), 14), Rest::Window { days_left: 0 });
+        assert_eq!(rest(lvl("dark"), 12), Rest::Past { days: 2 });
+        assert_eq!(effective(None, Some(""), &d), None);
+        assert_eq!(effective(None, None, &d), None);
+        assert_eq!(rest(lvl("light"), 7).label(), "Resting, ready in 3 days");
+        assert_eq!(rest(lvl("medium"), 13).label(), "In its window, 1 day left");
+        assert_eq!(rest(lvl("dark"), 30).label(), "Past its best");
+        // A bag's own window wins, with or without a degree.
+        assert_eq!(effective(Some((9, 20)), Some("medium"), &d), Some(RestWindow { from: 9, to: 20, own: true }));
+        assert_eq!(effective(Some((9, 20)), None, &d).map(|w| w.own), Some(true));
+        // Settings: parsed; bad values fall back per degree.
+        let w = Windows::parse(r#"{"light": [12, 28], "medium": [9, 3], "dark": "x"}"#);
+        assert_eq!((w.get("light"), w.get("medium"), w.get("dark")), (Some((12, 28)), Some((7, 14)), Some((3, 10))));
+        assert_eq!(Windows::parse(&w.to_json().to_string()), w);
+        assert!(check_window(0, 0).is_ok() && check_window(5, 4).is_err() && check_window(-1, 3).is_err() && check_window(1, 400).is_err());
     }
 
     #[test]

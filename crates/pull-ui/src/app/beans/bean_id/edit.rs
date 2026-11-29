@@ -27,6 +27,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let photos: Vec<pull_store::Image> = images.iter().filter(|i| i.role == "photo").cloned().collect();
     let cutout: Option<pull_store::Image> = images.iter().find(|i| i.role == "cutout").cloned();
     let roasters = p.roasters().await?;
+    let windows = p.rest_windows().await?;
     let msg = query_params::<Msg>(cx)?.clone();
     let r = b.row.clone();
     let tag = if b.shots == 0 { "New bag" } else { "" };
@@ -58,12 +59,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="field-row">
                             <div class="field">
-                                <label for="target_g">"Target"</label>
-                                <div class="with-unit"><input id="target_g" name="target_g" inputmode="numeric" required="" value=(r.target_g) data-preview="target"><span class="u">"g out"</span></div>
-                            </div>
-                            <div class="field">
                                 <label for="dose_g">"Dose"</label>
                                 <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(r.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="target_g">"Target"</label>
+                                <div class="with-unit"><input id="target_g" name="target_g" inputmode="numeric" required="" value=(r.target_g) data-preview="target"><span class="u">"g out"</span></div>
                             </div>
                         </div>
                         <div class="field-row">
@@ -76,7 +77,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" value=(r.bag_g.map(|v| v.to_string()).unwrap_or_default())><span class="u">"g"</span></div>
                             </div>
                         </div>
-                        crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin, r.note)) } else { None })
+                        crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin, r.note)) } else { None }, own: r.rest_from.zip(r.rest_to), windows: windows.clone())
                         <div class="field">
                             <label for="url">"Shop page"</label>
                             <input id="url" name="url" type="url" value=(r.url.clone().unwrap_or_default())>

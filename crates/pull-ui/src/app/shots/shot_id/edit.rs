@@ -52,12 +52,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="field-row">
                     <div class="field">
-                        <label for="yield_g">"Yield"</label>
-                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
-                    </div>
-                    <div class="field">
                         <label for="dose_g">"Dose"</label>
                         <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(s.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
+                    </div>
+                    <div class="field">
+                        <label for="yield_g">"Yield"</label>
+                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
                     </div>
                     <div class="field">
                         <label for="grind">"Grind"</label>

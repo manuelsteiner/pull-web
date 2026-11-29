@@ -7,6 +7,7 @@ pub mod keys;
 pub mod machines;
 pub mod pair;
 pub mod prep;
+pub mod roast;
 
 use serde::Deserialize;
 use topcoat::{
@@ -41,6 +42,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
     let keys = p.store().api_keys().await?;
     let prep_tools = p.prep_tools().await?;
+    let rest_summary = {
+        let w = p.rest_windows().await?;
+        pull_domain::roast::LEVELS.iter().filter_map(|(k, l)| w.get(k).map(|(f, t)| format!("{l} {f}–{t}"))).collect::<Vec<_>>().join(" · ") + " days"
+    };
     let connectors = p.store().connectors().await?;
     let online: Vec<bool> = hubs.iter().map(|h| p.hub_online(&h.id)).collect();
     let mut crashed: Vec<Option<i64>> = Vec::new();
@@ -144,8 +149,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "shots") "Puck prep"</h2></div>
+                <div class="section-head"><h2>icon(name: "shots") "Beans and prep"</h2></div>
                 <ul class="list">
+                    <li>
+                        <a href="/settings/roast">
+                            <span class="what"><span>"Resting windows"</span>
+                                <span class="secondary">(rest_summary.clone())</span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
                     <li>
                         <a href="/settings/prep">
                             <span class="what"><span>"Prep tools"</span>

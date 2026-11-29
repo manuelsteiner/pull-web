@@ -27,6 +27,9 @@ pub struct BeanRow {
     pub archived_at: Option<i64>,
     /// light, medium or dark (pull_domain::roast); None: not set.
     pub roast_level: Option<String>,
+    /// The bag's own resting window (days off roast); None: its level's.
+    pub rest_from: Option<i64>,
+    pub rest_to: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -47,6 +50,10 @@ pub struct Bean {
     pub last_grind: Option<String>,
     /// Duration of the bag's latest shot (any source, not deleted), 0.1 s.
     pub last_shot_ds: Option<i64>,
+    /// The window it uses: its own, else its level's from Settings; None
+    /// without either. Filled after loading.
+    #[sqlx(skip)]
+    pub rest_window: Option<pull_domain::roast::RestWindow>,
 }
 
 /// Fields a client may set on a bag. `None` = leave as is (on update).
@@ -64,6 +71,8 @@ pub struct BeanInput {
     pub note: Option<String>,
     /// light, medium, dark; `Some(None)` clears it.
     pub roast_level: Option<Option<String>>,
+    /// The bag's own window `(from, to)`; `Some(None)` goes back to the level's.
+    pub rest_window: Option<Option<(i64, i64)>>,
 }
 
 const BEAN_SELECT: &str = "
@@ -124,6 +133,9 @@ fn validate(i: &BeanInput) -> Result<()> {
         && !pull_domain::roast::is_level(l)
     {
         return Err(Invalid::new("roast level must be light, medium or dark").into());
+    }
+    if let Some(Some((f, t))) = i.rest_window {
+        pull_domain::roast::check_window(f, t)?;
     }
     if let Some(n) = &i.note
         && n.chars().count() > 2000
@@ -203,13 +215,15 @@ impl Store {
     }
 
     pub async fn bean(&self, id: &str) -> Result<Bean> {
-        sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT} WHERE b.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
+        let mut b = sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT} WHERE b.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)?;
+        self.fill_windows(std::slice::from_mut(&mut b)).await?;
+        Ok(b)
     }
 
     /// The bag of the same coffee (name and roaster) bought before this one.
     pub async fn previous_bag(&self, id: &str) -> Result<Option<Bean>> {
         let cur = self.bean(id).await?.row;
-        Ok(sqlx::query_as::<_, Bean>(q!(
+        let mut b = sqlx::query_as::<_, Bean>(q!(
             "{BEAN_SELECT} WHERE b.name = ? COLLATE NOCASE AND b.roaster_id IS ? AND b.id != ? AND b.created_at <= ? ORDER BY b.created_at DESC LIMIT 1"
         ))
         .bind(&cur.name)
@@ -217,7 +231,31 @@ impl Store {
         .bind(id)
         .bind(cur.created_at)
         .fetch_optional(&self.pool)
-        .await?)
+        .await?;
+        if let Some(b) = b.as_mut() {
+            self.fill_windows(std::slice::from_mut(b)).await?;
+        }
+        Ok(b)
+    }
+
+    /// Each degree's resting window from Settings (the defaults until set).
+    pub async fn rest_windows(&self) -> Result<pull_domain::roast::Windows> {
+        Ok(self.setting("rest_windows").await?.map(|s| pull_domain::roast::Windows::parse(&s)).unwrap_or_default())
+    }
+
+    pub async fn set_rest_windows(&self, w: &pull_domain::roast::Windows) -> Result<()> {
+        for (f, t) in w.0 {
+            pull_domain::roast::check_window(f, t)?;
+        }
+        self.set_setting("rest_windows", &w.to_json().to_string()).await
+    }
+
+    async fn fill_windows(&self, beans: &mut [Bean]) -> Result<()> {
+        let w = self.rest_windows().await?;
+        for b in beans {
+            b.rest_window = pull_domain::roast::effective(b.row.rest_from.zip(b.row.rest_to), b.row.roast_level.as_deref(), &w);
+        }
+        Ok(())
     }
 
     pub async fn bean_exists(&self, id: &str) -> Result<bool> {
@@ -231,7 +269,9 @@ impl Store {
             Some(true) => " WHERE b.archived_at IS NOT NULL",
             None => "",
         };
-        Ok(sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT}{filter} ORDER BY b.created_at DESC, b.id")).fetch_all(&self.pool).await?)
+        let mut v = sqlx::query_as::<_, Bean>(q!("{BEAN_SELECT}{filter} ORDER BY b.created_at DESC, b.id")).fetch_all(&self.pool).await?;
+        self.fill_windows(&mut v).await?;
+        Ok(v)
     }
 
     async fn roaster_id_for(&self, roaster: &Option<String>) -> Result<Option<Option<String>>> {
@@ -262,8 +302,8 @@ impl Store {
         let id = pull_domain::new_id();
         let t = now();
         sqlx::query(
-            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(name)
@@ -278,6 +318,8 @@ impl Store {
         .bind(t)
         .bind(t)
         .bind(i.roast_level.clone().flatten())
+        .bind(i.rest_window.flatten().map(|w| w.0))
+        .bind(i.rest_window.flatten().map(|w| w.1))
         .execute(&self.pool)
         .await?;
         self.change("bean", &id, "upsert", device).await?;
@@ -293,7 +335,7 @@ impl Store {
         };
         sqlx::query(
             "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?,
-               roast_level = ? WHERE id = ?",
+               roast_level = ?, rest_from = ?, rest_to = ? WHERE id = ?",
         )
         .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
         .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
@@ -306,6 +348,8 @@ impl Store {
         .bind(i.note.as_deref().unwrap_or(&cur.note))
         .bind(now())
         .bind(i.roast_level.clone().unwrap_or(cur.roast_level))
+        .bind(i.rest_window.map(|w| w.map(|w| w.0)).unwrap_or(cur.rest_from))
+        .bind(i.rest_window.map(|w| w.map(|w| w.1)).unwrap_or(cur.rest_to))
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -341,6 +385,7 @@ impl Store {
             url: Some(b.row.url),
             note: Some(b.row.note),
             roast_level: Some(b.row.roast_level),
+            rest_window: Some(b.row.rest_from.zip(b.row.rest_to)),
         };
         self.create_bean(&input, device).await
     }
