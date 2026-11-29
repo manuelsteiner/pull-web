@@ -350,7 +350,7 @@ async fn time_zones(_: ClientAuth) -> Json<Value> {
 }
 
 fn flow_json(f: &pull_service::FlowSummary) -> Value {
-    json!({ "curves": f.curves, "first_drops_s": f.first_drops_s, "mean_flow": f.mean_flow, "peak_flow": f.peak_flow })
+    json!({ "curves": f.curves, "first_drops_s": f.first_drops_s, "drops_to_stop_s": f.drops_to_stop_s, "mean_flow": f.mean_flow, "peak_flow": f.peak_flow })
 }
 
 fn summary_json(s: &Summary) -> Value {
@@ -590,8 +590,9 @@ async fn bean_stats(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Stri
     let s = pull.bean_stats(&b, &tz).await?;
     Ok(Json(json!({
         "summary": summary_json(&s.summary),
-        "days": s.days.iter().map(|d| json!({ "days_off_roast": d.days_off_roast, "summary": summary_json(&d.summary) })).collect::<Vec<_>>(),
-        "previous": s.previous.as_ref().map(|(pb, ps)| json!({ "bean_id": pb.row.id, "roast_date": pb.row.roast_date, "summary": summary_json(ps) })),
+        "flow": flow_json(&s.flow),
+        "days": s.days.iter().map(|d| json!({ "days_off_roast": d.days_off_roast, "summary": summary_json(&d.summary), "flow": flow_json(&d.flow) })).collect::<Vec<_>>(),
+        "previous": s.previous.as_ref().map(|(pb, ps, pf)| json!({ "bean_id": pb.row.id, "roast_date": pb.row.roast_date, "summary": summary_json(ps), "flow": flow_json(pf) })),
         "points": s.shots.iter().map(|x| json!({ "id": x.id, "at": x.when(), "time_s": x.duration_ds as f64 / 10.0, "grind": x.grind, "rating": x.rating })).collect::<Vec<_>>(),
     })))
 }

@@ -46,6 +46,7 @@ pub fn summarize(shots: &[Brew]) -> Summary {
 pub struct Day {
     pub days_off_roast: i64,
     pub summary: Summary,
+    pub flow: FlowSummary,
 }
 
 #[derive(Debug, Clone)]
@@ -53,14 +54,17 @@ pub struct BeanStats {
     /// All of the bag's shots, newest first.
     pub shots: Vec<Brew>,
     pub summary: Summary,
+    /// Over the bag's shots with a weight curve.
+    pub flow: FlowSummary,
     pub days: Vec<Day>,
-    /// The previous bag of the same coffee (same name and roaster) and its summary.
-    pub previous: Option<(Bean, Summary)>,
+    /// The previous bag of the same coffee (same name and roaster) and its summaries.
+    pub previous: Option<(Bean, Summary, FlowSummary)>,
 }
 
 impl Pull {
     pub async fn bean_stats(&self, bean: &Bean, tz: &pull_domain::tz::Tz) -> Result<BeanStats> {
         let shots = self.shots(&ShotQuery { bean_id: Some(bean.row.id.clone()), before: None, limit: 2000 }).await?;
+        let facts: std::collections::HashMap<String, pull_store::CurveFacts> = self.store().curve_facts().await?.into_iter().map(|f| (f.shot_id.clone(), f)).collect();
         let mut days: Vec<Day> = Vec::new();
         if let Some(rd) = bean.row.roast_date.as_deref() {
             let mut by: std::collections::BTreeMap<i64, Vec<Brew>> = Default::default();
@@ -69,16 +73,16 @@ impl Pull {
                     by.entry(d).or_default().push(s.clone());
                 }
             }
-            days = by.into_iter().map(|(d, v)| Day { days_off_roast: d, summary: summarize(&v) }).collect();
+            days = by.into_iter().map(|(d, v)| Day { days_off_roast: d, summary: summarize(&v), flow: flow_summary(&v, &facts) }).collect();
         }
         let previous = match self.store().previous_bag(&bean.row.id).await? {
             Some(prev) => {
                 let ps = self.shots(&ShotQuery { bean_id: Some(prev.row.id.clone()), before: None, limit: 2000 }).await?;
-                (!ps.is_empty()).then(|| (prev, summarize(&ps)))
+                (!ps.is_empty()).then(|| (prev, summarize(&ps), flow_summary(&ps, &facts)))
             }
             None => None,
         };
-        Ok(BeanStats { summary: summarize(&shots), shots, days, previous })
+        Ok(BeanStats { summary: summarize(&shots), flow: flow_summary(&shots, &facts), shots, days, previous })
     }
 }
 
@@ -95,15 +99,19 @@ pub struct Period {
 pub struct FlowSummary {
     pub curves: usize,
     pub first_drops_s: Option<f64>,
+    /// From the first drops to the stop (the shot's time minus first drops).
+    pub drops_to_stop_s: Option<f64>,
     pub mean_flow: Option<f64>,
     pub peak_flow: Option<f64>,
 }
 
 fn flow_summary(shots: &[Brew], facts: &std::collections::HashMap<String, pull_store::CurveFacts>) -> FlowSummary {
-    let f: Vec<&pull_store::CurveFacts> = shots.iter().filter_map(|s| facts.get(&s.id)).collect();
+    let with: Vec<(&Brew, &pull_store::CurveFacts)> = shots.iter().filter_map(|s| facts.get(&s.id).map(|c| (s, c))).collect();
+    let f: Vec<&pull_store::CurveFacts> = with.iter().map(|(_, c)| *c).collect();
     FlowSummary {
         curves: f.len(),
         first_drops_s: mean(f.iter().filter_map(|c| c.first_drops_ds.map(|d| d as f64 / 10.0))),
+        drops_to_stop_s: mean(with.iter().filter_map(|(s, c)| c.first_drops_ds.filter(|d| s.duration_ds > *d).map(|d| (s.duration_ds - d) as f64 / 10.0))),
         mean_flow: mean(f.iter().filter_map(|c| c.mean_flow)),
         peak_flow: mean(f.iter().filter_map(|c| c.peak_flow)),
     }

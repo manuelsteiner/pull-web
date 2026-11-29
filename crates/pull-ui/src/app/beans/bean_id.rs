@@ -247,6 +247,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let summary = stats.summary.clone();
     let days = stats.days.clone();
     let previous = stats.previous.clone();
+    let flow = stats.flow.clone();
+    let curves = flow.curves > 0 || previous.as_ref().is_some_and(|(_, _, pf)| pf.curves > 0);
     let all_shots = stats.shots.clone();
     let msg = query_params::<Msg>(cx)?.clone();
     let meta = bag_meta(&tz, &b);
@@ -345,35 +347,43 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             grind_chart(shots: all_shots.clone(), tz: tz.clone())
                         }
                         if days.len() >= 2 {
-                            <table class="stat-table">
+                            <div class="table-scroll"><table class="stat-table">
                                 <caption>"By days off roast"</caption>
-                                <thead><tr><th scope="col">"Day"</th><th scope="col">"Shots"</th><th scope="col">"Time"</th><th scope="col">"Ratio"</th><th scope="col">"Rating"</th></tr></thead>
+                                <thead><tr><th scope="col">"Day"</th><th scope="col">"Shots"</th><th scope="col">"Time"</th> if curves { <th scope="col">"First drops"</th><th scope="col">"Drops to stop"</th> } <th scope="col">"Ratio"</th><th scope="col">"Rating"</th></tr></thead>
                                 <tbody>
                                     for d in &days {
                                         <tr>
                                             <th scope="row">(d.days_off_roast)</th>
                                             <td>(d.summary.shots)</td>
                                             <td>(fmt_time(d.summary.time_s))</td>
+                                            if curves {
+                                                <td>(fmt_time(d.flow.first_drops_s))</td>
+                                                <td>(fmt_time(d.flow.drops_to_stop_s))</td>
+                                            }
                                             <td>(fmt_ratio(d.summary.ratio))</td>
                                             <td>(fmt_rating(&d.summary))</td>
                                         </tr>
                                     }
                                 </tbody>
-                            </table>
+                            </table></div>
                         }
                         <table class="stat-table compare">
                             <caption>if previous.is_some() { "This bag and the last one" } else { "This bag" }</caption>
                             <thead><tr><th scope="col"></th><th scope="col">"This bag"</th>
-                                if let Some((pb, _)) = &previous {
+                                if let Some((pb, _, _)) = &previous {
                                     <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>(pb.row.roast_date.clone().map(|d| format!("Roasted {d}")).unwrap_or_else(|| "Last bag".into()))</a></th>
                                 }
                             </tr></thead>
                             <tbody>
-                                <tr><th scope="row">"Shots"</th><td>(summary.shots)</td> if let Some((_, ps)) = &previous { <td>(ps.shots)</td> }</tr>
-                                <tr><th scope="row">"Mean time"</th><td>(fmt_time(summary.time_s))</td> if let Some((_, ps)) = &previous { <td>(fmt_time(ps.time_s))</td> }</tr>
-                                <tr><th scope="row">"Mean ratio"</th><td>(fmt_ratio(summary.ratio))</td> if let Some((_, ps)) = &previous { <td>(fmt_ratio(ps.ratio))</td> }</tr>
-                                <tr><th scope="row">"Mean rating"</th><td>(fmt_rating(&summary))</td> if let Some((_, ps)) = &previous { <td>(fmt_rating(ps))</td> }</tr>
-                                <tr><th scope="row">"Grind"</th><td>(fmt_grind(&summary))</td> if let Some((_, ps)) = &previous { <td>(fmt_grind(ps))</td> }</tr>
+                                <tr><th scope="row">"Shots"</th><td>(summary.shots)</td> if let Some((_, ps, _)) = &previous { <td>(ps.shots)</td> }</tr>
+                                <tr><th scope="row">"Mean time"</th><td>(fmt_time(summary.time_s))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_time(ps.time_s))</td> }</tr>
+                                if curves {
+                                    <tr><th scope="row">"First drops"</th><td>(fmt_time(flow.first_drops_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.first_drops_s))</td> }</tr>
+                                    <tr><th scope="row">"Drops to stop"</th><td>(fmt_time(flow.drops_to_stop_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.drops_to_stop_s))</td> }</tr>
+                                }
+                                <tr><th scope="row">"Mean ratio"</th><td>(fmt_ratio(summary.ratio))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_ratio(ps.ratio))</td> }</tr>
+                                <tr><th scope="row">"Mean rating"</th><td>(fmt_rating(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_rating(ps))</td> }</tr>
+                                <tr><th scope="row">"Grind"</th><td>(fmt_grind(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_grind(ps))</td> }</tr>
                             </tbody>
                         </table>
                     </section>

@@ -86,9 +86,9 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta name="apple-mobile-web-app-capable" content="yes">
                 <meta name="apple-mobile-web-app-status-bar-style" content="black">
                 <meta name="apple-mobile-web-app-title" content="PULL">
-                <link rel="stylesheet" href="/static/pull.css">
-                <script src="/static/theme.js"></script>
-                <script src="/static/pull.js" defer=""></script>
+                <link rel="stylesheet" href=(asset_url("pull.css", CSS_HASH))>
+                <script src=(asset_url("theme.js", THEME_HASH))></script>
+                <script src=(asset_url("pull.js", JS_HASH)) defer=""></script>
             </head>
             <body class=(if signed_in { "app" } else { "bare" })>
                 <a class="skip" href="#main">"Skip to content"</a>
@@ -213,4 +213,25 @@ async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<imp
             </div>
         </a>
     })
+}
+
+/// FNV-1a over the embedded file, so each build's assets get their own URL
+/// and a browser never keeps last deploy's stylesheet.
+const fn fnv(b: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < b.len() {
+        h ^= b[i] as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        i += 1;
+    }
+    h
+}
+
+const CSS_HASH: u64 = fnv(include_bytes!("../../../static/pull.css"));
+const JS_HASH: u64 = fnv(include_bytes!("../../../static/pull.js"));
+const THEME_HASH: u64 = fnv(include_bytes!("../../../static/theme.js"));
+
+fn asset_url(file: &str, hash: u64) -> String {
+    format!("/static/{file}?v={:08x}", hash as u32)
 }
