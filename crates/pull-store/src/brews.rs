@@ -29,6 +29,9 @@ pub struct Brew {
     /// Pre-brewing it was pulled with, in 0.1 s (pump on, pause).
     pub pre_brew_in_ds: Option<i64>,
     pub pre_brew_out_ds: Option<i64>,
+    /// The coffee boiler at the pull, °C (from the hub).
+    pub boiler_current_c: Option<f64>,
+    pub boiler_target_c: Option<f64>,
 }
 
 impl Brew {
@@ -61,6 +64,8 @@ pub struct NewBrew {
     pub note: Option<String>,
     /// Pre-brewing `(in, out)` in 0.1 s.
     pub pre_brew: Option<(i64, i64)>,
+    /// The coffee boiler at the pull, °C: `(current, target)`.
+    pub boiler: Option<pull_domain::shot::Boiler>,
 }
 
 /// An edit from the phone, web or MCP. `None` = unchanged.
@@ -85,7 +90,7 @@ pub struct ShotQuery {
 const SELECT: &str = "
 SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s.started_at, s.duration_ds, s.yield_dg,
   s.target_g, s.source, s.ended, s.dose_dg, s.grind, s.rating, s.note, s.device_id, d.name AS device_name, d.kind AS device_kind,
-  s.created_at, s.updated_at, s.deleted_at, s.pre_brew_in_ds, s.pre_brew_out_ds
+  s.created_at, s.updated_at, s.deleted_at, s.pre_brew_in_ds, s.pre_brew_out_ds, s.boiler_current_c, s.boiler_target_c
 FROM brews s
 LEFT JOIN beans b ON b.id = s.bean_id
 LEFT JOIN roasters r ON r.id = b.roaster_id
@@ -159,8 +164,8 @@ impl Store {
         let t = now();
         sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
-               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&b.id)
         .bind(&bean)
@@ -181,6 +186,8 @@ impl Store {
         .bind(b.dose_dg.is_some() as i64)
         .bind(b.pre_brew.map(|p| p.0))
         .bind(b.pre_brew.map(|p| p.1))
+        .bind(b.boiler.and_then(|b| b.0))
+        .bind(b.boiler.and_then(|b| b.1))
         .execute(&self.pool)
         .await?;
         self.change("brew", &b.id, "upsert", b.device_id.as_deref()).await?;

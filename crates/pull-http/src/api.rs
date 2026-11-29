@@ -250,6 +250,7 @@ pub fn shot_json(s: &Brew) -> Value {
         "ratio": match (s.yield_dg, s.dose_dg) { (Some(y), Some(d)) if d > 0 => json!((y as f64 / d as f64 * 100.0).round() / 100.0), _ => Value::Null },
         "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind })),
         "pre_brew": s.pre_brew().map(|(i, o)| json!({ "in": i as f64 / 10.0, "out": o as f64 / 10.0 })),
+        "boiler": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
 }
@@ -383,6 +384,7 @@ async fn create_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         dose_dg: int("dose_dg"),
         note: b.get("note").and_then(Value::as_str).map(str::to_owned),
         pre_brew: pull_domain::shot::pre_brew(b.get("pre_brew")).unwrap_or(None),
+        boiler: pull_domain::shot::boiler(b.get("boiler")).unwrap_or(None),
     };
     Ok(match pull.store().create_brew(&new).await.map_err(pull_service::Error::from)? {
         pull_store::Created::New { bean_missing } => {

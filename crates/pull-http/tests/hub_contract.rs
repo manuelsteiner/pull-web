@@ -88,6 +88,7 @@ fn shot(bean: Option<&str>, started: Option<i64>, stopped_by: StoppedBy) -> (Sho
         bean_id: bean.map(str::to_owned),
         stopped_by,
         pre_brew: None,
+        boiler: None,
     });
     (id, op)
 }
@@ -705,4 +706,31 @@ async fn deleting_a_hubs_shots_by_time() {
     // The change feed tells apps.
     let feed = t.pull.changes_since(0, 100).await.unwrap().0;
     assert!(feed.iter().any(|c| c.entity_id == ids[0].as_str() && c.op == "delete"));
+}
+
+/// The boiler at the pull (pull-hub 94544be): stored and shown; an odd one
+/// is dropped, never the shot; unknown fields never cost a shot either.
+#[tokio::test]
+async fn a_shot_keeps_its_boiler_reading() {
+    let t = setup().await;
+    let (id, op) = shot(None, Some(1795150000), StoppedBy::Paddle);
+    let Op::Create(rec) = op else { unreachable!() };
+    let op = Op::Create(ShotRecord { boiler: Some(pull_core::queue::BoilerTemp { current_dc: 925, target_dc: 930 }), ..rec });
+    let (s, _) = t.op(&t.kitchen, &op).await;
+    assert_eq!(api::outcome(Some(s)), Outcome::Ack);
+    let rec = t.pull.shot(id.as_str()).await.unwrap();
+    assert_eq!((rec.boiler_current_c, rec.boiler_target_c), (Some(92.5), Some(93.0)));
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (_, b) = t.req("GET", &format!("/api/v1/shots/{}", id.as_str()), Some(&phone), None).await;
+    assert_eq!(serde_json::from_slice::<Value>(&b).unwrap()["boiler"], json!({"current": 92.5, "target": 93.0}));
+
+    for (extra, want) in [(json!({"boiler": {"current": "hot"}}), None), (json!({"boiler": null}), None), (json!({"boiler": {"current": 91.0}, "future_field": [1, 2]}), Some(91.0))] {
+        let sid = pull_domain::new_id();
+        let mut body = json!({ "id": sid, "duration_ds": 250, "source": "paddle", "ended": "manual" });
+        for (k, v) in extra.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        assert_eq!(t.req("POST", "/hub/shots", Some(&t.kitchen), Some(body.to_string())).await.0, 201, "{body}");
+        assert_eq!(t.pull.shot(&sid).await.unwrap().boiler_current_c, want, "{body}");
+    }
 }

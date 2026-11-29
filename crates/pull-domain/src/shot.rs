@@ -198,3 +198,43 @@ mod pre_brew_tests {
         }
     }
 }
+
+/// `boiler` from a shot body: `{"current": 92.5, "target": 93.0}` °C, either
+/// part may be absent or null. Absent or null: `None`. Each 0–200 °C.
+/// `(current, target)` °C, either may be unknown.
+pub type Boiler = (Option<f64>, Option<f64>);
+
+pub fn boiler(v: Option<&serde_json::Value>) -> Result<Option<Boiler>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
+    let o = v.as_object().ok_or("boiler is not an object")?;
+    let part = |k: &str| -> Result<Option<f64>, String> {
+        match o.get(k) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(x) => {
+                let c = x.as_f64().ok_or_else(|| format!("boiler.{k} is not a number"))?;
+                if !(0.0..=200.0).contains(&c) {
+                    return Err(format!("boiler.{k} is outside 0–200 °C"));
+                }
+                Ok(Some((c * 10.0).round() / 10.0))
+            }
+        }
+    };
+    let (c, t) = (part("current")?, part("target")?);
+    Ok((c.is_some() || t.is_some()).then_some((c, t)))
+}
+
+#[cfg(test)]
+mod boiler_tests {
+    use serde_json::json;
+
+    #[test]
+    fn reads_boiler() {
+        assert_eq!(super::boiler(Some(&json!({"current": 92.5, "target": 93.0}))), Ok(Some((Some(92.5), Some(93.0)))));
+        assert_eq!(super::boiler(Some(&json!({"current": 92.54}))), Ok(Some((Some(92.5), None))));
+        assert_eq!(super::boiler(None), Ok(None));
+        assert_eq!(super::boiler(Some(&json!({}))), Ok(None));
+        for bad in [json!(92.5), json!({"current": "92"}), json!({"target": 300})] {
+            assert!(super::boiler(Some(&bad)).is_err(), "{bad}");
+        }
+    }
+}

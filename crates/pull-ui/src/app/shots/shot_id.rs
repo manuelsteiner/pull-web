@@ -185,6 +185,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
                     <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
                     if let Some(pl) = &pre_label { <div class="r"><span class="l">"Pre-brew"</span><span>(pl)</span></div> }
+                    if s.boiler_current_c.is_some() || s.boiler_target_c.is_some() {
+                        <div class="r"><span class="l">"Boiler"</span><span>
+                            (s.boiler_current_c.map(|c| format!("{c:.1} °C")).unwrap_or_else(|| "–".into()))
+                            if let Some(t) = s.boiler_target_c { <span class="secondary">" (target " (format!("{t:.1}")) ")"</span> }
+                        </span></div>
+                    }
                     if s.source.is_none() && s.device_id.is_none() {
                         <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
                     } else {

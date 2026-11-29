@@ -122,6 +122,11 @@ impl HubShot {
                 tracing::warn!("shot {}: pre_brew ignored: {why}", b.get("id").and_then(serde_json::Value::as_str).unwrap_or("?"));
                 None
             }),
+            // Likewise the boiler reading: dropped if odd, never the shot.
+            boiler: pull_domain::shot::boiler(b.get("boiler")).unwrap_or_else(|why| {
+                tracing::warn!("shot {}: boiler ignored: {why}", b.get("id").and_then(serde_json::Value::as_str).unwrap_or("?"));
+                None
+            }),
         }))
     }
 }
