@@ -666,3 +666,39 @@ async fn hub_logs() {
     assert_eq!(statuses.last(), Some(&429));
     assert_eq!(t.pull.store().hub_logs(&t.kitchen_id).await.unwrap().len(), 20);
 }
+
+/// Bench soak runs: a hub's shots in a time range go for good, with their
+/// curves; other hubs, other times and the hub's logs stay.
+#[tokio::test]
+async fn deleting_a_hubs_shots_by_time() {
+    let t = setup().await;
+    let mut ids = Vec::new();
+    for at in [1795100000, 1795100600, 1795101200, 1795200000] {
+        let (id, op) = shot(None, Some(at), StoppedBy::Paddle);
+        assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+        ids.push(id);
+    }
+    let samples: Vec<(u16, i16)> = (0..=100u16).map(|x| (x, (x * 2) as i16)).collect();
+    t.op(&t.kitchen, &Op::SetCurve { id: ids[1].clone(), curve: pull_core::curve::CurveData { samples, total: 101 } }).await;
+    let (other, op) = shot(None, Some(1795100300), StoppedBy::Paddle);
+    assert_eq!(t.op(&t.office, &op).await.0, 201);
+    t.pull.hub_upload_log(&t.pull.store().device(&t.kitchen_id).await.unwrap(), "request", None, None, b"bench log").await.unwrap();
+
+    let (_, reader) = t.pull.store().create_api_key("Reader", "shots:read", None).await.unwrap();
+    let (_, writer) = t.pull.store().create_api_key("Bench", "shots:write", None).await.unwrap();
+    let path = format!("/api/v1/hubs/{}/shots?from=1795100000&to=1795101200", t.kitchen_id);
+    assert_eq!(t.req("DELETE", &path, Some(&reader), None).await.0, 403);
+    let (s, b) = t.req("DELETE", &path, Some(&writer), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(serde_json::from_slice::<Value>(&b).unwrap()["deleted"], 3);
+    for id in &ids[..3] {
+        assert!(t.pull.shot(id.as_str()).await.is_err(), "gone");
+    }
+    assert!(t.pull.curve(ids[1].as_str()).await.unwrap().is_none(), "the curve went with it");
+    assert!(t.pull.shot(ids[3].as_str()).await.is_ok(), "outside the range");
+    assert!(t.pull.shot(other.as_str()).await.is_ok(), "another hub's shot in the range");
+    assert_eq!(t.pull.store().hub_logs(&t.kitchen_id).await.unwrap().len(), 1, "logs stay");
+    // The change feed tells apps.
+    let feed = t.pull.changes_since(0, 100).await.unwrap().0;
+    assert!(feed.iter().any(|c| c.entity_id == ids[0].as_str() && c.op == "delete"));
+}

@@ -207,6 +207,21 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </ul>
             </section>
 
+            <section class="card">
+                <details class="add">
+                    <summary class="pill small">icon(name: "trash") "Delete shots by time"</summary>
+                    <p class="secondary">"For bench runs: deletes every shot this hub saved between the two times, for good, with their curves. Its logs stay; other hubs aren't touched."</p>
+                    <form class="form" method="post" action=(format!("{}/shots-delete", here(&id))) data-confirm=(format!("Delete all of {}'s shots in that time, for good?", h.name))>
+                        <div class="field-row two">
+                            <div class="field"><label for="del-from">"From"</label><input id="del-from" name="from" type="datetime-local" required=""></div>
+                            <div class="field"><label for="del-to">"To"</label><input id="del-to" name="to" type="datetime-local" required=""></div>
+                        </div>
+                        <span class="help">"In this server's time zone; the shot's start time counts."</span>
+                        <div class="actions"><button class="pill danger" type="submit">"Delete shots"</button></div>
+                    </form>
+                </details>
+            </section>
+
             <div class="danger-row">
                 <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token? The hub stops syncing until the new one is entered on its setup page.">
                     <button class="pill small" type="submit">icon(name: "key") "New token"</button>
@@ -230,6 +245,41 @@ pub async fn logs_request(cx: &Cx) -> Result<SeeOther> {
     let id = hub_id(cx)?.clone();
     pull(cx).want_hub_logs(&id).await?;
     Ok(back(&here(&id), "saved", "Asked for logs"))
+}
+
+#[derive(Deserialize)]
+pub struct RangeForm {
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+}
+
+/// "2026-11-28T22:55" (local) → seconds since the local epoch.
+fn local_seconds(v: &str) -> Option<i64> {
+    let (d, t) = v.trim().split_once('T')?;
+    let mut ymd = d.split('-').map(|x| x.parse::<i64>().ok());
+    let (y, m, dd) = (ymd.next()??, ymd.next()??, ymd.next()??);
+    let mut hm = t.split(':').map(|x| x.parse::<i64>().ok());
+    let (h, mi) = (hm.next()??, hm.next()??);
+    let s = hm.next().flatten().unwrap_or(0);
+    Some(pull_domain::rules::days_from_civil(y, m, dd) * 86400 + h * 3600 + mi * 60 + s)
+}
+
+#[route(POST "./shots-delete")]
+pub async fn shots_delete(cx: &Cx, Form(f): Form<RangeForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = hub_id(cx)?.clone();
+    let p = pull(cx);
+    let tz = p.local_tz().await;
+    let (Some(a), Some(b)) = (local_seconds(&f.from), local_seconds(&f.to)) else {
+        return Ok(back(&here(&id), "error", "Enter both times."));
+    };
+    // The end minute counts whole.
+    match p.delete_hub_shots(&id, tz.local_to_unix(a), tz.local_to_unix(b) + 59).await {
+        Ok(n) => Ok(back(&here(&id), "saved", &format!("{n} shots deleted"))),
+        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
+    }
 }
 
 #[route(POST "./logs-clear")]

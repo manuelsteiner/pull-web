@@ -316,6 +316,31 @@ impl Store {
         self.change("brew", id, if undo { "upsert" } else { "delete" }, device).await
     }
 
+    /// Shots a device saved with their time (start, else receipt) in
+    /// `from..=to` (unix s), and nothing else.
+    pub async fn device_shot_ids(&self, device_id: &str, from: i64, to: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM brews WHERE device_id = ? AND COALESCE(started_at, created_at) BETWEEN ? AND ? ORDER BY COALESCE(started_at, created_at)")
+            .bind(device_id)
+            .bind(from)
+            .bind(to)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    /// Delete these shots for good (their curves go with them); the change
+    /// feed records each as deleted so apps drop them.
+    pub async fn purge_brews(&self, ids: &[String]) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        let t = now();
+        let mut n = 0;
+        for id in ids {
+            n += sqlx::query("DELETE FROM brews WHERE id = ?").bind(id).execute(&mut *tx).await?.rows_affected();
+            sqlx::query("INSERT INTO changes (entity, entity_id, op, device_id, at) VALUES ('brew', ?, 'delete', NULL, ?)").bind(id).bind(t).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(n)
+    }
+
     /// Shots, newest first, not deleted.
     pub async fn shots(&self, q: &ShotQuery) -> Result<Vec<Brew>> {
         let mut sql = format!("{SELECT} WHERE s.deleted_at IS NULL AND s.method = 'espresso'");

@@ -212,6 +212,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["hubs", _, "pick"], false) => Access::Scopes(&["hubs:write"]),
         (["hubs", _], false) if *method == Method::PATCH => Access::Scopes(&["hubs:write"]),
         (["hubs", _, "logs"] | ["hubs", _, "logs", _], true) => Access::Scopes(&["logs:read"]),
+        (["hubs", _, "shots"], false) => Access::Scopes(&["shots:write"]),
         (["stats"] | ["stats", "beans", _], true) => Access::Scopes(&["stats:read"]),
         (["machines"] | ["machines", _, "settings"] | ["machines", _, "pre-extraction"], true) => Access::Scopes(&["machine:read"]),
         (["machines", _, "settings" | "pre-extraction" | "backflush" | "wake-ups"] | ["machines", _, "wake-ups", _], false) => Access::Scopes(&["machine:write"]),

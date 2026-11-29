@@ -187,6 +187,15 @@ from the cloud every change is `502 offline` and the last values stay.
 The steam levels are only `Level1`–`Level3` in the cloud (no °C). The hub
 API is unchanged (only `machine.pre_extraction`).
 
+### Deleting a hub's shots by time (built 29 Nov)
+
+`DELETE /api/v1/hubs/{id}/shots?from=<unix>&to=<unix>` (phone, or a key
+with `shots:write`) deletes every shot that hub saved with its start time
+(else its receipt time) in `from..=to`, for good, with their curves; the
+change feed records each as deleted. `200 {"deleted": n}`. The hub's logs
+and other hubs' shots stay. On the hub's page: "Delete shots by time" (local
+times). Meant for bench soak runs on staging.
+
 ### API keys and scopes (built 28 Nov)
 
 One kind of key for scripts and assistants: Settings → API keys → Make a

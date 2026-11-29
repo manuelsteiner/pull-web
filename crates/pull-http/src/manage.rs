@@ -39,6 +39,7 @@ pub fn router() -> Router<Pull> {
         .route("/hubs/{id}/token", post(hub_token))
         .route("/hubs/{id}/pick", delete(clear_pick))
         .route("/hubs/{id}/logs", get(hub_logs))
+        .route("/hubs/{id}/shots", delete(delete_hub_shots))
         .route("/hubs/{id}/logs/{log}", get(hub_log))
         .route("/devices", get(devices).post(create_device))
         .route("/devices/{id}", delete(revoke_device))
@@ -515,6 +516,20 @@ async fn add_wake_up(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Str
 async fn delete_wake_up(State(pull): State<Pull>, _: ClientAuth, Path((id, schedule)): Path<(String, String)>) -> Result<Response, ApiError> {
     // Keys reach this only with the right scope (api::access).
     Ok(cloud_answer(pull.delete_wake_up(&id, &schedule).await))
+}
+
+#[derive(Deserialize)]
+struct RangeQuery {
+    /// Unix seconds, both ends included; the shot's start (else receipt) time.
+    from: i64,
+    to: i64,
+}
+
+/// Delete a hub's shots in a time range for good (bench soak runs);
+/// `shots:write`. Its logs stay.
+async fn delete_hub_shots(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Query(q): Query<RangeQuery>) -> Result<Json<Value>, ApiError> {
+    let n = pull.delete_hub_shots(&id, q.from, q.to).await?;
+    Ok(Json(json!({ "deleted": n })))
 }
 
 fn log_json(l: &pull_service::HubLog) -> Value {

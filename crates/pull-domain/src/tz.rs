@@ -52,6 +52,13 @@ impl Tz {
     }
 
     /// Local day number (days since the epoch) at `t`.
+    /// The instant a local wall-clock time (seconds since 1970-01-01 00:00
+    /// local) stands for.
+    pub fn local_to_unix(&self, local: i64) -> Unix {
+        let first = local - self.offset_at(local);
+        local - self.offset_at(first)
+    }
+
     pub fn day(&self, t: Unix) -> i64 {
         (t + self.offset_at(t)).div_euclid(86400)
     }

@@ -530,6 +530,22 @@ impl Pull {
         Ok(())
     }
 
+    /// Delete a hub's shots between two times for good (bench soak runs):
+    /// curves go with them, its logs stay. Returns how many.
+    pub async fn delete_hub_shots(&self, hub_id: &str, from: i64, to: i64) -> Result<u64> {
+        if to < from {
+            return Err(Error::Invalid("The end is before the start.".into()));
+        }
+        self.0.store.hub(hub_id).await?;
+        let ids = self.0.store.device_shot_ids(hub_id, from, to).await?;
+        let n = self.0.store.purge_brews(&ids).await?;
+        for id in ids {
+            self.emit(Event::ShotChanged(id));
+        }
+        tracing::info!(hub = hub_id, from, to, deleted = n, "shots deleted by range");
+        Ok(n)
+    }
+
     pub async fn match_shots(&self, duration_ds: i64, started_at: Option<i64>, ended_after: Option<i64>, window_s: i64) -> Result<Vec<Brew>> {
         Ok(self.0.store.match_shots(duration_ds, started_at, ended_after, window_s).await?)
     }
