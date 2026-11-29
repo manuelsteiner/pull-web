@@ -112,6 +112,10 @@ Built:
     photos) and a separate edit page (details,
     cutout, photos, delete); new bag, finish.
   - Shots: by day; a shot page and a separate edit page (whole-drop rating).
+    Compare two shots (`/shots/{a}/compare/{b}`; the shot page's Compare
+    goes to the previous shot of the same bean): weight and flow overlaid,
+    aligned at first drops or at the start, and their numbers with the
+    difference, "drops to stop" among them.
   - Settings: hubs (status, shared pick, name, time zone picked as a city,
     new token, remove), phone and assistant tokens, the web's time zone,
     password change, sign out.

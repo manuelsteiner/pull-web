@@ -1,5 +1,6 @@
 //! One shot, to look at. Editing is on `./edit`.
 
+pub mod compare;
 pub mod edit;
 
 use topcoat::{
@@ -26,7 +27,7 @@ pub fn source_label(s: Option<&str>) -> &'static str {
 }
 
 /// A nice step (1 / 2 / 5 × 10^k) for about `n` gridlines up to `max`.
-fn nice_step(max: f64, n: f64) -> f64 {
+pub(crate) fn nice_step(max: f64, n: f64) -> f64 {
     let raw = (max / n).max(1e-6);
     let mag = 10f64.powf(raw.log10().floor());
     [1.0, 2.0, 5.0, 10.0].into_iter().map(|m| m * mag).find(|s| *s >= raw).unwrap_or(10.0 * mag)
@@ -99,7 +100,7 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
 }
 
 /// 30 → "3", 15 → "1.5".
-fn secs(ds: i64) -> String {
+pub(crate) fn secs(ds: i64) -> String {
     if ds % 10 == 0 { (ds / 10).to_string() } else { tenths(ds) }
 }
 
@@ -148,12 +149,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .map(|(i, o)| vec![(0.0, i as f64 / 10.0, "Water on", "on"), (i as f64 / 10.0, (i + o) as f64 / 10.0, "Pause", "pause")])
         .unwrap_or_default();
     let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
+    // Compare with the previous shot of the same bean, else pick one.
+    let previous = match &s.bean_id {
+        Some(b) => p.shots(&pull_store::ShotQuery { bean_id: Some(b.clone()), before: Some((s.when(), s.id.clone())), limit: 1 }).await?.into_iter().next(),
+        None => None,
+    };
+    let compare_href = match &previous {
+        Some(prev) => format!("/shots/{id}/compare/{}", prev.id),
+        None => format!("/shots/{id}/compare"),
+    };
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head">
                 <span class="tag">(&when)</span>
                 <div class="head-actions">
+                    <a class="pill" href=(&compare_href)>icon(name: "compare") <span class="lbl">"Compare"</span></a>
                     <a class="pill" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
                 </div>
             </div>
@@ -210,6 +221,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span>(c.first_drops_ds.map(|d| format!("{} s", tenths(d))).unwrap_or_else(|| "–".into()))
                                     if let Some(w) = c.prebrew_dg { <span class="secondary">" · " (tenths(w)) " g during pre-brew"</span> }</span>
                             </div>
+                            if let Some(d) = c.first_drops_ds.filter(|d| s.duration_ds > *d) {
+                                <div class="r"><span class="l">"Drops to stop"</span><span>(format!("{} s", tenths(s.duration_ds - d)))</span></div>
+                            }
                             <div class="r"><span class="l">"Mean flow"</span><span>(fmt_flow(c.mean_flow))</span></div>
                             <div class="r"><span class="l">"Peak flow"</span><span>(fmt_flow(c.peak_flow))</span></div>
                             <div class="r"><span class="l">"Flow at the end"</span><span>(fmt_flow(c.end_flow))</span></div>

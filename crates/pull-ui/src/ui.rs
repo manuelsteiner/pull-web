@@ -245,6 +245,7 @@ pub fn icon_paths(name: &str) -> &'static str {
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
         "machine" => r#"<path d="M5 4.5h14v4H5z"/><path d="M6.5 8.5v11h11v-11"/><path d="M10 11.5h4l-.5 3h-3z"/><path d="M9 19.5h6"/>"#,
         "download" => r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#,
+        "compare" => r#"<path d="M4 17c3 0 4-10 8-10s5 10 8 10"/><path d="M4 13c3 0 4-3 8-3s5 3 8 3" stroke-dasharray="2 2.5"/>"#,
         "chip" => r#"<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M10 3.5v3M14 3.5v3M10 17.5v3M14 17.5v3M3.5 10h3M3.5 14h3M17.5 10h3M17.5 14h3"/>"#,
         "scale" => r#"<rect x="4" y="9.5" width="16" height="9" rx="2"/><path d="M8 9.5V7.5h8v2"/><path d="M9.5 14h5"/>"#,
         "hub" => r#"<rect x="5" y="3.5" width="14" height="17" rx="4"/><path d="M10 15.5h4"/>"#,
