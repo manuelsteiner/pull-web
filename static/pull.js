@@ -755,10 +755,13 @@
   if (!groups.length) return;
   var wide = window.matchMedia("(min-width: 1000px)");
   var links = Array.prototype.slice.call(nav.querySelectorAll("a"));
+  // Old links keep working: the sections were called Connections and Maintenance.
+  var aliases = { connections: "keys", maintenance: "firmware" };
   function known(id) { return groups.some(function (g) { return g.id === id; }); }
   function remembered() { try { return sessionStorage.getItem("pull-settings-section"); } catch (e) { return null; } }
   var current = location.hash.slice(1);
-  if (!known(current)) current = remembered();
+  current = aliases[current] || current;
+  if (!known(current)) current = aliases[remembered()] || remembered();
   if (!known(current)) current = groups[0].id;
   function show() {
     groups.forEach(function (g) { g.hidden = wide.matches && g.id !== current; });
@@ -779,7 +782,11 @@
       window.scrollTo(0, 0);
     });
   });
-  window.addEventListener("hashchange", function () { if (known(location.hash.slice(1))) { current = location.hash.slice(1); show(); } });
+  window.addEventListener("hashchange", function () {
+    var h = location.hash.slice(1);
+    h = aliases[h] || h;
+    if (known(h)) { current = h; show(); }
+  });
   if (wide.addEventListener) wide.addEventListener("change", show);
   show();
 })();

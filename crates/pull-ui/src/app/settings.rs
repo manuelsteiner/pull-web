@@ -65,7 +65,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="settings-page">
             <div class="page-head"><h1>"Settings"</h1></div>
             <div class="settings-layout">
-            <nav class="settings-nav" aria-label="Settings sections"><a href="#general">"General"</a><a href="#devices">"Devices"</a><a href="#beans">"Beans and prep"</a><a href="#notifications">"Notifications"</a><a href="#connections">"Connections"</a><a href="#maintenance">"Maintenance"</a></nav>
+            <nav class="settings-nav" aria-label="Settings sections"><a href="#general">"General"</a><a href="#devices">"Devices"</a><a href="#beans">"Beans and prep"</a><a href="#notifications">"Notifications"</a><a href="#keys">"API keys"</a><a href="#firmware">"Firmware"</a></nav>
             <div class="settings-body">
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if let Some((label, t)) = &token {
@@ -265,8 +265,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             </div>
-            <div class="sgroup" id="connections">
-            <h2 class="group">"Connections"</h2>
+            <div class="sgroup" id="keys">
+            <span id="connections"></span>
+            <h2 class="group">"API keys"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "API keys"</h2></div>
                 <p class="secondary">"For scripts and assistants. Each key does only what was ticked when it was made, and never sees the BLE token or the La Marzocco login. Phones and hubs have their own lists."</p>
@@ -328,8 +329,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             </div>
-            <div class="sgroup" id="maintenance">
-            <h2 class="group">"Maintenance"</h2>
+            <div class="sgroup" id="firmware">
+            <span id="maintenance"></span>
+            <h2 class="group">"Firmware"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
                 <ul class="list">
