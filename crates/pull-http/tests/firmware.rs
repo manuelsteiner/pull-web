@@ -203,6 +203,26 @@ async fn upload_keys_and_the_script_api() {
     let req = Request::get("/api/v1/firmware").header("Authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&app.clone().oneshot(req).await.unwrap().into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(v["releases"][0]["served_by"], serde_json::json!(["hub", "hub/dev"]));
+
+    // Clearing older versions: keep=served is required; a channel serving
+    // nothing has nothing to keep; the served build always stays.
+    let clear = |q: &str| {
+        let (app, token) = (app.clone(), token.clone());
+        let q = q.to_owned();
+        async move {
+            let req = Request::delete(format!("/api/v1/firmware/releases{q}")).header("Authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+            let res = app.oneshot(req).await.unwrap();
+            let s = res.status().as_u16();
+            (s, serde_json::from_slice::<serde_json::Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or_default())
+        }
+    };
+    assert_eq!(clear("?channel=hub").await.0, 400);
+    pull.create_channel("empty").await.unwrap();
+    assert_eq!(clear("?channel=hub/empty&keep=served").await.0, 409);
+    let (s, v) = clear("?channel=hub&keep=served").await;
+    assert_eq!((s, v["kept"]["build"].as_i64(), v["deleted"].clone()), (200, Some(m.build), serde_json::json!([])), "{v}");
+    assert_eq!(get(&app, "/hub/manifest.json").await.2, manifest);
+
     pull.store().revoke_api_key(&key.id).await.unwrap();
     assert_eq!(upload(token, "?channel=hub/dev").await.0, 401);
 }

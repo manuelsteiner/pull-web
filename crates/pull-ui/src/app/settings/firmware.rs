@@ -131,6 +131,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             upload_zone(channel: f.channel.clone())
                         </details>
                     }
+                    if let (Some((_, cur)), true) = (fw.serving(&f.channel), fw.older_than_served(&f.channel).len() >= 2) {
+                        <form method="post" action="/settings/firmware/clear-older">
+                            ask(
+                                q: format!("Delete {} older versions?", fw.older_than_served(&f.channel).len()),
+                                detail: format!("Deletes {}. {} stays served; versions another channel serves stay too. This can't be undone here.",
+                                    fw.older_than_served(&f.channel).iter().map(|r| r.version.clone()).collect::<Vec<_>>().join(", "), cur.version),
+                                ok: "Delete older versions", kind: "danger")
+                            <input type="hidden" name="channel" value=(&f.channel)>
+                            <button class="pill small danger" type="submit">icon(name: "trash") "Clear older versions"</button>
+                        </form>
+                    }
                     if f.channel.starts_with("hub/") {
                         <form method="post" action="/settings/firmware/delete-channel">
                             ask(q: format!("Delete the channel {}?", f.title), detail: format!("Boards pointed at /{}/ find no update until it exists again.", f.channel), ok: "Delete channel", kind: "danger")
@@ -337,6 +348,15 @@ pub async fn delete_channel(cx: &Cx, Form(f): Form<ChannelForm>) -> Result<SeeOt
     guard(cx).await?;
     match pull(cx).delete_channel(&f.channel).await {
         Ok(()) => Ok(back(HERE, "saved", "Channel deleted")),
+        Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
+    }
+}
+
+#[route(POST "./clear-older")]
+pub async fn clear_older(cx: &Cx, Form(f): Form<ChannelForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    match pull(cx).clear_older(&f.channel).await {
+        Ok((gone, kept)) => Ok(back(HERE, "saved", &format!("Deleted {} older version{}; {} stays", gone.len(), if gone.len() == 1 { "" } else { "s" }, kept.version))),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }

@@ -19,6 +19,7 @@ pub fn router() -> Router<Pull> {
     Router::new()
         .route("/firmware", get(list).post(upload).layer(DefaultBodyLimit::max(16 * 1024 * 1024)))
         .route("/firmware/serve", post(serve))
+        .route("/firmware/releases", axum::routing::delete(clear_older))
 }
 
 pub struct FirmwareKey;
@@ -122,4 +123,30 @@ struct ServeBody {
 async fn serve(State(pull): State<Pull>, _: FirmwareKey, Json(b): Json<ServeBody>) -> Response {
     let r = pull.serve_build(&b.channel, b.build).await;
     answer(r, Some(&b.channel), false)
+}
+
+#[derive(Deserialize)]
+struct ClearQuery {
+    channel: String,
+    keep: Option<String>,
+}
+
+/// `DELETE /firmware/releases?channel=hub/dev&keep=served`: delete the stored
+/// releases of the channel's product older than what it serves and served
+/// nowhere (the Firmware page's "Clear older versions"). `keep=served` is
+/// required, so a bare DELETE never clears anything.
+async fn clear_older(State(pull): State<Pull>, _: FirmwareKey, Query(q): Query<ClearQuery>) -> Response {
+    if q.keep.as_deref() != Some("served") {
+        return err(StatusCode::BAD_REQUEST, "validation", "Add keep=served: it deletes all but what is served.".into());
+    }
+    match pull.clear_older(&q.channel).await {
+        Ok((gone, kept)) => Json(json!({
+            "channel": q.channel,
+            "kept": { "version": kept.version, "build": kept.build },
+            "deleted": gone.iter().map(|r| json!({ "version": r.version, "build": r.build, "file": r.file })).collect::<Vec<_>>(),
+        }))
+        .into_response(),
+        Err(pull_service::Error::Conflict(m)) => err(StatusCode::CONFLICT, "conflict", m),
+        Err(e) => ApiError::from(e).into_response(),
+    }
 }

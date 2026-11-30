@@ -47,6 +47,22 @@ impl FirmwareOverview {
         self.channels.iter().filter(|c| c.release_id.as_deref() == Some(release_id)).map(|c| c.channel.as_str()).collect()
     }
 
+    /// What "Clear older versions" on `channel` deletes: stored releases of
+    /// its product older (by build) than the one it serves that no channel
+    /// serves. Newer ones not served yet stay (they may be staged); nothing
+    /// is cleared when the channel serves nothing. Oldest first.
+    pub fn older_than_served(&self, channel: &str) -> Vec<&Release> {
+        let Some((_, cur)) = self.serving(channel) else { return Vec::new() };
+        let product = pull_domain::firmware::product_of(channel);
+        let mut v: Vec<&Release> = self
+            .releases
+            .iter()
+            .filter(|r| r.product == product && r.build < cur.build && self.served_by(&r.id).is_empty())
+            .collect();
+        v.sort_by_key(|r| r.build);
+        v
+    }
+
     /// The named hub channels (`hub/<name>`), by name.
     pub fn named(&self) -> Vec<&Channel> {
         self.channels.iter().filter(|c| c.channel.contains('/')).collect()
@@ -219,6 +235,19 @@ impl Pull {
         Ok(())
     }
 
+    /// Delete every release `older_than_served(channel)` lists (and the
+    /// images no release uses any more). Returns what went and what stays.
+    pub async fn clear_older(&self, channel: &str) -> Result<(Vec<Release>, Release)> {
+        let fw = self.firmware().await?;
+        let (_, kept) = fw.serving(channel).ok_or_else(|| Error::Conflict(format!("Nothing is served on /{channel}/, so nothing marks what to keep.")))?;
+        let kept = kept.clone();
+        let gone: Vec<Release> = fw.older_than_served(channel).into_iter().cloned().collect();
+        for r in &gone {
+            self.delete_release(&r.id).await?;
+        }
+        Ok((gone, kept))
+    }
+
     /// The manifest a device fetches, exactly as uploaded.
     pub async fn firmware_manifest(&self, channel: &str) -> Result<String> {
         let id = self.0.store.channel(channel).await?.and_then(|c| c.release_id).ok_or(Error::NotFound)?;
@@ -237,5 +266,36 @@ impl Pull {
         let bytes = tokio::fs::read(&path).await.map_err(|_| Error::NotFound)?;
         let _ = self.0.store.channel_fetched(channel, true).await;
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rel(id: &str, product: &str, build: i64) -> Release {
+        Release { id: id.into(), product: product.into(), version: format!("0.1.{}", build % 100), build, file: format!("{id}.bin"), size: 1, sha256: "0".repeat(64), manifest: String::new(), notes: None, uploaded_at: 0 }
+    }
+
+    fn ch(channel: &str, release: Option<&str>) -> Channel {
+        Channel { channel: channel.into(), product: pull_domain::firmware::product_of(channel).into(), release_id: release.map(Into::into), set_at: None, manifest_fetched_at: None, image_fetched_at: None, created_at: 0 }
+    }
+
+    #[test]
+    fn clearing_keeps_what_any_channel_serves_and_anything_newer() {
+        let fw = FirmwareOverview {
+            releases: vec![rel("a", "hub", 1050), rel("b", "hub", 1051), rel("c", "hub", 1052), rel("d", "hub", 1053), rel("e", "hub", 1054), rel("s1", "shotstopper", 1), rel("s2", "shotstopper", 2)],
+            channels: vec![ch("hub", Some("d")), ch("hub/dev", Some("b")), ch("shotstopper", Some("s2")), ch("hub/empty", None)],
+        };
+        let ids = |ch: &str| fw.older_than_served(ch).iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        // b is served on hub/dev, e is newer than what hub serves.
+        assert_eq!(ids("hub"), ["a", "c"]);
+        // Only older than its own: a; c and d are newer (d is served anyway).
+        assert_eq!(ids("hub/dev"), ["a"]);
+        // Products stay apart.
+        assert_eq!(ids("shotstopper"), ["s1"]);
+        // Nothing served: nothing to keep, nothing cleared.
+        assert!(ids("hub/empty").is_empty());
+        assert!(ids("hub/nope").is_empty());
     }
 }

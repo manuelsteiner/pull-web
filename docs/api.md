@@ -77,7 +77,20 @@ GET  /api/v1/firmware                     {releases: [{product, version, build, 
 POST /api/v1/firmware[?channel=hub/dev]   multipart: manifest (manifest.json), image (the .bin); 16 MB at most
                                           → 201 {product, version, build, file, size, sha256, channel}; without ?channel only stored
 POST /api/v1/firmware/serve               {"channel": "hub", "build": 35} → 200: serve an uploaded build there
+DELETE /api/v1/firmware/releases?channel=hub/dev&keep=served
+                                          → 200 {channel, kept: {version, build}, deleted: [{version, build, file}]}
 ```
+
+**Clearing older versions** (built 30 Nov; `firmware:upload`; the Firmware
+page's "Clear older versions" on a channel card): deletes the stored
+releases of the channel's product that are older (lower build) than the one
+the channel serves and that no channel serves. It keeps the served one,
+anything another channel serves (clearing `hub` keeps what `hub/dev`
+serves), and newer builds not served yet. An image file goes when no
+release uses it any more. `keep=served` is required (`400` without it, so a
+bare DELETE never clears anything); `409` when the channel serves nothing.
+Can't be undone. The page shows the button only when it would delete two
+or more versions; one goes with its own Delete.
 
 Same checks as the web upload (`400` with the reason, `409` for a build or
 file name already used by another image, `404` unknown channel or build).
