@@ -316,7 +316,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <div class="bean-view">
+            <div class="bean-view two-col">
+              <div class="col-a">
                 <div class="card hero">
                     <div class="hero-img">
                         if let Some(c) = &cutout {
@@ -354,7 +355,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         if !r.note.is_empty() { <p class="note">(&r.note)</p> }
                     </div>
                 </div>
-
+                if !photos.is_empty() {
+                    <section class="card bean-photos">
+                        <div class="section-head"><h2>"Photos"</h2><a class="quiet" href=(edit_path(&id))>"Manage" icon(name: "next")</a></div>
+                        <div class="gallery">
+                            for ph in &photos {
+                                <a href=(file_url(&ph.id, &ph.sha256, "large")) target="_blank" rel="noopener"><img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt="" loading="lazy"></a>
+                            }
+                        </div>
+                    </section>
+                }
+              </div>
+              <div class="col-b">
                 <section class="card">
                     <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/shots?bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
                     if shots.len() >= 2 {
@@ -428,17 +440,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </table>
                     </section>
                 }
-
-                if !photos.is_empty() {
-                    <section class="card">
-                        <div class="section-head"><h2>"Photos"</h2><a class="quiet" href=(edit_path(&id))>"Manage" icon(name: "next")</a></div>
-                        <div class="gallery">
-                            for ph in &photos {
-                                <a href=(file_url(&ph.id, &ph.sha256, "large")) target="_blank" rel="noopener"><img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt="" loading="lazy"></a>
-                            }
-                        </div>
-                    </section>
-                }
+              </div>
             </div>
         </main>
     })

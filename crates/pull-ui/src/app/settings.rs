@@ -62,13 +62,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let push_subs = p.push_subscriptions().await?;
     let mcp_url = format!("{}/mcp", p.base_url(topcoat::router::request::headers(cx).get("host").and_then(|v| v.to_str().ok())));
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="settings-page">
             <div class="page-head"><h1>"Settings"</h1></div>
+            <div class="settings-layout">
+            <nav class="settings-nav" aria-label="Settings sections"><a href="#general">"General"</a><a href="#devices">"Devices"</a><a href="#beans">"Beans and prep"</a><a href="#notifications">"Notifications"</a><a href="#connections">"Connections"</a><a href="#maintenance">"Maintenance"</a></nav>
+            <div class="settings-body">
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if let Some((label, t)) = &token {
                 token_card(label: label.clone(), token: t.clone(), hint: "Shown once. Copy it now: only its hash is stored.")
             }
 
+            <div class="sgroup" id="general">
             <h2 class="group">"General"</h2>
             <section class="card">
                 <div class="setting">
@@ -91,6 +95,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
+            </div>
+            <div class="sgroup" id="devices">
             <h2 class="group">"Devices"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "hub") "Hubs"</h2></div>
@@ -191,6 +197,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
+            </div>
+            <div class="sgroup" id="beans">
             <h2 class="group">"Beans and prep"</h2>
             <section class="card">
                 <ul class="list">
@@ -224,6 +232,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </ul>
             </section>
 
+            </div>
+            <div class="sgroup" id="notifications">
             <h2 class="group">"Notifications"</h2>
             <section class="card" data-push="">
                 <div class="section-head"><h2>icon(name: "bell") "When a shot is saved"</h2></div>
@@ -254,6 +264,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <p class="help" data-push-insecure="" hidden="">"Notifications need the HTTPS address (or localhost)."</p>
             </section>
 
+            </div>
+            <div class="sgroup" id="connections">
             <h2 class="group">"Connections"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "API keys"</h2></div>
@@ -315,6 +327,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </details>
             </section>
 
+            </div>
+            <div class="sgroup" id="maintenance">
             <h2 class="group">"Maintenance"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
@@ -336,6 +350,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </li>
                 </ul>
             </section>
+            </div>
+            </div>
+            </div>
             <p class="dim about">"PULL " (env!("CARGO_PKG_VERSION"))</p>
         </main>
     })

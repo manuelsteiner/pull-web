@@ -906,3 +906,55 @@ dialog.ask .actions { justify-content: flex-end; }
 @media (max-width: 599px) {
   .undo-toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
 }
+
+/* ---- Desktop layouts: one 1120 px width; forms and single-column pages
+   keep a 640 px column aligned with the header; detail pages split. ---- */
+main.narrow { max-width: 1120px; }
+main.narrow > * { max-width: 640px; }
+.shot-detail .col-a, .shot-detail .col-b { display: grid; gap: 16px; align-content: start; min-width: 0; }
+@media (min-width: 1000px) {
+  .shot-detail.two-col { grid-template-columns: 340px minmax(0, 1fr); align-items: start; gap: 24px; }
+  .shot-detail.two-col .chart.curve .plot { height: 250px; }
+}
+@media (max-width: 999px) {
+  .shot-detail.two-col .col-a, .shot-detail.two-col .col-b { display: contents; }
+  .shot-detail.two-col .shot-note { order: 1; }
+}
+.bean-view .col-a, .bean-view .col-b { display: grid; gap: 16px; align-content: start; min-width: 0; }
+@media (min-width: 1000px) {
+  .bean-view.two-col { grid-template-columns: 360px minmax(0, 1fr); align-items: start; gap: 24px; }
+  .bean-view.two-col .hero { grid-template-columns: 1fr; gap: 18px; }
+}
+@media (max-width: 999px) {
+  .bean-view.two-col .col-a, .bean-view.two-col .col-b { display: contents; }
+  .bean-view.two-col .bean-photos { order: 1; }
+}
+/* Settings: a side nav and cards two to a row on wide screens. */
+.settings-nav { display: none; }
+.settings-body { min-width: 0; }
+@media (min-width: 1000px) {
+  .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .settings-nav { display: grid; gap: 2px; position: sticky; top: 80px; }
+  .settings-nav a { padding: 8px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: var(--fs-secondary); }
+  .settings-nav a:hover, .settings-nav a:focus-visible, .settings-nav a.on { background: var(--selected); color: var(--text); outline: none; }
+  .sgroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; scroll-margin-top: 80px; }
+  .sgroup > h2.group { grid-column: 1 / -1; margin-bottom: -6px; }
+  .sgroup > section + section { margin-top: 0; }
+  .sgroup > section:only-of-type, .sgroup > section:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+}
+.settings-body > .sgroup:first-of-type > h2.group, .token-card + .sgroup > h2.group { margin-top: 4px; }
+/* Sub-pages (machine, hub, firmware): two columns of cards on wide screens. */
+main.cols-page > .back, main.cols-page > .page-head, main.cols-page > .notice, main.cols-page > p.lead { max-width: 1120px; }
+.page-cols { display: grid; gap: 16px; margin-top: 16px; }
+.page-cols .col-a, .page-cols .col-b { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.page-cols section + section, .page-cols .card + section, .page-cols section + .card { margin-top: 0; }
+.page-cols:first-child, .notice + .page-cols { margin-top: 0; }
+@media (min-width: 1000px) { .page-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+@media (max-width: 999px) { .page-cols .col-a, .page-cols .col-b { display: contents; } }
+/* Compare: weight and flow side by side on wide screens; the table stays readable. */
+.compare-charts { display: grid; gap: 8px; }
+@media (min-width: 1000px) {
+  .compare-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+  .compare-charts > .chart.curve + .chart.curve { margin-top: 0; }
+  .compare-page .compare-table, .compare-page .setup { max-width: 760px; }
+}

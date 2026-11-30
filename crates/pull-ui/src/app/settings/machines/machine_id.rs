@@ -115,11 +115,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let cv_at = i_("/at").or(read_at);
     let dim = if offline { "card stale" } else { "card" };
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>(&m.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
+            <div class="page-cols"><div class="col-a">
             <section class="card machine-id">
                 <div class="section-head"><h2>icon(name: "machine") "Machine"</h2></div>
                 <div class="rows">
@@ -357,6 +358,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
+            </div><div class="col-b">
             <section class="card care">
                 <div class="section-head"><h2>"Care"</h2><span class="secondary">"Counted in " (&unit)</span></div>
                 if care_rows.is_empty() {
@@ -544,6 +546,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
+            </div></div>
         </main>
     })
 }

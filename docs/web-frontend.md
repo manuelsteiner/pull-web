@@ -139,6 +139,11 @@ Details and CSS in [../design/](../design/README.md). The short version:
 - Buttons have three roles: filled (`main`) for the one thing a card is
   for, outlined for the rest, amber outline (`danger`) for anything that
   removes or cuts off. Removing sits with its siblings, never loose.
+- Desktop: one 1120 px width. Forms and single-column pages keep a 640 px
+  column aligned with the header (`main.narrow`); the shot and bean pages
+  split into a facts column and a wide one; Settings has a side nav with
+  cards two to a row, and its machine, hub and firmware pages two columns
+  (`.page-cols`). Below 1000 px everything is one column in phone order.
 - No browser `confirm()` or `alert()`. A delete that can be undone happens
   at once and the next page shows "… deleted · Undo" for a few seconds
   (the `trash` table keeps what was removed for a day; `POST /undo` puts it

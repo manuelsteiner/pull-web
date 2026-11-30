@@ -164,7 +164,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None => format!("/shots/{id}/compare"),
     };
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class=(if curve.is_some() { "detail-page" } else { "narrow" })>
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head">
                 <span class="tag">(&when)</span>
@@ -174,7 +174,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <div class="shot-detail">
+            <div class=(if curve.is_some() { "shot-detail two-col" } else { "shot-detail" })>
+              <div class="col-a">
                 <div class="head">
                     <span class="num-unit big" aria-label=(format!("{} seconds", tenths(s.duration_ds)))><span class="n">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span>
                     <span class="secondary lead">
@@ -228,8 +229,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
                     }
                 </div>
+                if !s.note.is_empty() {
+                    <div class="card shot-note"><span class="label">"Note"</span><p class="note">(&s.note)</p></div>
+                }
+              </div>
+              <div class="col-b">
                 if let Some(c) = &curve {
-                    <section class="card">
+                    <section class="card curves">
                         curve_chart(title: "Weight", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone(), bands: bands.clone())
                         if flow.len() >= 2 {
                             curve_chart(title: "Flow", unit: "g/s", pts: flow.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, markers: stop.clone(), tips: f_tips.clone(), bands: bands.clone())
@@ -255,9 +261,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                 }
-                if !s.note.is_empty() {
-                    <div class="card"><span class="label">"Note"</span><p class="note">(&s.note)</p></div>
-                }
+              </div>
             </div>
         </main>
     })

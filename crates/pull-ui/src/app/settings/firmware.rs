@@ -85,12 +85,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .collect();
     let list = folders(&fw, &host);
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>"Firmware"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             <p class="secondary lead">"This server is the update host for the hub and the ShotStopper. Releases are signed on your computer with tools/ota-release.sh; here they're checked against the device's release key and served. The signing key never comes here."</p>
 
+            <div class="page-cols"><div class="col-a">
             for f in &list {
                 <section class="card fw">
                     <div class="section-head">
@@ -141,6 +142,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
+            </div><div class="col-b">
             <section class="card">
                 <div class="section-head"><h2>icon(name: "plus") "New hub channel"</h2></div>
                 <p class="secondary">"A folder of its own for some boards, such as dev or beta. Point a board at it with its update host set to " <code>(&host) "/hub/<name>"</code> "; hubs with just the host stay on stable."</p>
@@ -238,6 +240,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </dl>
                 </details>
             </section>
+            </div></div>
         </main>
     })
 }

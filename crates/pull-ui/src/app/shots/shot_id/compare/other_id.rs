@@ -187,7 +187,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let here = format!("/shots/{aid}/compare/{bid}");
     let (when_a, when_b) = (when(&a), when(&b));
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="compare-page">
             <a class="back" href=(format!("/shots/{aid}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Compare"</h1>
                 <div class="head-actions"><a class="pill" href=(format!("/shots/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
@@ -203,8 +203,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <a href=(format!("{here}?align=start")) aria-current=((!at_drops).then_some("page"))>"At start"</a>
                     </nav>
                     if !at_drops && !start { <p class="help">"One of the shots has no first drops, so both start at 0."</p> }
-                    compare_chart(title: "Weight", unit: "g", a: wa.clone(), b: wb.clone(), x_min: x_min, x_max: x_max, zero: if at_drops { Some("drops") } else { None })
-                    compare_chart(title: "Flow", unit: "g/s", a: fa.clone(), b: fb.clone(), x_min: x_min, x_max: x_max, zero: if at_drops { Some("drops") } else { None })
+                    <div class="compare-charts">
+                        compare_chart(title: "Weight", unit: "g", a: wa.clone(), b: wb.clone(), x_min: x_min, x_max: x_max, zero: if at_drops { Some("drops") } else { None })
+                        compare_chart(title: "Flow", unit: "g/s", a: fa.clone(), b: fb.clone(), x_min: x_min, x_max: x_max, zero: if at_drops { Some("drops") } else { None })
+                    </div>
                 </section>
             } else {
                 <p class="secondary">"Neither shot has a weight curve; the numbers are below."</p>

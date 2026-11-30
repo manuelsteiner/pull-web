@@ -744,3 +744,18 @@
   document.addEventListener("click", function (e) { closeAll(e.target.closest && e.target.closest("details.head-more")); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(null); });
 })();
+
+// Settings side nav: mark the section in view.
+(function () {
+  var nav = document.querySelector(".settings-nav");
+  if (!nav || !("IntersectionObserver" in window)) return;
+  var links = {};
+  nav.querySelectorAll("a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+  var seen = {};
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
+    var first = Object.keys(links).find(function (k) { return seen[k]; });
+    Object.keys(links).forEach(function (k) { links[k].classList.toggle("on", k === first); });
+  }, { rootMargin: "-80px 0px -40% 0px" });
+  document.querySelectorAll(".sgroup[id]").forEach(function (g) { io.observe(g); });
+})();

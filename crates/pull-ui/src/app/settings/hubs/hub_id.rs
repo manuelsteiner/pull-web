@@ -54,7 +54,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         logs.iter().filter_map(|l| Some((l.id.clone(), l.build.and_then(|b| fw_versions.get(&b).cloned().or_else(|| pull_domain::firmware::version_from_build(b)))?))).collect();
     let crash = p.store().unseen_crash(&id).await?;
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>(&h.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
@@ -106,6 +106,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
+            <div class="page-cols"><div class="col-a">
             <section class="card">
                 <div class="section-head"><h2>"Next bean"</h2></div>
                 <p class="secondary">"Shared with the hub: whichever picks last wins."</p>
@@ -163,6 +164,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
+            </div><div class="col-b">
             <section class="card">
                 <div class="section-head"><h2>"Name and time zone"</h2></div>
                 <form method="post" action=(format!("{}/edit", here(&id))) class="form">
@@ -227,6 +229,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </form>
                 </div>
             </section>
+            </div></div>
         </main>
     })
 }
