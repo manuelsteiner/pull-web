@@ -109,6 +109,30 @@ pub fn days_off_roast(tz: &Tz, roast_date: &Option<String>) -> Option<i64> {
     roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today))
 }
 
+/// A roast date ("2026-11-16") as the app writes dates: "16 Nov", with the
+/// year when it isn't this one. Anything else comes back as it is.
+pub fn roast_day_label(tz: &Tz, roast_date: &str) -> String {
+    let parts: Vec<i64> = roast_date.split('-').filter_map(|p| p.parse().ok()).collect();
+    let [y, m, d] = parts[..] else { return roast_date.to_owned() };
+    if !(1..=12).contains(&m) {
+        return roast_date.to_owned();
+    }
+    let (ty, _, _) = pull_domain::rules::civil_from_days(tz.day(pull_service::now()));
+    if y == ty { format!("{d} {}", MONTHS[(m - 1) as usize]) } else { format!("{d} {} {y}", MONTHS[(m - 1) as usize]) }
+}
+
+/// "6 shots left" (or "3 shots" when the bag size isn't known): the bean
+/// page's Status, where the days off roast are already on the Roasted row.
+pub fn bag_left(b: &pull_store::Bean) -> String {
+    if let Some(left) = pull_domain::rules::shots_left(b.row.bag_g, b.row.dose_dg, b.used_dg) {
+        if left == 1 { "1 shot left".into() } else { format!("{left} shots left") }
+    } else if b.shots > 0 {
+        if b.shots == 1 { "1 shot".into() } else { format!("{} shots", b.shots) }
+    } else {
+        String::new()
+    }
+}
+
 /// "16 days off roast · 6 shots left".
 pub fn bag_meta(tz: &Tz, b: &pull_store::Bean) -> String {
     let mut parts = Vec::new();
@@ -264,6 +288,8 @@ pub fn icon_paths(name: &str) -> &'static str {
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
         "machine" => r#"<path d="M5 4.5h14v4H5z"/><path d="M6.5 8.5v11h11v-11"/><path d="M10 11.5h4l-.5 3h-3z"/><path d="M9 19.5h6"/>"#,
         "download" => r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#,
+        // Three dots on the centre line, drawn as zero-length round strokes.
+        "more" => r#"<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.4"/>"#,
         "compare" => r#"<path d="M4 17c3 0 4-10 8-10s5 10 8 10"/><path d="M4 13c3 0 4-3 8-3s5 3 8 3" stroke-dasharray="2 2.5"/>"#,
         "chip" => r#"<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M10 3.5v3M14 3.5v3M10 17.5v3M14 17.5v3M3.5 10h3M3.5 14h3M17.5 10h3M17.5 14h3"/>"#,
         "scale" => r#"<rect x="4" y="9.5" width="16" height="9" rx="2"/><path d="M8 9.5V7.5h8v2"/><path d="M9.5 14h5"/>"#,

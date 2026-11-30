@@ -18,7 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, bag_meta, drops, file_url, guard, hm, icon, notices, pull, tenths, user_error},
+    ui::{back, drops, file_url, guard, hm, icon, notices, pull, tenths, user_error},
 };
 
 module_param!(pub bean_id: String else bad_request);
@@ -258,12 +258,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let flow = stats.flow.clone();
     let curves = flow.curves > 0 || previous.as_ref().is_some_and(|(_, _, pf)| pf.curves > 0);
     let msg = query_params::<Msg>(cx)?.clone();
-    let meta = bag_meta(&tz, &b);
+    let meta = crate::ui::bag_left(&b);
     let r = b.row.clone();
     let today = tz.day(pull_service::now());
-    let roasted = r.roast_date.clone().map(|d| match crate::ui::days_off_roast(&tz, &Some(d.clone())) {
-        Some(n) if n >= 0 => format!("{d} · {n} days ago"),
-        _ => d,
+    let roasted = r.roast_date.clone().map(|d| {
+        let day = crate::ui::roast_day_label(&tz, &d);
+        match crate::ui::days_off_roast(&tz, &Some(d)) {
+            Some(0) => format!("{day} · today"),
+            Some(1) => format!("{day} · 1 day ago"),
+            Some(n) if n > 1 => format!("{day} · {n} days ago"),
+            _ => day,
+        }
     });
     // "Light" and where the bag is in its espresso window (its own, else
     // its degree's), if it has either.
@@ -297,7 +302,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </form>
                     </div>
                     <details class="head-more">
-                        <summary class="pill" aria-label="More">"…"</summary>
+                        <summary class="pill" aria-label="More">icon(name: "more")</summary>
                         <div class="menu-pop">
                     <form class="inline" method="post" action=(format!("/beans/{id}/rebuy"))>
                         <button class="menu-item" type="submit" title="A new bag of this coffee, roasted today">icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
