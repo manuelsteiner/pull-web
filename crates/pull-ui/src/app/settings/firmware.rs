@@ -196,7 +196,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     if fw.served_by(&r.id).is_empty() {
                                         <form method="post" action="/settings/firmware/delete" data-confirm=(format!("Delete {} {}?", r.product, r.version))>
                                             <input type="hidden" name="release" value=(&r.id)>
-                                            <button class="icon-btn small" type="submit" aria-label="Delete">icon(name: "trash")</button>
+                                            <button class="icon-btn small danger" type="submit" aria-label="Delete">icon(name: "trash")</button>
                                         </form>
                                     }
                                 </div>

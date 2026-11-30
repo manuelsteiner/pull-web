@@ -297,7 +297,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </span>
                             <form method="post" action="/push/remove">
                                 <input type="hidden" name="id" value=(&sub.id)>
-                                <button class="icon-btn" type="submit" aria-label="Remove">icon(name: "trash")</button>
+                                <button class="icon-btn danger" type="submit" aria-label="Remove">icon(name: "trash")</button>
                             </form>
                         </li>
                     }
@@ -346,7 +346,7 @@ async fn device_row(cx: &Cx, d: pull_service::Device) -> Result<impl View> {
             <span class="what"><span>(&d.name)</span><span class="secondary">(seen(d.last_seen_at).0)</span></span>
             <form method="post" action="/settings/revoke" data-confirm=(format!("Revoke {}? It can't sign in any more.", d.name))>
                 <input type="hidden" name="id" value=(&d.id)>
-                <button class="icon-btn" type="submit" aria-label=(format!("Revoke {}", d.name))>icon(name: "trash")</button>
+                <button class="icon-btn danger" type="submit" aria-label=(format!("Revoke {}", d.name))>icon(name: "trash")</button>
             </form>
         </li>
     })

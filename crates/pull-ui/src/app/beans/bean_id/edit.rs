@@ -104,7 +104,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <form method="post" action=(format!("/beans/{id}/image"))>
                                         <input type="hidden" name="image_id" value=(&c.id)>
                                         <input type="hidden" name="action" value="delete">
-                                        <button class="pill small" type="submit">icon(name: "trash") "Remove"</button>
+                                        <button class="pill small danger" type="submit">icon(name: "trash") "Remove"</button>
                                     </form>
                                 </div>
                             </div>
@@ -148,7 +148,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         <form class="ops" method="post" action=(format!("/beans/{id}/image"))>
                                             <input type="hidden" name="image_id" value=(&ph.id)>
                                             if i > 0 { <button class="link" type="submit" name="action" value="cover">"Make cover"</button> } else { <span class="dim">"Shown first"</span> }
-                                            <button class="icon-btn small" type="submit" name="action" value="delete" aria-label=(format!("Delete photo {}", i + 1))>icon(name: "trash")</button>
+                                            <button class="icon-btn small danger" type="submit" name="action" value="delete" aria-label=(format!("Delete photo {}", i + 1))>icon(name: "trash")</button>
                                         </form>
                                     </figure>
                                 }

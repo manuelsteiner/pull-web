@@ -178,7 +178,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="head-actions">
                         if !logs.is_empty() {
                             <form method="post" action=(format!("{}/logs-clear", here(&id))) data-confirm=(format!("Delete all {} logs from {}?", logs.len(), h.name))>
-                                <button class="pill small" type="submit">"Delete all"</button>
+                                <button class="pill small danger" type="submit">"Delete all"</button>
                             </form>
                         }
                         <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>

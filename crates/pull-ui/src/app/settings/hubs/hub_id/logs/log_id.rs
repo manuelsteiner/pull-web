@@ -42,7 +42,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="head-actions">
                     <a class="pill" href=(href) download=(file)>icon(name: "download") <span class="lbl">"Download"</span></a>
                     <form method="post" action=(format!("/settings/hubs/{hub}/logs/{id}/delete")) data-confirm="Delete this log?">
-                        <button class="pill" type="submit">icon(name: "trash") <span class="lbl">"Delete"</span></button>
+                        <button class="pill danger" type="submit">icon(name: "trash") <span class="lbl">"Delete"</span></button>
                     </form>
                 </div>
             </div>

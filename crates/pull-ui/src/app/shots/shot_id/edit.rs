@@ -118,7 +118,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="actions"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a></div>
             </form>
             <form class="danger-row" method="post" action=(format!("/shots/{id}/delete")) data-confirm="Delete this shot?">
-                <button class="pill small" type="submit">icon(name: "trash") "Delete shot"</button>
+                <button class="pill small danger" type="submit">icon(name: "trash") "Delete shot"</button>
             </form>
         </main>
     })

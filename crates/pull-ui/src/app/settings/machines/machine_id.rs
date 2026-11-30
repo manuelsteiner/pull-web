@@ -158,7 +158,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <label for="coffee-t">"Coffee boiler"</label>
                                 <div class="inline-set">
                                     <div class="with-unit"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
-                                    <button class="pill" type="submit">"Set"</button>
+                                    <button class="pill main" type="submit">"Set"</button>
                                 </div>
                                 <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C"))</span>
                             </div>
@@ -182,7 +182,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             }
                                         </fieldset>
                                     }
-                                    <button class="pill" type="submit">"Set"</button>
+                                    <button class="pill main" type="submit">"Set"</button>
                                 </div>
                             </fieldset>
                         </form>
@@ -266,7 +266,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         </select>
                                     </div>
                                 </div>
-                                <div class="actions"><button class="pill" type="submit">"Save standby"</button></div>
+                                <div class="actions"><button class="pill main" type="submit">"Save standby"</button></div>
                             </fieldset>
                         </form>
                     }
@@ -290,7 +290,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             <span class="secondary">(days_label(&sch["days"])) if sch["steam"] == true { " · with steam" }</span></span>
                                         <form method="post" action=(format!("{}/wake-delete", here(&id))) data-confirm="Delete this wake-up time?">
                                             <input type="hidden" name="schedule" value=(sch["id"].as_str().unwrap_or("").to_owned())>
-                                            <button class="icon-btn small" type="submit" aria-label="Delete" disabled=(offline)>icon(name: "trash")</button>
+                                            <button class="icon-btn small danger" type="submit" aria-label="Delete" disabled=(offline)>icon(name: "trash")</button>
                                         </form>
                                     </li>
                                 }
@@ -380,7 +380,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </form>
                         </details>
                         <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change machine settings through the cloud until it's added again.">
-                            <button class="pill small" type="submit">"Remove login"</button>
+                            <button class="pill small danger" type="submit">"Remove login"</button>
                         </form>
                     </div>
                 </section>
@@ -419,7 +419,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 }
                                 <form method="post" action=(format!("{}/care-delete", here(&id))) data-confirm="Delete this entry?">
                                     <input type="hidden" name="entry" value=(&e.id)>
-                                    <button class="icon-btn" type="submit" aria-label="Delete entry">icon(name: "trash")</button>
+                                    <button class="icon-btn danger" type="submit" aria-label="Delete entry">icon(name: "trash")</button>
                                 </form>
                             </li>
                         }
@@ -500,7 +500,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </details>
                 if has_token {
                     <form method="post" action=(format!("{}/clear-token", here(&id))) data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
-                        <button class="pill small" type="submit">"Remove token"</button>
+                        <button class="pill small danger" type="submit">"Remove token"</button>
                     </form>
                 }
                 </div>

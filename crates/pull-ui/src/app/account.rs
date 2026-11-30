@@ -84,7 +84,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </span>
                             <form method="post" action="/passkeys/delete" data-confirm=(format!("Remove the passkey {}?", k.name))>
                                 <input type="hidden" name="id" value=(&k.id)>
-                                <button class="icon-btn" type="submit" aria-label=(format!("Remove {}", k.name))>icon(name: "trash")</button>
+                                <button class="icon-btn danger" type="submit" aria-label=(format!("Remove {}", k.name))>icon(name: "trash")</button>
                             </form>
                         </li>
                     }
@@ -124,7 +124,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <form method="post" action="/oidc/unlink" data-confirm=(format!("Unlink {}?", i.name))>
                                     <input type="hidden" name="issuer" value=(&i.issuer)>
                                     <input type="hidden" name="subject" value=(&i.subject)>
-                                    <button class="icon-btn" type="submit" aria-label=(format!("Unlink {}", i.name))>icon(name: "trash")</button>
+                                    <button class="icon-btn danger" type="submit" aria-label=(format!("Unlink {}", i.name))>icon(name: "trash")</button>
                                 </form>
                             </li>
                         }
@@ -132,7 +132,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="actions">
                         <a class="pill small" href="/oidc/start?link=1">icon(name: "link") "Link a " (&o.label) " account"</a>
                         <form method="post" action="/oidc/remove" data-confirm="Remove single sign-on? Linked accounts are unlinked.">
-                            <button class="pill small" type="submit">"Remove"</button>
+                            <button class="pill small danger" type="submit">"Remove"</button>
                         </form>
                     </div>
                 } else {
@@ -181,14 +181,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </ul>
                 if others > 0 {
                     <form method="post" action="/account/sign-out-others" class="signout" data-confirm="Sign out every other browser?">
-                        <button class="pill small" type="submit">"Sign out the other " (others) (if others == 1 { " browser" } else { " browsers" })</button>
+                        <button class="pill small danger" type="submit">"Sign out the other " (others) (if others == 1 { " browser" } else { " browsers" })</button>
                     </form>
                 }
                 <p class="help card-foot">"Phones and assistants have their own tokens, in Settings."</p>
             </section>
 
             <form method="post" action="/logout" class="signout-big">
-                <button class="pill wide danger" type="submit">icon(name: "signout") "Sign out"</button>
+                <button class="pill wide" type="submit">icon(name: "signout") "Sign out"</button>
             </form>
         </main>
     })

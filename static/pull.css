@@ -178,8 +178,9 @@ h2.group + section { margin-top: 0; }
   .nav a[aria-current="page"] { background: var(--selected); box-shadow: none; }
   main { padding: 18px var(--gutter) 120px; }
   .pill .lbl { display: none; }
-  .head-actions .pill { width: 40px; padding: 0; }
-  .head-actions .pill.main { width: 44px; }
+  /* Page headers collapse to icons; card headers keep their labels. */
+  .page-head .head-actions .pill { width: 40px; padding: 0; }
+  .page-head .head-actions .pill.main { width: 44px; }
 }
 
 /* ---------- Pills ---------- */
@@ -836,3 +837,6 @@ fieldset.rest-window > legend { padding: 0; margin-bottom: 6px; }
 .button-row > details[open] > summary { margin-bottom: 14px; }
 .care .button-row { margin-top: 12px; }
 .button-row:empty { display: none; }
+/* Destructive icon buttons (trash): amber, like .pill.danger. */
+.icon-btn.danger { color: var(--amber); border-color: var(--amber-line); }
+.icon-btn.danger:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
