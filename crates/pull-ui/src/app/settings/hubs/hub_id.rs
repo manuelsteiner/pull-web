@@ -175,10 +175,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
                     </div>
                 </div>
+                <p class="help">"A log covers the hub's current session: each sleep starts a new one. After a crash the hub sends its last lines by itself."</p>
                 if let Some(at) = h.logs_wanted {
-                    <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub sends its logs when it next wakes" (if online { " (it's listening, so within seconds)." } else { "." })</p>
+                    if online {
+                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". It's awake, so this session's log arrives within seconds."</p>
+                    } else {
+                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is asleep: it answers when it next wakes, with the log of that new session. What it logged before sleeping is gone, so ask while it's awake."</p>
+                    }
                 } else if logs.is_empty() {
-                    <p class="secondary">"No logs yet. The hub sends them on request, and on its own after a crash."</p>
+                    <p class="secondary">"No logs yet."</p>
                 }
                 <ul class="list">
                     for l in &logs {

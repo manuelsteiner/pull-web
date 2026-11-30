@@ -992,3 +992,30 @@ async fn shots_take_a_grinder_and_its_grind() {
     t.pull.archive_grinder(&sense.id, true, None).await.unwrap();
     assert!(!t.pull.grinder(&sense.id).await.unwrap().default_for_new, "archiving drops the default");
 }
+
+/// A body that breaks off mid-transfer (the hub went to sleep) is refused
+/// before any handler, and still answered as JSON with the reason.
+#[tokio::test]
+async fn a_cut_off_body_gets_a_json_400() {
+    let t = setup().await;
+    let chunks: Vec<Result<bytes::Bytes, std::io::Error>> =
+        vec![Ok(bytes::Bytes::from(vec![b'x'; 100])), Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "connection reset"))];
+    let req = Request::builder()
+        .method("POST")
+        .uri("/hub/logs")
+        .header("Authorization", format!("Bearer {}", t.kitchen))
+        .header("X-Pull-Reason", "request")
+        .header("Content-Length", "6244")
+        .body(Body::from_stream(futures_util::stream::iter(chunks)))
+        .unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 400);
+    assert_eq!(res.headers()["content-type"], "application/json");
+    let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v["error"], "bad_request");
+    assert!(v["message"].as_str().unwrap().contains("Failed to buffer the request body"), "{v}");
+    // Our own refusals keep their JSON as it was.
+    let (s, b) = t.req("POST", "/hub/logs", Some(&t.kitchen), Some("x".into())).await;
+    let v: Value = serde_json::from_slice(&b).unwrap();
+    assert_eq!((s, v["error"].as_str()), (400, Some("validation")), "{v}");
+}

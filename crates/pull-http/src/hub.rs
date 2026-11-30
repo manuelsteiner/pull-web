@@ -79,14 +79,37 @@ async fn log_rejections(State(pull): State<Pull>, req: axum::extract::Request, n
     let size = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
     let res = next.run(req).await;
     let status = res.status().as_u16();
-    if (400..500).contains(&status) {
-        let hub = match &token {
-            Some(t) => pull.device_by_token(t).await.ok().flatten().filter(|d| d.kind() == DeviceKind::Hub).map(|d| d.name).unwrap_or_else(|| "unknown token".into()),
-            None => "no token".into(),
-        };
-        tracing::warn!(%method, %path, status, %hub, reason = reason.as_deref().unwrap_or("-"), size, "hub request refused");
+    if !(400..500).contains(&status) {
+        return res;
     }
-    res
+    // Refusals are small: read the answer for its message. One that isn't
+    // ours (an extractor failing before the handler, e.g. a body cut off
+    // mid-transfer) is answered as our JSON too.
+    let (mut parts, body) = res.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap_or_default();
+    let (message, body) = match serde_json::from_slice::<Value>(&bytes) {
+        Ok(v) if v.get("message").is_some() => (v["message"].as_str().unwrap_or_default().to_owned(), bytes),
+        _ => {
+            let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+            let code = match status {
+                401 => "unauthorized",
+                404 => "not_found",
+                413 => "too_large",
+                415 => "unsupported_media_type",
+                429 => "rate_limited",
+                _ => "bad_request",
+            };
+            parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            parts.headers.remove(header::CONTENT_LENGTH);
+            (text.clone(), Bytes::from(json!({ "error": code, "message": text }).to_string()))
+        }
+    };
+    let hub = match &token {
+        Some(t) => pull.device_by_token(t).await.ok().flatten().filter(|d| d.kind() == DeviceKind::Hub).map(|d| d.name).unwrap_or_else(|| "unknown token".into()),
+        None => "no token".into(),
+    };
+    tracing::warn!(%method, %path, status, %hub, reason = reason.as_deref().unwrap_or("-"), size, message = %message, "hub request refused");
+    Response::from_parts(parts, axum::body::Body::from(body))
 }
 
 /// The hub for `Authorization: Bearer <hub token>`, or a 401.
