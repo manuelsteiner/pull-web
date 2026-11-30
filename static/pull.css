@@ -931,6 +931,7 @@ main.narrow > * { max-width: 640px; }
 }
 /* Settings: a side nav and cards two to a row on wide screens. */
 .settings-nav { display: none; }
+.sgroup[hidden] { display: none !important; }
 .settings-body { min-width: 0; }
 @media (min-width: 1000px) {
   .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
@@ -941,6 +942,8 @@ main.narrow > * { max-width: 640px; }
   .sgroup > h2.group { grid-column: 1 / -1; margin-bottom: -6px; }
   .sgroup > section + section { margin-top: 0; }
   .sgroup > section:only-of-type, .sgroup > section:last-of-type:nth-of-type(odd) { grid-column: 1 / -1; }
+  .settings-body > .sgroup > h2.group { margin-top: 4px; }
+  .settings-body > .notice + .sgroup > h2.group { margin-top: 12px; }
 }
 .settings-body > .sgroup:first-of-type > h2.group, .token-card + .sgroup > h2.group { margin-top: 4px; }
 /* Sub-pages (machine, hub, firmware): two columns of cards on wide screens. */

@@ -745,17 +745,41 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(null); });
 })();
 
-// Settings side nav: mark the section in view.
+// Settings side nav: on wide screens it switches the section shown (the
+// hash keeps it, and the last one is remembered for this tab); on the
+// phone, and without JS, every section shows and the links just scroll.
 (function () {
   var nav = document.querySelector(".settings-nav");
-  if (!nav || !("IntersectionObserver" in window)) return;
-  var links = {};
-  nav.querySelectorAll("a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
-  var seen = {};
-  var io = new IntersectionObserver(function (es) {
-    es.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
-    var first = Object.keys(links).find(function (k) { return seen[k]; });
-    Object.keys(links).forEach(function (k) { links[k].classList.toggle("on", k === first); });
-  }, { rootMargin: "-80px 0px -40% 0px" });
-  document.querySelectorAll(".sgroup[id]").forEach(function (g) { io.observe(g); });
+  if (!nav) return;
+  var groups = Array.prototype.slice.call(document.querySelectorAll(".sgroup[id]"));
+  if (!groups.length) return;
+  var wide = window.matchMedia("(min-width: 1000px)");
+  var links = Array.prototype.slice.call(nav.querySelectorAll("a"));
+  function known(id) { return groups.some(function (g) { return g.id === id; }); }
+  function remembered() { try { return sessionStorage.getItem("pull-settings-section"); } catch (e) { return null; } }
+  var current = location.hash.slice(1);
+  if (!known(current)) current = remembered();
+  if (!known(current)) current = groups[0].id;
+  function show() {
+    groups.forEach(function (g) { g.hidden = wide.matches && g.id !== current; });
+    links.forEach(function (a) {
+      var on = a.getAttribute("href") === "#" + current;
+      a.classList.toggle("on", on);
+      if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    });
+  }
+  links.forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (!wide.matches) return;
+      e.preventDefault();
+      current = a.getAttribute("href").slice(1);
+      try { sessionStorage.setItem("pull-settings-section", current); } catch (x) {}
+      history.replaceState(history.state, "", location.pathname + location.search + "#" + current);
+      show();
+      window.scrollTo(0, 0);
+    });
+  });
+  window.addEventListener("hashchange", function () { if (known(location.hash.slice(1))) { current = location.hash.slice(1); show(); } });
+  if (wide.addEventListener) wide.addEventListener("change", show);
+  show();
 })();
