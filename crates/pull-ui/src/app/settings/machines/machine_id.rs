@@ -246,6 +246,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 } else {
                     <p class="secondary">"Not read yet."</p>
                 }
+                if has_lm && has_view {
+                    if let Some(pl) = plumb {
+                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id)))>
+                            ask(q: (if pl { "Switch plumb-in off?" } else { "Switch plumb-in on?" }).to_string(), detail: (if pl { "The machine then draws from its water tank." } else { "Only if the machine is connected to a water line." }).to_string(), ok: (if pl { "Switch off" } else { "Switch on" }).to_string(), kind: "main")
+                            <fieldset class="plain row" disabled=(offline)>
+                                <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
+                                <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
+                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
+                            </fieldset>
+                        </form>
+                    }
+                }
             </section>
 
             if has_lm && has_view && (ss.is_some() || early.is_some() || wake.is_some()) {
@@ -375,6 +387,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </form>
                     </div>
                 }
+                if has_lm && has_view && bf_status.is_some() {
+                    <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id)))>
+                        ask(q: "Start the backflush program now?", detail: "Put the blind basket with detergent in the group first.", ok: "Start backflush", kind: "main")
+                        <fieldset class="plain row" disabled=(offline || !on)>
+                            <span><b>"Backflush program"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
+                                <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
+                            <button class="pill small" type="submit">"Start"</button>
+                        </fieldset>
+                    </form>
+                }
                 if !care_log.is_empty() {
                     <ul class="list care-log">
                         for e in &care_log {
@@ -448,31 +470,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
-            if has_lm && has_view && (bf_status.is_some() || plumb.is_some()) {
-                <section class=(dim)>
-                    <div class="section-head"><h2>"Cleaning and water"</h2></div>
-                    if bf_status.is_some() {
-                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id)))>
-                            ask(q: "Start the backflush program now?", detail: "Put the blind basket with detergent in the group first.", ok: "Start backflush", kind: "main")
-                            <fieldset class="plain row" disabled=(offline || !on)>
-                                <span><b>"Backflush"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
-                                    <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
-                                <button class="pill small" type="submit">"Start"</button>
-                            </fieldset>
-                        </form>
-                    }
-                    if let Some(pl) = plumb {
-                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id)))>
-                            ask(q: (if pl { "Switch plumb-in off?" } else { "Switch plumb-in on?" }).to_string(), detail: (if pl { "The machine then draws from its water tank." } else { "Only if the machine is connected to a water line." }).to_string(), ok: (if pl { "Switch off" } else { "Switch on" }).to_string(), kind: "main")
-                            <fieldset class="plain row" disabled=(offline)>
-                                <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
-                                <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
-                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
-                            </fieldset>
-                        </form>
-                    }
-                </section>
-            }
 
             if has_lm {
                 <section class="card">
