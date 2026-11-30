@@ -961,3 +961,37 @@ main.cols-page > .back, main.cols-page > .page-head, main.cols-page > .notice, m
   .compare-charts > .chart.curve + .chart.curve { margin-top: 0; }
   .compare-page .compare-table, .compare-page .setup { max-width: 760px; }
 }
+
+/* Account on the shared width: you and sign-in left, sessions right. */
+.page-cols .col-a > h2.group:first-child, .page-cols .col-b > h2.group:first-child { margin-top: 0; }
+.page-cols .col-a > h2.group, .page-cols .col-b > h2.group { margin-bottom: -6px; }
+.page-cols .signout-big { margin-top: 8px; }
+
+/* A shot without a curve: the number and bean left, the facts right. */
+@media (min-width: 1000px) {
+  .shot-detail.no-curve .col-a { grid-template-columns: 340px minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .shot-detail.no-curve .col-a > .head, .shot-detail.no-curve .col-a > .bean-mini { grid-column: 1; }
+  .shot-detail.no-curve .col-a > .rows { grid-column: 2; grid-row: 1 / span 3; }
+  .shot-detail.no-curve .col-a > .shot-note { grid-column: 2; }
+}
+
+/* ---- Motion that plays once ---- */
+/* The sign-in drop draws in once per tab (theme.js sets .intro-seen after). */
+.intro-seen .signin .big-drop .o, .intro-seen .signin .big-drop .c { animation: none; stroke-dashoffset: 0; }
+.intro-seen .signin .word, .intro-seen .signin form { animation: none; }
+/* Curves draw in left to right, not again on back/forward. */
+.chart .area path.series { animation: draw-in 600ms var(--ease-css) both; }
+.chart .area path.series.other { animation-delay: 80ms; }
+.no-draw .chart .area path.series { animation: none; }
+@keyframes draw-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+/* Page changes: a short cross-fade; a bag's image moves into its page. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+  ::view-transition-group(*) { animation-duration: 260ms; animation-timing-function: var(--ease-css); }
+  .top { view-transition-name: top-bar; }
+  .nav { view-transition-name: main-nav; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chart .area path.series { animation: none; }
+}

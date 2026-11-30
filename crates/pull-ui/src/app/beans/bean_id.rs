@@ -319,7 +319,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="bean-view two-col">
               <div class="col-a">
                 <div class="card hero">
-                    <div class="hero-img">
+                    <div class="hero-img" style=(format!("view-transition-name: bag-{id}"))>
                         if let Some(c) = &cutout {
                             <img src=(file_url(&c.id, &c.sha256, "large")) alt=(format!("{} bag", r.name))>
                         } else if let Some(ph) = photos.first() {

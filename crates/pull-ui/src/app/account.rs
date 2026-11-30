@@ -34,9 +34,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let this = sessions.iter().find(|s| s.token_hash == here).cloned();
     let others = sessions.iter().filter(|s| s.token_hash != here).count();
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main" class="cols-page">
             <div class="page-head"><h1>"Account"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
+            <div class="page-cols"><div class="col-a">
 
             <section class="card profile">
                 <span class="avatar big" aria-hidden="true">(&initial)</span>
@@ -168,6 +169,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </details>
             </section>
 
+            </div><div class="col-b">
             <h2 class="group">"Where you're signed in"</h2>
             <section class="card">
                 <ul class="list">
@@ -194,6 +196,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <form method="post" action="/logout" class="signout-big">
                 <button class="pill wide" type="submit">icon(name: "signout") "Sign out"</button>
             </form>
+            </div></div>
         </main>
     })
 }

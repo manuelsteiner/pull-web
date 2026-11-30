@@ -164,7 +164,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None => format!("/shots/{id}/compare"),
     };
     Ok(view! {
-        <main id="main" class=(if curve.is_some() { "detail-page" } else { "narrow" })>
+        <main id="main" class="detail-page">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head">
                 <span class="tag">(&when)</span>
@@ -174,7 +174,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <div class=(if curve.is_some() { "shot-detail two-col" } else { "shot-detail" })>
+            <div class=(if curve.is_some() { "shot-detail two-col" } else { "shot-detail no-curve" })>
               <div class="col-a">
                 <div class="head">
                     <span class="num-unit big" aria-label=(format!("{} seconds", tenths(s.duration_ds)))><span class="n">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span>

@@ -203,7 +203,7 @@ async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<imp
                     }
                 </form>
             </template>
-            <div class="img">
+            <div class="img" style=(format!("view-transition-name: bag-{}", b.row.id))>
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
                     <img class="cutout" src=(file_url(id, sha, "large")) alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {
