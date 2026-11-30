@@ -48,12 +48,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <span class="secondary">"days"</span>
                         }
                     </div>
-                    <span class="help">"Researched values: light 10–21, medium 7–14, dark 3–10 days (Simon & Bearns' espresso resting guidance; light roasts degas slowest)."</span>
+                    <span class="help">"Suggested values: light 10–21, medium 7–14, dark 3–10 days."</span>
                     <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                 </form>
                 if !is_default {
-                    <form method="post" action="/settings/roast/reset" class="signout" data-confirm="Set all three back to the researched values?">
-                        <button class="pill small" type="submit">"Reset to the researched values"</button>
+                    <form method="post" action="/settings/roast/reset" class="signout" data-confirm="Set all three back to the suggested values?">
+                        <button class="pill small" type="submit">"Reset to the suggested values"</button>
                     </form>
                 }
             </section>
@@ -92,7 +92,7 @@ pub async fn save(cx: &Cx, Form(form): Form<WindowsForm>) -> Result<SeeOther> {
 pub async fn reset(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).set_rest_windows(&pull_domain::roast::Windows::default()).await {
-        Ok(()) => back(HERE, "saved", "Back to the researched values"),
+        Ok(()) => back(HERE, "saved", "Back to the suggested values"),
         Err(e) => back(HERE, "error", &user_error(e)?),
     })
 }

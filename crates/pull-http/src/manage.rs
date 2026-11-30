@@ -426,7 +426,7 @@ async fn settings(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>
 }
 
 /// `time_zone`; `rest_windows` `{"light": [10, 21], …}` (any of the
-/// degrees), or null to reset all three to the researched values.
+/// degrees), or null to reset all three to the suggested values.
 async fn update_settings(State(pull): State<Pull>, _: ClientAuth, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
     let b = body_object(&v)?;
     if let Some(Some(z)) = field::<String>(b, "time_zone")? {
