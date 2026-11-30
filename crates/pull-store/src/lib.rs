@@ -11,6 +11,7 @@ macro_rules! q {
 mod api_keys;
 mod beans;
 mod care;
+mod grinders;
 mod brews;
 mod curves;
 mod devices;
@@ -44,6 +45,7 @@ pub use machines::Machine;
 pub use signin::{OidcIdentity, PasskeyRow};
 pub use sync::Change;
 pub use care::{CareAdded, CareEntry, NewCare};
+pub use grinders::Grinder;
 pub use prep::{PrepEntry, PrepStep, PrepTool, prep_label};
 pub use push::PushSubscription;
 pub use oauth::{ACCESS_TTL, CODE_TTL, OAuthClient, OAuthCode, OAuthGrant, REFRESH_TTL, TokenPair};

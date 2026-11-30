@@ -936,3 +936,59 @@ async fn puck_prep_takes_any_number_of_steps() {
     assert_eq!(s.prep().len(), 15);
     assert_eq!(s.prep()[14].setting, "14");
 }
+
+/// Grinders: a new shot takes the last shot's grinder (else the default);
+/// the grind is filled only from earlier shots on the same grinder.
+#[tokio::test]
+async fn shots_take_a_grinder_and_its_grind() {
+    let t = setup().await;
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let sense = t.pull.add_grinder("Fiorenzato AllGround Sense", "", None).await.unwrap();
+    let hand = t.pull.add_grinder("Hand grinder", "", None).await.unwrap();
+    assert!(t.pull.add_grinder("hand grinder", "", None).await.is_err(), "names are unique, any case");
+    t.pull.set_default_grinder(&sense.id, true, None).await.unwrap();
+
+    // No earlier shot: the default grinder.
+    let (first, op) = shot(Some(&bag), Some(1790000000), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let s = t.pull.shot(first.as_str()).await.unwrap();
+    assert_eq!(s.grinder_id.as_deref(), Some(sense.id.as_str()));
+    t.pull.edit_shot(first.as_str(), &BrewEdit { grind: Some("12".into()), ..Default::default() }, None).await.unwrap();
+
+    // Next shot: same grinder, its grind.
+    let (second, op) = shot(Some(&bag), Some(1790003600), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let s = t.pull.shot(second.as_str()).await.unwrap();
+    assert_eq!((s.grinder_id.as_deref(), s.grind.as_str()), (Some(sense.id.as_str()), "12"));
+
+    // Moving it to the hand grinder: no grind from the other grinder.
+    let s = t.pull.edit_shot(second.as_str(), &BrewEdit { grinder_id: Some(Some(hand.id.clone())), ..Default::default() }, None).await.unwrap();
+    assert_eq!((s.grinder_name.as_deref(), s.grind.as_str()), (Some("Hand grinder"), ""));
+    t.pull.edit_shot(second.as_str(), &BrewEdit { grind: Some("1.4".into()), ..Default::default() }, None).await.unwrap();
+
+    // The next shot follows the last shot's grinder (hand) and its grind there.
+    let (third, op) = shot(Some(&bag), Some(1790007200), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let s = t.pull.shot(third.as_str()).await.unwrap();
+    assert_eq!((s.grinder_id.as_deref(), s.grind.as_str()), (Some(hand.id.as_str()), "1.4"));
+    // Back to the Sense: its own last grind comes back; a typed grind stays.
+    let s = t.pull.edit_shot(third.as_str(), &BrewEdit { grinder_id: Some(Some(sense.id.clone())), ..Default::default() }, None).await.unwrap();
+    assert_eq!(s.grind, "12");
+
+    // The API: shots carry the grinder, PATCH sets it, grinders are listed;
+    // a used grinder can't be deleted, only archived.
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (st, body) = t.req("GET", &format!("/api/v1/shots/{}", third.as_str()), Some(&phone), None).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((st, v["grinder"]["name"].clone()), (200, json!("Fiorenzato AllGround Sense")));
+    let patch = json!({ "grinder_id": null }).to_string();
+    let (st, body) = t.req("PATCH", &format!("/api/v1/shots/{}", third.as_str()), Some(&phone), Some(patch)).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((st, v["grinder"].clone()), (200, Value::Null));
+    let (st, body) = t.req("GET", "/api/v1/grinders", Some(&phone), None).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((st, v["grinders"].as_array().map(Vec::len)), (200, Some(2)));
+    assert!(t.pull.delete_grinder(&sense.id, None).await.is_err());
+    t.pull.archive_grinder(&sense.id, true, None).await.unwrap();
+    assert!(!t.pull.grinder(&sense.id).await.unwrap().default_for_new, "archiving drops the default");
+}

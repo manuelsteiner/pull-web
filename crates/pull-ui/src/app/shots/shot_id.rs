@@ -198,7 +198,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 }
                 <div class="card rows">
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
-                    <div class="r"><span class="l">"Grind"</span><span>(if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })</span></div>
+                    <div class="r"><span class="l">"Grind"</span><span>
+                        (if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })
+                        if let Some(g) = &s.grinder_name { <span class="muted">" · " (g)</span> }
+                    </span></div>
                     if !prep.is_empty() {
                         <div class="r r-top"><span class="l">"Puck prep"</span>
                             <ol class="prep-list">

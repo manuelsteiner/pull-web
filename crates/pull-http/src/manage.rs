@@ -58,6 +58,8 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/wake-ups/{schedule}", delete(delete_wake_up))
         .route("/machines/{id}/care", get(get_care).post(post_care).put(put_care_settings))
         .route("/machines/{id}/care/{entry}", axum::routing::patch(patch_care).delete(delete_care))
+        .route("/grinders", get(grinders).post(create_grinder))
+        .route("/grinders/{id}", axum::routing::patch(update_grinder).delete(delete_grinder))
         .route("/prep-tools", get(prep_tools).post(create_prep_tool))
         .route("/prep-tools/{id}", axum::routing::patch(update_prep_tool).delete(delete_prep_tool))
         .route("/stats", get(overview))
@@ -212,6 +214,46 @@ async fn delete_image(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<St
 
 fn roaster_json(r: &pull_service::Roaster) -> Value {
     json!({ "id": r.id, "name": r.name, "url": r.url })
+}
+
+async fn grinders(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "grinders": pull.grinders().await?.iter().map(crate::api::grinder_json).collect::<Vec<_>>() })))
+}
+
+#[derive(Deserialize)]
+struct GrinderBody {
+    name: String,
+    #[serde(default)]
+    note: String,
+}
+
+async fn create_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<GrinderBody>) -> Result<Response, ApiError> {
+    let g = pull.add_grinder(&b.name, &b.note, Some(&d.id)).await?;
+    Ok((StatusCode::CREATED, Json(crate::api::grinder_json(&g))).into_response())
+}
+
+/// Any of name, note; `archived: true|false`; `default_for_new: true|false`.
+async fn update_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
+    let b = body_object(&v)?;
+    let cur = pull.grinder(&id).await?;
+    let name = field::<String>(b, "name")?.flatten().unwrap_or(cur.name.clone());
+    let note = field::<String>(b, "note")?.map(Option::unwrap_or_default).unwrap_or(cur.note.clone());
+    if name != cur.name || note != cur.note {
+        pull.edit_grinder(&id, &name, &note, Some(&d.id)).await?;
+    }
+    if let Some(Some(a)) = field::<bool>(b, "archived")? {
+        pull.archive_grinder(&id, a, Some(&d.id)).await?;
+    }
+    if let Some(Some(def)) = field::<bool>(b, "default_for_new")? {
+        pull.set_default_grinder(&id, def, Some(&d.id)).await?;
+    }
+    Ok(Json(crate::api::grinder_json(&pull.grinder(&id).await?)))
+}
+
+/// Only a grinder no shot used (409 otherwise: archive it).
+async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_grinder(&id, Some(&d.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn prep_tools(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {

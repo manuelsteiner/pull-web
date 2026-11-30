@@ -92,6 +92,7 @@ async fn changes(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Change
                 "brew" => pull.shot(&c.entity_id).await.map(|s| shot_json(&s)).unwrap_or(Value::Null),
                 "roaster" => pull.roaster(&c.entity_id).await.map(|r| json!({ "id": r.id, "name": r.name, "url": r.url })).unwrap_or(Value::Null),
                 "prep_tool" => pull.prep_tool(&c.entity_id).await.map(|t| prep_tool_json(&t)).unwrap_or(Value::Null),
+                "grinder" => pull.grinder(&c.entity_id).await.map(|g| grinder_json(&g)).unwrap_or(Value::Null),
                 "image" => pull
                     .image(&c.entity_id)
                     .await
@@ -208,7 +209,8 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
         (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"], true) => Access::Scopes(&["shots:read"]),
         (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
-        (["prep-tools"], true) => Access::Scopes(&["shots:read"]),
+        (["prep-tools"] | ["grinders"], true) => Access::Scopes(&["shots:read"]),
+        (["grinders", ..], false) => Access::Scopes(&["shots:write"]),
         (["prep-tools", ..], false) => Access::Scopes(&["shots:write"]),
         (["changes"] | ["events"], true) => Access::Scopes(&["beans:read", "shots:read"]),
         (["hubs"], true) => Access::Scopes(&["hubs:read"]),
@@ -260,6 +262,7 @@ pub fn shot_json(s: &Brew) -> Value {
         "pre_brew": s.pre_brew().map(|(i, o)| json!({ "in": i as f64 / 10.0, "out": o as f64 / 10.0 })),
         "boiler": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
         "prep": s.prep(),
+        "grinder": s.grinder_id.as_ref().map(|id| json!({ "id": id, "name": s.grinder_name })),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
 }
@@ -350,6 +353,10 @@ pub(crate) fn prep_field(b: &serde_json::Map<String, Value>) -> Result<Option<Ve
     Ok(patch_field::<Vec<Step>>(b, "prep")?.map(|v| v.unwrap_or_default().into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting }).collect()))
 }
 
+pub fn grinder_json(g: &pull_store::Grinder) -> Value {
+    json!({ "id": g.id, "name": g.name, "note": g.note, "archived_at": g.archived_at, "default_for_new": g.default_for_new, "shots": g.shots, "created_at": g.created_at })
+}
+
 pub fn prep_tool_json(t: &pull_store::PrepTool) -> Value {
     json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots })
 }
@@ -374,6 +381,7 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         note: patch_field::<String>(b, "note")?.map(Option::unwrap_or_default),
         yield_dg: None,
         prep: prep_field(b)?,
+        grinder_id: patch_field(b, "grinder_id")?,
     };
     Ok(Json(shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?)))
 }

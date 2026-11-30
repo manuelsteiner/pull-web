@@ -28,6 +28,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let rating = s.rating.unwrap_or(0);
     let tools = p.prep_tools().await?;
     let steps = s.prep();
+    // Grinders offered: those in use, and an archived one this shot still has.
+    let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none() || s.grinder_id.as_deref() == Some(g.id.as_str())).collect();
     // The shot's steps, then empty rows to add more ("Add step" adds rows
     // without a reload; without script, saving brings two new empty ones).
     let rows = (steps.len() + 2).max(3);
@@ -64,6 +66,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="grind">"Grind"</label>
                         <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
                     </div>
+                </div>
+                <div class="field">
+                    <label for="grinder_id">"Grinder"</label>
+                    <select id="grinder_id" name="grinder_id">
+                        <option value="" selected=(s.grinder_id.is_none())>"No grinder"</option>
+                        for g in &grinders {
+                            <option value=(&g.id) selected=(s.grinder_id.as_deref() == Some(g.id.as_str()))>(&g.name)</option>
+                        }
+                    </select>
+                    <span class="help">"The grind is the setting on this grinder. " <a href="/settings/grinders">"Grinders"</a></span>
                 </div>
                 <fieldset class="field prep-steps" aria-describedby="prep-help">
                     <legend class="label">"Puck prep"</legend>
@@ -126,6 +138,8 @@ pub struct ShotForm {
     rating: String,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    grinder_id: String,
     /// prep_tool_0, prep_setting_0, …
     #[serde(flatten)]
     rest: std::collections::HashMap<String, String>,
@@ -174,6 +188,10 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         note: (f.note != cur.note).then(|| f.note.clone()),
         yield_dg: (yield_dg != cur.yield_dg).then_some(yield_dg),
         prep: (prep_shown && prep != cur_prep).then_some(prep),
+        grinder_id: {
+            let g = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
+            (g != cur.grinder_id).then_some(g)
+        },
     };
     match p.edit_shot(&id, &edit, None).await {
         Ok(_) => Ok(back(&format!("/shots/{id}"), "saved", "Saved")),

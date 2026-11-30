@@ -353,6 +353,19 @@ GET/POST /api/v1/roasters        PATCH/DELETE /api/v1/roasters/{id}   (DELETE on
 GET/POST /api/v1/grinders        PATCH/DELETE /api/v1/grinders/{id}
 ```
 
+Grinders (built 30 Nov): `{"id", "name", "note", "archived_at", "default_for_new", "shots", "created_at"}`.
+POST `{"name", "note"?}`; PATCH any of `name`, `note`, `"archived": true|false`,
+`"default_for_new": true|false` (one default; archiving drops it); DELETE only
+a grinder no shot used (409: archive it). Read with `shots:read`, change with
+`shots:write`; the change feed has `grinder` entities.
+
+A shot's grind is plain text, read as "this setting on this grinder": shots
+carry `"grinder": {"id", "name"} | null`, and `PATCH /shots/{id}` takes
+`"grinder_id": "…" | null`. A new shot (hub, phone, by hand) takes the
+grinder of the last shot, else the default grinder; its grind is filled only
+from earlier shots on that grinder (the bag's last, else the same coffee's).
+Changing a shot's grinder refills a grind nobody typed. The hub is unchanged.
+
 ### Shots
 
 ```

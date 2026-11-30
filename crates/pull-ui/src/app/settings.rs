@@ -2,6 +2,7 @@
 //! appearance). Who you are and how you sign in is in Account.
 
 pub mod firmware;
+pub mod grinders;
 pub mod hubs;
 pub mod keys;
 pub mod machines;
@@ -42,6 +43,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
     let keys = p.store().api_keys().await?;
     let prep_tools = p.prep_tools().await?;
+    let grinder_summary = {
+        let gs = p.grinders().await?;
+        let names: Vec<String> = gs.iter().filter(|g| g.archived_at.is_none()).map(|g| if g.default_for_new { format!("{} (default)", g.name) } else { g.name.clone() }).collect();
+        if names.is_empty() { "None yet".to_owned() } else { names.join(" · ") }
+    };
     let rest_summary = {
         let w = p.rest_windows().await?;
         pull_domain::roast::LEVELS.iter().filter_map(|(k, l)| w.get(k).map(|(f, t)| format!("{l} {f}–{t}"))).collect::<Vec<_>>().join(" · ") + " days"
@@ -151,6 +157,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <section class="card">
                 <div class="section-head"><h2>icon(name: "shots") "Beans and prep"</h2></div>
                 <ul class="list">
+                    <li>
+                        <a href="/settings/grinders">
+                            <span class="what"><span>"Grinders"</span>
+                                <span class="secondary">(grinder_summary.clone())</span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
                     <li>
                         <a href="/settings/roast">
                             <span class="what"><span>"Resting windows"</span>

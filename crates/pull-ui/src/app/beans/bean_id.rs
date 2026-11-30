@@ -146,7 +146,7 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
 /// Grind against shot time, one dot per shot with a numeric grind. One
 /// series: no legend; the day table and the shot list are the table view.
 #[topcoat::view::component]
-async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Result<impl View> {
+async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder: Option<String>) -> Result<impl View> {
     let pts: Vec<(f64, f64, String)> = {
         let today = tz.day(pull_service::now());
         shots
@@ -186,7 +186,7 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resu
     let aria = format!("Grind against shot time, {} shots", pts.len());
     Ok(view! {
         <figure class="chart scatter" role="img" aria-label=(aria)>
-            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">"seconds by grind setting"</span></figcaption>
+            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">"seconds by grind setting" if let Some(g) = &grinder { " · " (g) }</span></figcaption>
             <div class="plot">
                 <div class="yaxis" aria-hidden="true">
                     for (ty, tl) in &yticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
@@ -243,13 +243,20 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let cutout: Option<pull_store::Image> = images.iter().find(|i| i.role == "cutout").cloned();
     let stats = p.bean_stats(&b, &tz).await?;
     let shots: Vec<Brew> = stats.shots.iter().take(30).cloned().collect();
-    let numeric_grinds = stats.shots.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()).count();
+    // One grind chart per grinder: settings only compare on the same grinder.
+    let mut grind_groups: Vec<(Option<String>, Option<String>, Vec<Brew>)> = Vec::new();
+    for s in stats.shots.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()) {
+        match grind_groups.iter_mut().find(|g| g.0 == s.grinder_id) {
+            Some(g) => g.2.push(s.clone()),
+            None => grind_groups.push((s.grinder_id.clone(), s.grinder_name.clone(), vec![s.clone()])),
+        }
+    }
+    grind_groups.retain(|g| g.2.len() >= 2);
     let summary = stats.summary.clone();
     let days = stats.days.clone();
     let previous = stats.previous.clone();
     let flow = stats.flow.clone();
     let curves = flow.curves > 0 || previous.as_ref().is_some_and(|(_, _, pf)| pf.curves > 0);
-    let all_shots = stats.shots.clone();
     let msg = query_params::<Msg>(cx)?.clone();
     let meta = bag_meta(&tz, &b);
     let r = b.row.clone();
@@ -358,8 +365,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 if summary.shots >= 2 {
                     <section class="card">
                         <div class="section-head"><h2>"Dial-in"</h2></div>
-                        if numeric_grinds >= 2 {
-                            grind_chart(shots: all_shots.clone(), tz: tz.clone())
+                        for (_, name, shots) in &grind_groups {
+                            grind_chart(shots: shots.clone(), tz: tz.clone(), grinder: name.clone())
                         }
                         if days.len() >= 2 {
                             <div class="table-scroll"><table class="stat-table">

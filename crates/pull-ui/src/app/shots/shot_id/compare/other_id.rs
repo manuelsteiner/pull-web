@@ -167,7 +167,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let bean = |s: &pull_store::Brew| s.bean_name.clone().unwrap_or_default();
     let setup: Vec<(&'static str, Vec<pull_store::PrepStep>, Vec<pull_store::PrepStep>)> = vec![
         ("Puck prep", a.prep(), b.prep()),
-        ("Grind", one(a.grind.clone()), one(b.grind.clone())),
+        ("Grinder", one(a.grinder_name.clone().unwrap_or_default()), one(b.grinder_name.clone().unwrap_or_default())),
+        // A grind is "same" only on the same grinder: when the grinders
+        // differ, each value carries its grinder (muted).
+        ("Grind", grind_on(&a, a.grinder_id != b.grinder_id), grind_on(&b, a.grinder_id != b.grinder_id)),
         ("Pre-brew", one(pb(&a)), one(pb(&b))),
         ("Bean", one(bean(&a)), one(bean(&b))),
     ]
@@ -250,4 +253,14 @@ async fn prep_steps(cx: &Cx, steps: Vec<pull_store::PrepStep>) -> Result<impl Vi
             </ol>
         }
     })
+}
+
+/// The shot's grind as one step; with `with_grinder`, its grinder as the
+/// (muted) setting so two grinders never read as the same grind.
+fn grind_on(s: &pull_store::Brew, with_grinder: bool) -> Vec<pull_store::PrepStep> {
+    if s.grind.is_empty() {
+        return Vec::new();
+    }
+    let setting = if with_grinder { s.grinder_name.clone().unwrap_or_else(|| "no grinder".into()) } else { String::new() };
+    vec![pull_store::PrepStep { tool_id: String::new(), name: s.grind.clone(), setting }]
 }

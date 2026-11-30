@@ -34,6 +34,9 @@ pub struct Brew {
     pub boiler_target_c: Option<f64>,
     /// The puck prep steps with the tools' names, as JSON (see [`Brew::prep`]).
     pub prep_json: String,
+    /// The grinder `grind` was set on.
+    pub grinder_id: Option<String>,
+    pub grinder_name: Option<String>,
 }
 
 impl Brew {
@@ -86,6 +89,8 @@ pub struct BrewEdit {
     pub yield_dg: Option<Option<i64>>,
     /// The whole list of steps, in order (empty: no prep).
     pub prep: Option<Vec<crate::PrepEntry>>,
+    /// The grinder (`Some(None)`: none). A grind nobody typed follows it.
+    pub grinder_id: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -101,8 +106,10 @@ SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s
   s.target_g, s.source, s.ended, s.dose_dg, s.grind, s.rating, s.note, s.device_id, d.name AS device_name, d.kind AS device_kind,
   s.created_at, s.updated_at, s.deleted_at, s.pre_brew_in_ds, s.pre_brew_out_ds, s.boiler_current_c, s.boiler_target_c,
   (SELECT json_group_array(json_object('tool_id', j.value->>'tool', 'name', COALESCE(t.name, '?'), 'setting', COALESCE(j.value->>'setting', '')) ORDER BY j.key)
-     FROM json_each(s.prep) j LEFT JOIN prep_tools t ON t.id = j.value->>'tool') AS prep_json
+     FROM json_each(s.prep) j LEFT JOIN prep_tools t ON t.id = j.value->>'tool') AS prep_json,
+  s.grinder_id, g.name AS grinder_name
 FROM brews s
+LEFT JOIN grinders g ON g.id = s.grinder_id
 LEFT JOIN beans b ON b.id = s.bean_id
 LEFT JOIN roasters r ON r.id = b.roaster_id
 LEFT JOIN devices d ON d.id = s.device_id";
@@ -121,29 +128,32 @@ impl Store {
         sqlx::query_as::<_, Brew>(q!("{SELECT} WHERE s.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
     }
 
-    /// Dose from the bean, grind from the last shot of this bag, else of the
-    /// same coffee (name + roaster).
-    pub async fn defaults_for(&self, bean_id: &str, except: &str) -> Result<(Option<i64>, String)> {
+    /// Dose from the bean; grind from the last shot of this bag on the same
+    /// grinder, else of the same coffee (name + roaster) on it. A grind from
+    /// another grinder means nothing here.
+    pub async fn defaults_for(&self, bean_id: &str, grinder: Option<&str>, except: &str) -> Result<(Option<i64>, String)> {
         let row = sqlx::query_as::<_, (Option<i64>, String, Option<String>)>("SELECT dose_dg, name, roaster_id FROM beans WHERE id = ?")
             .bind(bean_id)
             .fetch_optional(&self.pool)
             .await?;
         let Some((dose, name, roaster)) = row else { return Ok((None, String::new())) };
         let same_bag: Option<String> = sqlx::query_scalar(
-            "SELECT grind FROM brews WHERE bean_id = ? AND grind != '' AND id != ? AND deleted_at IS NULL
+            "SELECT grind FROM brews WHERE bean_id = ? AND grinder_id IS ? AND grind != '' AND id != ? AND deleted_at IS NULL
              ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
         )
         .bind(bean_id)
+        .bind(grinder)
         .bind(except)
         .fetch_optional(&self.pool)
         .await?;
         let same_coffee: Option<String> = sqlx::query_scalar(
             "SELECT s.grind FROM brews s JOIN beans b ON b.id = s.bean_id
-             WHERE b.name = ? AND b.roaster_id IS ? AND s.grind != '' AND s.id != ? AND s.deleted_at IS NULL
+             WHERE b.name = ? AND b.roaster_id IS ? AND s.grinder_id IS ? AND s.grind != '' AND s.id != ? AND s.deleted_at IS NULL
              ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1",
         )
         .bind(&name)
         .bind(&roaster)
+        .bind(grinder)
         .bind(except)
         .fetch_optional(&self.pool)
         .await?;
@@ -168,16 +178,17 @@ impl Store {
             }
             _ => None,
         };
+        let grinder = self.grinder_for_new(&b.id).await?;
         let (dose, grind) = match &bean {
-            Some(id) => self.defaults_for(id, &b.id).await?,
+            Some(id) => self.defaults_for(id, grinder.as_deref(), &b.id).await?,
             None => (None, String::new()),
         };
         let prep = self.default_prep(&b.id).await?;
         let t = now();
         sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
-               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep, grinder_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&b.id)
         .bind(&bean)
@@ -201,6 +212,7 @@ impl Store {
         .bind(b.boiler.and_then(|b| b.0))
         .bind(b.boiler.and_then(|b| b.1))
         .bind(prep)
+        .bind(&grinder)
         .execute(&self.pool)
         .await?;
         self.change("brew", &b.id, "upsert", b.device_id.as_deref()).await?;
@@ -211,11 +223,11 @@ impl Store {
     /// yield. A bean change takes the new bean's dose and grind for fields
     /// nobody typed. Only shots this device saved. Returns `bean_missing`.
     pub async fn hub_patch(&self, device: &str, id: &str, bean: Option<Option<String>>, yield_dg: Option<i64>) -> Result<bool> {
-        let row = sqlx::query_as::<_, (Option<String>, i64, i64)>("SELECT device_id, grind_set_by_hand, dose_set_by_hand FROM brews WHERE id = ?")
+        let row = sqlx::query_as::<_, (Option<String>, i64, i64, Option<String>)>("SELECT device_id, grind_set_by_hand, dose_set_by_hand, grinder_id FROM brews WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        let Some((Some(owner), grind_hand, dose_hand)) = row else { return Err(Error::NotFound) };
+        let Some((Some(owner), grind_hand, dose_hand, grinder)) = row else { return Err(Error::NotFound) };
         if owner != device {
             return Err(Error::NotFound);
         }
@@ -233,7 +245,7 @@ impl Store {
                 _ => None,
             };
             let (dose, grind) = match &bean {
-                Some(b) => self.defaults_for(b, id).await?,
+                Some(b) => self.defaults_for(b, grinder.as_deref(), id).await?,
                 None => (None, String::new()),
             };
             sqlx::query(
@@ -264,21 +276,38 @@ impl Store {
     pub async fn edit_brew(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {
         let cur = self.brew(id).await?;
         // Reads first: the transaction below holds the only connection in tests.
-        let defaults = match &e.bean_id {
-            Some(Some(b)) => {
-                if !self.bean_exists(b).await? {
-                    return Err(pull_domain::Invalid::new("unknown bean").into());
+        if let Some(Some(g)) = &e.grinder_id {
+            self.grinder(g).await.map_err(|_| pull_domain::Invalid::new("unknown grinder"))?;
+        }
+        // The grinder after this edit; a new bean or grinder refills what nobody typed.
+        let grinder: Option<String> = e.grinder_id.clone().unwrap_or(cur.grinder_id.clone());
+        let bean_after: Option<String> = e.bean_id.clone().unwrap_or(cur.bean_id.clone());
+        let defaults = if e.bean_id.is_some() || e.grinder_id.is_some() {
+            match &bean_after {
+                Some(b) => {
+                    if !self.bean_exists(b).await? {
+                        return Err(pull_domain::Invalid::new("unknown bean").into());
+                    }
+                    Some(self.defaults_for(b, grinder.as_deref(), id).await?)
                 }
-                Some(self.defaults_for(b, id).await?)
+                None => Some((None, String::new())),
             }
-            Some(None) => Some((None, String::new())),
-            None => None,
+        } else {
+            None
         };
         let prep = match &e.prep {
             Some(p) => Some(self.clean_prep(p).await?),
             None => None,
         };
         let mut tx = self.pool.begin().await?;
+        if let Some(g) = &e.grinder_id {
+            sqlx::query("UPDATE brews SET grinder_id = ? WHERE id = ?").bind(g).bind(id).execute(&mut *tx).await?;
+        }
+        if e.grinder_id.is_some() && e.bean_id.is_none() {
+            // Only the grinder changed: the grind follows it unless typed.
+            let grind = defaults.as_ref().map(|d| d.1.clone()).unwrap_or_default();
+            sqlx::query("UPDATE brews SET grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?").bind(grind).bind(id).execute(&mut *tx).await?;
+        }
         if let (Some(bean), Some((dose, grind))) = (&e.bean_id, defaults) {
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,

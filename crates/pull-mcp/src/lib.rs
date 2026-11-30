@@ -67,7 +67,7 @@ pub fn tool_scope(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "list_beans" | "get_bean" | "find_roaster" | "preview_bean_on_hub" => "beans:read",
         "create_roaster" | "update_roaster" | "create_bean" | "update_bean" | "rebuy_bean" | "archive_bean" | "add_bean_photo" | "set_bean_cutout" | "delete_bean" | "delete_bean_photo" | "delete_roaster" => "beans:write",
-        "list_shots" | "get_shot" | "list_prep_tools" => "shots:read",
+        "list_shots" | "get_shot" | "list_prep_tools" | "list_grinders" => "shots:read",
         "update_shot" | "delete_shot" => "shots:write",
         "list_hubs" => "hubs:read",
         "pick_bean" => "hubs:write",
@@ -180,6 +180,8 @@ fn shot_json(s: &Brew, tz: &Tz) -> Value {
         "pre_brew_s": s.pre_brew().map(|(i, o)| json!({ "pump_on": i as f64 / 10.0, "pause": o as f64 / 10.0 })),
         "boiler_c": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
         "puck_prep": s.prep(),
+        "grinder": s.grinder_name,
+        "grinder_id": s.grinder_id,
         "deleted": s.deleted_at.is_some(),
     })
 }
@@ -338,6 +340,8 @@ pub struct UpdateShot {
     /// none). Tool ids from list_prep_tools; a step without a setting takes
     /// the tool's usual one. The next shots copy it.
     pub puck_prep: Option<Vec<PrepStepParam>>,
+    /// The grinder the grind was set on (list_grinders gives ids); "" for none.
+    pub grinder_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -532,13 +536,19 @@ impl PullMcp {
         ok(shot_json(&s, &self.pull.local_tz().await))
     }
 
+    #[tool(description = "The grinders; a shot's grind is a setting on one of them. default_for_new: new shots without an earlier grinder get it.", annotations(read_only_hint = true, open_world_hint = false))]
+    async fn list_grinders(&self) -> CallToolResult {
+        let gs = tri!(self.pull.grinders().await);
+        ok(json!(gs.iter().map(|g| json!({ "id": g.id, "name": g.name, "note": g.note, "archived": g.archived_at.is_some(), "default_for_new": g.default_for_new, "shots": g.shots })).collect::<Vec<_>>()))
+    }
+
     #[tool(description = "The puck prep tools (distributor, WDT, tamp, puck screen…) with their usual setting; put-away ones are marked archived.", annotations(read_only_hint = true, open_world_hint = false))]
     async fn list_prep_tools(&self) -> CallToolResult {
         let tools = tri!(self.pull.prep_tools().await);
         ok(json!(tools.iter().map(|t| json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived": t.archived_at.is_some(), "shots": t.shots })).collect::<Vec<_>>()))
     }
 
-    #[tool(description = "Change a shot: rating, note, grind, dose, puck prep, or which bag it was. Only the fields given change.", annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Change a shot: rating, note, grind, grinder, dose, puck prep, or which bag it was. Only the fields given change.", annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn update_shot(&self, parts: Parts, Parameters(p): Parameters<UpdateShot>) -> CallToolResult {
         let dose = match p.dose_g {
             Some(g) => match grams_to_dg(g) {
@@ -554,6 +564,7 @@ impl PullMcp {
             rating: p.rating.map(|r| (r != 0).then_some(r)),
             note: p.note,
             yield_dg: None,
+            grinder_id: clearable(&p.grinder_id),
             prep: p.puck_prep.map(|v| v.into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting.unwrap_or_default() }).collect()),
         };
         let s = tri!(self.pull.edit_shot(&p.id, &e, caller(&parts).as_deref()).await);

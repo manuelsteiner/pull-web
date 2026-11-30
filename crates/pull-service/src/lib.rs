@@ -283,6 +283,34 @@ impl Pull {
         Ok(self.0.store.bean(id).await?)
     }
 
+    pub async fn grinders(&self) -> Result<Vec<pull_store::Grinder>> {
+        Ok(self.0.store.grinders().await?)
+    }
+
+    pub async fn grinder(&self, id: &str) -> Result<pull_store::Grinder> {
+        Ok(self.0.store.grinder(id).await?)
+    }
+
+    pub async fn add_grinder(&self, name: &str, note: &str, device: Option<&str>) -> Result<pull_store::Grinder> {
+        Ok(self.0.store.add_grinder(name, note, device).await?)
+    }
+
+    pub async fn edit_grinder(&self, id: &str, name: &str, note: &str, device: Option<&str>) -> Result<pull_store::Grinder> {
+        Ok(self.0.store.edit_grinder(id, name, note, device).await?)
+    }
+
+    pub async fn archive_grinder(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
+        Ok(self.0.store.archive_grinder(id, archived, device).await?)
+    }
+
+    pub async fn set_default_grinder(&self, id: &str, default: bool, device: Option<&str>) -> Result<()> {
+        Ok(self.0.store.set_default_grinder(id, default, device).await?)
+    }
+
+    pub async fn delete_grinder(&self, id: &str, device: Option<&str>) -> Result<()> {
+        Ok(self.0.store.delete_grinder(id, device).await?)
+    }
+
     pub async fn prep_tools(&self) -> Result<Vec<pull_store::PrepTool>> {
         Ok(self.0.store.prep_tools().await?)
     }
