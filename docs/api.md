@@ -418,8 +418,7 @@ The owner's prep tools (a distributor with its setting, WDT, a tamper, a
 puck screen…) are one list for the machine, after Beanconqueror's
 preparation tools (there per brew method; pull-web has one machine). A shot
 carries `prep`: its steps in order, each a tool and the setting it was used
-with (`name` is the tool's current name). Usually one step, but any number
-up to 10.
+with (`name` is the tool's current name). Usually one step, but any number.
 
 ```
 GET  /api/v1/prep-tools                 {"prep_tools": [{"id", "name", "setting", "note", "archived_at", "shots"}]}   shots:read

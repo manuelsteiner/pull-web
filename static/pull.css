@@ -827,3 +827,4 @@ fieldset.rest-window > legend { padding: 0; margin-bottom: 6px; }
 .rest-table { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 10px 8px; }
 .rest-table .lvl { color: var(--muted); padding-right: 8px; }
 .rest-days input, .rest-table input { padding: 0 6px; text-align: center; }
+.prep-steps .add-step { justify-self: start; }

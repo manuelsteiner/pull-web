@@ -48,9 +48,6 @@ pub fn prep_label(steps: &[PrepStep]) -> String {
     steps.iter().map(PrepStep::label).collect::<Vec<_>>().join(" · ")
 }
 
-/// At most this many steps per shot.
-pub const MAX_STEPS: usize = 10;
-
 pub(crate) fn check_text(what: &str, v: &str, max: usize) -> Result<()> {
     if v.chars().count() > max || v.chars().any(char::is_control) {
         return Err(pull_domain::Invalid::new(format!("{what} must be at most {max} characters")).into());
@@ -147,12 +144,9 @@ impl Store {
         self.change("prep_tool", id, "delete", None).await
     }
 
-    /// Steps checked and cleaned: known tools, settings trimmed, at most
-    /// [`MAX_STEPS`]. A step without a setting takes the tool's.
+    /// Steps checked and cleaned: known tools, settings trimmed; as many
+    /// as the owner likes. A step without a setting takes the tool's.
     pub async fn clean_prep(&self, steps: &[PrepEntry]) -> Result<String> {
-        if steps.len() > MAX_STEPS {
-            return Err(pull_domain::Invalid::new(format!("A shot has at most {MAX_STEPS} prep steps.")).into());
-        }
         let mut out = Vec::with_capacity(steps.len());
         for s in steps {
             let tool = match self.prep_tool(&s.tool).await {

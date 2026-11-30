@@ -922,3 +922,17 @@ async fn care_is_logged_and_due_is_counted() {
     // The firmware's parser still reads the state.
     assert!(t.state(&t.kitchen).await.machine.is_some());
 }
+
+/// Puck prep has no cap: a shot takes as many steps as the owner likes.
+#[tokio::test]
+async fn puck_prep_takes_any_number_of_steps() {
+    let t = setup().await;
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let wdt = t.pull.add_prep_tool("WDT", "", "").await.unwrap();
+    let (id, op) = shot(Some(&bag), Some(1790000000), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    let steps: Vec<PrepEntry> = (0..15).map(|i| PrepEntry { tool: wdt.id.clone(), setting: i.to_string() }).collect();
+    let s = t.pull.edit_shot(id.as_str(), &BrewEdit { prep: Some(steps), ..Default::default() }, None).await.unwrap();
+    assert_eq!(s.prep().len(), 15);
+    assert_eq!(s.prep()[14].setting, "14");
+}

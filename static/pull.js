@@ -608,3 +608,28 @@
     es.addEventListener("shot", function () { location.reload(); });
   }
 })();
+
+// Puck prep: "Add step" copies the last row, empty, with the next number.
+(function () {
+  document.querySelectorAll("[data-add-step]").forEach(function (btn) {
+    btn.hidden = false;
+    btn.addEventListener("click", function () {
+      var rows = btn.parentNode.querySelectorAll(".prep-step");
+      var last = rows[rows.length - 1];
+      if (!last) return;
+      var i = rows.length;
+      var row = last.cloneNode(true);
+      row.querySelector(".n").textContent = (i + 1) + ".";
+      var sel = row.querySelector("select");
+      sel.name = "prep_tool_" + i;
+      sel.value = "";
+      sel.setAttribute("aria-label", "Step " + (i + 1));
+      var inp = row.querySelector("input");
+      inp.name = "prep_setting_" + i;
+      inp.value = "";
+      inp.setAttribute("aria-label", "Step " + (i + 1) + " setting");
+      last.parentNode.insertBefore(row, last.nextSibling);
+      sel.focus();
+    });
+  });
+})();

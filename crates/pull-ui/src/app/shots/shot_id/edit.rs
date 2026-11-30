@@ -28,8 +28,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let rating = s.rating.unwrap_or(0);
     let tools = p.prep_tools().await?;
     let steps = s.prep();
-    // The shot's steps, then empty rows to add more.
-    let rows = (steps.len() + 2).clamp(3, pull_store::MAX_STEPS);
+    // The shot's steps, then empty rows to add more ("Add step" adds rows
+    // without a reload; without script, saving brings two new empty ones).
+    let rows = (steps.len() + 2).max(3);
     let prep_rows: Vec<(usize, Option<pull_store::PrepStep>)> = (0..rows).map(|i| (i, steps.get(i).cloned())).collect();
     // Tools offered: those in use, and a put-away one this shot still has.
     let offered: Vec<pull_store::PrepTool> = tools.iter().filter(|t| t.archived_at.is_none() || steps.iter().any(|st| st.tool_id == t.id)).cloned().collect();
@@ -82,6 +83,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     value=(st.as_ref().map(|x| x.setting.clone()).unwrap_or_default()) placeholder="Setting">
                             </div>
                         }
+                        <button class="pill small add-step" type="button" data-add-step="" hidden="">icon(name: "plus") "Add step"</button>
                         <span class="help" id="prep-help">"In order. An empty setting takes the tool's usual one. The next shots copy this prep. " <a href="/settings/prep">"Prep tools"</a></span>
                     }
                 </fieldset>
@@ -148,7 +150,11 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
     let rating = f.rating.parse::<i64>().ok().filter(|r| *r > 0);
     // Rows with a tool, in order; an empty setting is the tool's usual one.
     let tools = p.prep_tools().await?;
-    let prep: Vec<pull_store::PrepEntry> = (0..pull_store::MAX_STEPS)
+    // Every row posted, in order (as many as there were).
+    let mut idx: Vec<usize> = f.rest.keys().filter_map(|k| k.strip_prefix("prep_tool_")?.parse().ok()).collect();
+    idx.sort_unstable();
+    let prep: Vec<pull_store::PrepEntry> = idx
+        .into_iter()
         .filter_map(|i| {
             let tool = f.rest.get(&format!("prep_tool_{i}")).map(|t| t.trim()).filter(|t| !t.is_empty())?;
             let typed = f.rest.get(&format!("prep_setting_{i}")).map(|v| v.trim().to_owned()).unwrap_or_default();
