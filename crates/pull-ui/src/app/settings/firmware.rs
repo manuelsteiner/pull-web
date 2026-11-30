@@ -117,20 +117,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <button class="pill small" type="submit">"Stop serving"</button>
                             </form>
                         </div>
-                        <details class="add">
-                            <summary class="pill small">icon(name: "plus") "Upload a newer version"</summary>
-                            upload_zone(channel: f.channel.clone())
-                        </details>
                     } else {
                         <p class="secondary">"Nothing yet. " (&f.who)</p>
                         upload_zone(channel: f.channel.clone())
                     }
+                    <div class="button-row">
+                    if fw.serving(&f.channel).is_some() {
+                        <details class="add">
+                            <summary class="pill small">icon(name: "plus") "Upload a newer version"</summary>
+                            upload_zone(channel: f.channel.clone())
+                        </details>
+                    }
                     if f.channel.starts_with("hub/") {
-                        <form method="post" action="/settings/firmware/delete-channel" class="signout" data-confirm=(format!("Delete the channel {}? Boards pointed at /{}/ find no update until it exists again.", f.title, f.channel))>
+                        <form method="post" action="/settings/firmware/delete-channel" data-confirm=(format!("Delete the channel {}? Boards pointed at /{}/ find no update until it exists again.", f.title, f.channel))>
                             <input type="hidden" name="channel" value=(&f.channel)>
                             <button class="pill small danger" type="submit">icon(name: "trash") "Delete channel"</button>
                         </form>
                     }
+                    </div>
                 </section>
             }
 

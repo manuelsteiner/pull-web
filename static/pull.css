@@ -700,9 +700,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 
 /* Pre-brewing on the machine page */
 .lm-status { display: flex; align-items: center; gap: 8px; margin: 2px 0 12px; }
-.lm-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 12px; }
-.lm-row details.add { margin-top: 0; flex-basis: 100%; order: 3; }
-.lm-row details.add[open] { margin-bottom: 4px; }
+.lm-row { margin-top: 12px; }
 .seg-choice { border: 0; margin: 0 0 4px; padding: 3px; display: inline-flex; justify-self: start; width: fit-content; min-inline-size: 0; gap: 2px; border-radius: 999px; background: var(--background); max-width: 100%; }
 .seg-choice label { position: relative; }
 .seg-choice input { position: absolute; opacity: 0; pointer-events: none; }
@@ -828,3 +826,13 @@ fieldset.rest-window > legend { padding: 0; margin-bottom: 6px; }
 .rest-table .lvl { color: var(--muted); padding-right: 8px; }
 .rest-days input, .rest-table input { padding: 0 6px; text-align: center; }
 .prep-steps .add-step { justify-self: start; }
+/* Buttons at the end of a card: one row, wrapping, never shrinking. A
+   closed <details> button sits in the row; open, it takes the whole width
+   so its form has room. */
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 14px; }
+.button-row > * { flex: none; margin: 0; }
+.button-row > details.add { margin-top: 0; }
+.button-row > details[open] { flex-basis: 100%; }
+.button-row > details[open] > summary { margin-bottom: 14px; }
+.care .button-row { margin-top: 12px; }
+.button-row:empty { display: none; }

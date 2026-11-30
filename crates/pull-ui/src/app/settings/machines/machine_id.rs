@@ -368,8 +368,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
                         </form>
                     }
-                    <div class="lm-row">
-                        <details class="add inline">
+                    <div class="button-row lm-row">
+                        <details class="add">
                             <summary class="pill small">"Change login"</summary>
                             <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
                                 <div class="field-row two">
@@ -425,6 +425,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </ul>
                 }
+                <div class="button-row">
                 <details class="add">
                     <summary class="pill small">icon(name: "plus") "Log care"</summary>
                     <form class="form" method="post" action=(format!("{}/care-add", here(&id)))>
@@ -471,6 +472,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                     </form>
                 </details>
+                </div>
             </section>
 
             <section class="card rows">
@@ -484,6 +486,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <span class="secondary">if let Some(at) = m.token_set_at.filter(|_| has_token) { <span class="dot green"></span> " Set " (date_label(&tz, at)) } else { <span class="dot amber"></span> " Not set" }</span>
                 </div>
                 <p class="secondary">"The hub and the PULL app use it to talk to the machine over Bluetooth. Get it with Apollo 2's lmtoken; it only changes when the machine is paired again."</p>
+                <div class="button-row">
                 <details class="add" open=(!has_token)>
                     <summary class="pill small">icon(name: if has_token { "edit" } else { "plus" }) (if has_token { "Replace token" } else { "Add token" })</summary>
                     <form class="form" method="post" action=(format!("{}/token", here(&id)))>
@@ -496,10 +499,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </form>
                 </details>
                 if has_token {
-                    <form method="post" action=(format!("{}/clear-token", here(&id))) class="signout" data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
+                    <form method="post" action=(format!("{}/clear-token", here(&id))) data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
                         <button class="pill small" type="submit">"Remove token"</button>
                     </form>
                 }
+                </div>
             </section>
 
             <section class="card">
