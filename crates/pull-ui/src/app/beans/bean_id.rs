@@ -380,20 +380,27 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if recent.is_empty() {
                         <p class="secondary">"No shots with this bag yet."</p>
                     } else {
-                        <ul class="list">
-                            for s in &recent {
-                                <li>
-                                    <a href=(format!("/shots/{}", s.id))>
-                                        <span class="when muted">(crate::ui::day_label(tz.day(s.when()), today)) ", " (hm(&tz, s.when()))</span>
-                                        <span class="what"><span><span class="num">(tenths(s.duration_ds)) " s"</span>
-                                            if let Some(y) = s.yield_dg { <span class="muted">" · " (tenths(y)) " g"</span> }
-                                            if !s.grind.is_empty() { <span class="muted">" · grind " (&s.grind)</span> }
-                                        </span></span>
-                                        drops(rating: s.rating)
-                                    </a>
-                                </li>
-                            }
-                        </ul>
+                        // One table: headed columns on wide screens; on the phone
+                        // each row reads "35.7 s" over "Today 20:39 · 35.5 g ·
+                        // 1:2.0 · grind 17.5", the units naming the numbers.
+                        <table class="shot-table">
+                            <thead><tr>
+                                <th scope="col">"When"</th><th scope="col">"Time"</th><th scope="col">"Yield"</th>
+                                <th scope="col">"Ratio"</th><th scope="col">"Grind"</th><th scope="col">"Rating"</th>
+                            </tr></thead>
+                            <tbody>
+                                for s in &recent {
+                                    <tr>
+                                        <td class="c-when">(crate::ui::day_label(tz.day(s.when()), today)) " " (hm(&tz, s.when()))</td>
+                                        <td class="c-time"><a href=(format!("/shots/{}", s.id))>(tenths(s.duration_ds)) " s"</a></td>
+                                        <td class=(if s.yield_dg.is_some() { "c-yield" } else { "c-yield empty" })>if let Some(y) = s.yield_dg { (tenths(y)) " g" } else { "–" }</td>
+                                        <td class=(if s.yield_dg.is_some() && s.dose_dg.is_some() { "c-ratio" } else { "c-ratio empty" })>(crate::ui::ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</td>
+                                        <td class=(if s.grind.is_empty() { "c-grind is-empty" } else { "c-grind" })>if s.grind.is_empty() { "–" } else { <span class="pre">"grind "</span> (&s.grind) }</td>
+                                        <td class="c-rating">drops(rating: s.rating)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
                     }
                 </section>
 

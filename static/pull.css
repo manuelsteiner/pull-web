@@ -1064,3 +1064,32 @@ details.new-item[open] { background: var(--card); border: 1px solid var(--card-b
   .settings-slot .page-cols .hub-logs { order: 1; }
   .settings-slot .page-cols .hub-conn { order: 2; }
 }
+
+/* The bean page's recent shots: a headed table; the whole row is the link. */
+.shot-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.shot-table thead th { color: var(--muted); font-size: var(--fs-label); font-weight: 400; text-align: right; padding: 6px 0; border-bottom: 1px solid var(--divider); }
+.shot-table thead th:first-child { text-align: left; }
+.shot-table tbody tr { position: relative; }
+.shot-table tbody tr:hover { background: var(--selected); }
+.shot-table td { padding: 11px 0; border-bottom: 1px solid var(--divider); text-align: right; white-space: nowrap; }
+.shot-table :is(th, td) + :is(th, td) { padding-left: 14px; }
+.shot-table td.c-when { text-align: left; color: var(--muted); font-size: var(--fs-secondary); }
+.shot-table td.c-time a { color: var(--text); text-decoration: none; font-weight: 500; }
+.shot-table td.c-time a::after { content: ""; position: absolute; inset: 0; }
+.shot-table td.c-time a:focus-visible { outline: none; }
+.shot-table tbody tr:has(a:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.shot-table .c-grind .pre { display: none; }
+.shot-table td.c-rating .drops { justify-content: flex-end; }
+@media (max-width: 999px) {
+  /* Two lines per shot: the time and the drops, then the rest as a sentence. */
+  .shot-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .shot-table tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0; padding: 10px 0; border-bottom: 1px solid var(--divider); }
+  .shot-table td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .shot-table :is(th, td) + :is(th, td) { padding-left: 0; }
+  .shot-table td.c-time { order: 0; flex: 0 0 100%; font-size: 1.0625rem; }
+  .shot-table td.c-rating { position: absolute; right: 0; top: 12px; }
+  .shot-table td.c-when, .shot-table td.c-yield, .shot-table td.c-ratio, .shot-table td.c-grind { order: 2; color: var(--muted); font-size: var(--fs-secondary); margin-top: 2px; }
+  .shot-table td.is-empty { display: none; }
+  .shot-table td.c-yield::before, .shot-table td.c-ratio::before, .shot-table td.c-grind::before { content: " · "; white-space: pre; }
+  .shot-table .c-grind .pre { display: inline; }
+}
