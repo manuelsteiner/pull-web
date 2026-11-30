@@ -149,3 +149,74 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         </main>
     })
 }
+
+/// The grinder select, the same on Add a shot and Edit shot.
+#[topcoat::view::component]
+pub async fn grinder_field(cx: &Cx, grinders: Vec<pull_store::Grinder>, selected: Option<String>) -> Result<impl View> {
+    Ok(view! {
+        <div class="field">
+            <label for="grinder_id">"Grinder"</label>
+            <select id="grinder_id" name="grinder_id">
+                <option value="" selected=(selected.is_none())>"No grinder"</option>
+                for g in &grinders {
+                    <option value=(&g.id) selected=(selected.as_deref() == Some(g.id.as_str()))>(&g.name)</option>
+                }
+            </select>
+            <span class="help">"The grind is the setting on this grinder. " <a href="/settings/grinders">"Grinders"</a></span>
+        </div>
+    })
+}
+
+/// The puck prep rows, the same on Add a shot and Edit shot: the steps,
+/// then empty rows to add more ("Add step" adds rows without a reload).
+#[topcoat::view::component]
+pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<pull_store::PrepStep>) -> Result<impl View> {
+    let rows = (steps.len() + 2).max(3);
+    let prep_rows: Vec<(usize, Option<pull_store::PrepStep>)> = (0..rows).map(|i| (i, steps.get(i).cloned())).collect();
+    // Tools offered: those in use, and a put-away one these steps still have.
+    let offered: Vec<pull_store::PrepTool> = tools.into_iter().filter(|t| t.archived_at.is_none() || steps.iter().any(|st| st.tool_id == t.id)).collect();
+    Ok(view! {
+        <fieldset class="field prep-steps" aria-describedby="prep-help">
+            <legend class="label">"Puck prep"</legend>
+            if offered.is_empty() {
+                <span class="help">"No prep tools yet. " <a href="/settings/prep">"Add your distributor, WDT, tamp…"</a></span>
+            } else {
+                for (i, st) in &prep_rows {
+                    <div class="prep-step">
+                        <span class="n" aria-hidden="true">(i + 1) "."</span>
+                        <select name=(format!("prep_tool_{i}")) aria-label=(format!("Step {}", i + 1))>
+                            <option value="">"–"</option>
+                            for t in &offered {
+                                <option value=(&t.id) selected=(st.as_ref().is_some_and(|x| x.tool_id == t.id))>(&t.name)</option>
+                            }
+                        </select>
+                        <input name=(format!("prep_setting_{i}")) maxlength="40" autocomplete="off" aria-label=(format!("Step {} setting", i + 1))
+                            value=(st.as_ref().map(|x| x.setting.clone()).unwrap_or_default()) placeholder="Setting">
+                    </div>
+                }
+                <button class="pill small add-step" type="button" data-add-step="" hidden="">icon(name: "plus") "Add step"</button>
+                <span class="help" id="prep-help">"In order. An empty setting takes the tool's usual one. The next shots copy this prep. " <a href="/settings/prep">"Prep tools"</a></span>
+            }
+        </fieldset>
+    })
+}
+
+/// The prep rows posted, in order; an empty setting is the tool's usual one.
+/// `None` when the form showed no rows (no tools).
+pub fn parse_prep(rest: &std::collections::HashMap<String, String>, tools: &[pull_store::PrepTool]) -> Option<Vec<pull_store::PrepEntry>> {
+    if !rest.contains_key("prep_tool_0") {
+        return None;
+    }
+    let mut idx: Vec<usize> = rest.keys().filter_map(|k| k.strip_prefix("prep_tool_")?.parse().ok()).collect();
+    idx.sort_unstable();
+    Some(
+        idx.into_iter()
+            .filter_map(|i| {
+                let tool = rest.get(&format!("prep_tool_{i}")).map(|t| t.trim()).filter(|t| !t.is_empty())?;
+                let typed = rest.get(&format!("prep_setting_{i}")).map(|v| v.trim().to_owned()).unwrap_or_default();
+                let setting = if typed.is_empty() { tools.iter().find(|t| t.id == tool).map(|t| t.setting.clone()).unwrap_or_default() } else { typed };
+                Some(pull_store::PrepEntry { tool: tool.to_owned(), setting })
+            })
+            .collect(),
+    )
+}

@@ -29,6 +29,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let beans = p.beans(Some(false)).await?;
     // The bag asked for, else the one of the last shot, else the newest bag.
     let last = p.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 1 }).await?.into_iter().next();
+    // Grinder and puck prep as a new shot gets them: the last shot's grinder
+    // (else the default), the last shot's prep.
+    let grinder = p.store().grinder_for_new("").await?;
+    let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none()).collect();
+    let tools = p.prep_tools().await?;
+    let steps = last.as_ref().map(|s| s.prep()).unwrap_or_default();
     let pick = q.bean.or_else(|| last.and_then(|s| s.bean_id)).or_else(|| beans.first().map(|b| b.row.id.clone()));
     let now = pull_service::now();
     let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(now));
@@ -54,17 +60,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
                     </div>
                     <div class="field">
-                        <label for="time_s">"Time"</label>
-                        <div class="with-unit"><input id="time_s" name="time_s" inputmode="decimal" required="" placeholder="28"><span class="u">"s"</span></div>
-                    </div>
-                    <div class="field">
                         <label for="yield_g">"Yield"</label>
                         <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" placeholder="36.0" autofocus=""><span class="u">"g"</span></div>
+                    </div>
+                    <div class="field">
+                        <label for="time_s">"Time"</label>
+                        <div class="with-unit"><input id="time_s" name="time_s" inputmode="decimal" required="" placeholder="28"><span class="u">"s"</span></div>
                     </div>
                     <div class="field">
                         <label for="grind">"Grind"</label>
                         <input id="grind" name="grind" maxlength="40" placeholder="2.5" autocomplete="off">
                     </div>
+                </div>
+                <p class="help">"Empty dose and grind: the bag's dose and its last grind on this grinder."</p>
+                crate::app::shots::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
+                crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
+                <div class="field-row two">
                     <div class="field">
                         <label for="day">"Day"</label>
                         <input id="day" name="day" type="date" required="" value=(format!("{y:04}-{m:02}-{d:02}"))>
@@ -74,7 +85,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input id="at" name="at" type="time" required="" value=(format!("{h:02}:{min:02}"))>
                     </div>
                 </div>
-                <p class="help">"Empty dose and grind: the bag's dose and its last grind."</p>
                 <div class="field">
                     <span class="label" id="rating-label">"Rating"</span>
                     <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating="0">
@@ -117,6 +127,11 @@ pub struct NewShotForm {
     rating: String,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    grinder_id: String,
+    /// prep_tool_0, prep_setting_0, …
+    #[serde(flatten)]
+    rest: std::collections::HashMap<String, String>,
 }
 
 /// "2026-11-26" + "08:14" in the owner's zone → Unix seconds.
@@ -156,8 +171,25 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
         rating: f.rating.parse::<i64>().ok().filter(|r| *r > 0),
         note: f.note.clone(),
     };
-    match p.add_shot_by_hand(shot).await {
-        Ok(s) => Ok(see_other(format!("/shots/{}?saved=Shot+added", s.id))),
-        Err(e) => Ok(back(here, "error", &user_error(e)?)),
+    let s = match p.add_shot_by_hand(shot).await {
+        Ok(s) => s,
+        Err(e) => return Ok(back(here, "error", &user_error(e)?)),
+    };
+    // The grinder and prep as chosen on the form, where they differ from
+    // what the new shot got by itself.
+    let grinder = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
+    let tools = p.prep_tools().await?;
+    let prep = crate::app::shots::parse_prep(&f.rest, &tools);
+    let cur_prep: Vec<pull_store::PrepEntry> = s.prep().into_iter().map(|x| pull_store::PrepEntry { tool: x.tool_id, setting: x.setting }).collect();
+    let edit = pull_store::BrewEdit {
+        grinder_id: (grinder != s.grinder_id).then_some(grinder),
+        prep: prep.filter(|p| *p != cur_prep),
+        ..Default::default()
+    };
+    if (edit.grinder_id.is_some() || edit.prep.is_some())
+        && let Err(e) = p.edit_shot(&s.id, &edit, None).await
+    {
+        return Ok(back(&format!("/shots/{}/edit", s.id), "error", &user_error(e)?));
     }
+    Ok(see_other(format!("/shots/{}?saved=Shot+added", s.id)))
 }

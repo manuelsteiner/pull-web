@@ -30,12 +30,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let steps = s.prep();
     // Grinders offered: those in use, and an archived one this shot still has.
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none() || s.grinder_id.as_deref() == Some(g.id.as_str())).collect();
-    // The shot's steps, then empty rows to add more ("Add step" adds rows
-    // without a reload; without script, saving brings two new empty ones).
-    let rows = (steps.len() + 2).max(3);
-    let prep_rows: Vec<(usize, Option<pull_store::PrepStep>)> = (0..rows).map(|i| (i, steps.get(i).cloned())).collect();
-    // Tools offered: those in use, and a put-away one this shot still has.
-    let offered: Vec<pull_store::PrepTool> = tools.iter().filter(|t| t.archived_at.is_none() || steps.iter().any(|st| st.tool_id == t.id)).cloned().collect();
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(format!("/shots/{id}"))>icon(name: "back") "Shot"</a>
@@ -67,38 +61,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
                     </div>
                 </div>
-                <div class="field">
-                    <label for="grinder_id">"Grinder"</label>
-                    <select id="grinder_id" name="grinder_id">
-                        <option value="" selected=(s.grinder_id.is_none())>"No grinder"</option>
-                        for g in &grinders {
-                            <option value=(&g.id) selected=(s.grinder_id.as_deref() == Some(g.id.as_str()))>(&g.name)</option>
-                        }
-                    </select>
-                    <span class="help">"The grind is the setting on this grinder. " <a href="/settings/grinders">"Grinders"</a></span>
-                </div>
-                <fieldset class="field prep-steps" aria-describedby="prep-help">
-                    <legend class="label">"Puck prep"</legend>
-                    if offered.is_empty() {
-                        <span class="help">"No prep tools yet. " <a href="/settings/prep">"Add your distributor, WDT, tamp…"</a></span>
-                    } else {
-                        for (i, st) in &prep_rows {
-                            <div class="prep-step">
-                                <span class="n" aria-hidden="true">(i + 1) "."</span>
-                                <select name=(format!("prep_tool_{i}")) aria-label=(format!("Step {}", i + 1))>
-                                    <option value="">"–"</option>
-                                    for t in &offered {
-                                        <option value=(&t.id) selected=(st.as_ref().is_some_and(|x| x.tool_id == t.id))>(&t.name)</option>
-                                    }
-                                </select>
-                                <input name=(format!("prep_setting_{i}")) maxlength="40" autocomplete="off" aria-label=(format!("Step {} setting", i + 1))
-                                    value=(st.as_ref().map(|x| x.setting.clone()).unwrap_or_default()) placeholder="Setting">
-                            </div>
-                        }
-                        <button class="pill small add-step" type="button" data-add-step="" hidden="">icon(name: "plus") "Add step"</button>
-                        <span class="help" id="prep-help">"In order. An empty setting takes the tool's usual one. The next shots copy this prep. " <a href="/settings/prep">"Prep tools"</a></span>
-                    }
-                </fieldset>
+                crate::app::shots::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
+                crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
                 <div class="field">
                     <span class="label" id="rating-label">"Rating"</span>
                     <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating=(rating)>
@@ -115,10 +79,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <label for="note">"Note"</label>
                     <textarea id="note" name="note" maxlength="2000">(&s.note)</textarea>
                 </div>
-                <div class="actions"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a></div>
-            </form>
-            <form class="danger-row" method="post" action=(format!("/shots/{id}/delete")) data-confirm="Delete this shot?">
-                <button class="pill small danger" type="submit">icon(name: "trash") "Delete shot"</button>
+                <div class="actions">
+                    <button class="pill main" type="submit">"Save"</button>
+                    <a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a>
+                    <button class="pill small danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="" data-confirm="Delete this shot?">icon(name: "trash") "Delete"</button>
+                </div>
             </form>
         </main>
     })
@@ -162,23 +127,9 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
     };
     let bean = (!f.bean_id.is_empty()).then(|| f.bean_id.clone());
     let rating = f.rating.parse::<i64>().ok().filter(|r| *r > 0);
-    // Rows with a tool, in order; an empty setting is the tool's usual one.
     let tools = p.prep_tools().await?;
-    // Every row posted, in order (as many as there were).
-    let mut idx: Vec<usize> = f.rest.keys().filter_map(|k| k.strip_prefix("prep_tool_")?.parse().ok()).collect();
-    idx.sort_unstable();
-    let prep: Vec<pull_store::PrepEntry> = idx
-        .into_iter()
-        .filter_map(|i| {
-            let tool = f.rest.get(&format!("prep_tool_{i}")).map(|t| t.trim()).filter(|t| !t.is_empty())?;
-            let typed = f.rest.get(&format!("prep_setting_{i}")).map(|v| v.trim().to_owned()).unwrap_or_default();
-            let setting = if typed.is_empty() { tools.iter().find(|t| t.id == tool).map(|t| t.setting.clone()).unwrap_or_default() } else { typed };
-            Some(pull_store::PrepEntry { tool: tool.to_owned(), setting })
-        })
-        .collect();
+    let prep = crate::app::shots::parse_prep(&f.rest, &tools);
     let cur_prep: Vec<pull_store::PrepEntry> = cur.prep().into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting }).collect();
-    // Only when the form showed prep rows (no tools: no rows, nothing to change).
-    let prep_shown = f.rest.contains_key("prep_tool_0");
     // Only what changed, so an untouched dose doesn't count as typed by hand.
     let edit = pull_store::BrewEdit {
         bean_id: (bean != cur.bean_id).then_some(bean),
@@ -187,7 +138,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         rating: (rating != cur.rating).then_some(rating),
         note: (f.note != cur.note).then(|| f.note.clone()),
         yield_dg: (yield_dg != cur.yield_dg).then_some(yield_dg),
-        prep: (prep_shown && prep != cur_prep).then_some(prep),
+        prep: prep.filter(|p| *p != cur_prep),
         grinder_id: {
             let g = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
             (g != cur.grinder_id).then_some(g)

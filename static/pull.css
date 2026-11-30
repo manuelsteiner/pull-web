@@ -840,3 +840,37 @@ fieldset.rest-window > legend { padding: 0; margin-bottom: 6px; }
 /* Destructive icon buttons (trash): amber, like .pill.danger. */
 .icon-btn.danger { color: var(--amber); border-color: var(--amber-line); }
 .icon-btn.danger:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.actions .push-end { margin-left: auto; }
+/* A folded part of a card (reference text). */
+details.fold { border-top: 1px solid var(--divider); padding: 12px 0 2px; }
+details.fold + details.fold { margin-top: 2px; }
+details.fold > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: var(--text); }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary .icon { width: 16px; height: 16px; color: var(--muted); transition: transform 200ms var(--ease-standard); transform: rotate(-90deg); }
+details.fold[open] > summary .icon { transform: none; }
+details.fold[open] > summary { margin-bottom: 10px; }
+/* Page-head actions: on desktop all labelled in a row; on the phone the
+   first keeps its label and the rest go into a "…" menu. */
+.head-extra { display: contents; }
+.head-more { display: none; position: relative; }
+.head-more > summary { list-style: none; cursor: pointer; font-size: 1.1rem; letter-spacing: 1px; }
+.head-more > summary::-webkit-details-marker { display: none; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 180px; display: grid; padding: 6px; border-radius: 14px; background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 10px 30px rgb(0 0 0 / 0.18); }
+.menu-pop form { display: block; margin: 0; }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.menu-item:hover { background: var(--hover); }
+.menu-item .icon { width: 18px; height: 18px; color: var(--muted); }
+.menu-item .lbl { display: inline !important; }
+@media (max-width: 599px) {
+  .head-extra { display: none; }
+  .head-more { display: block; }
+  .page-head .head-actions .pill.keep-label { width: auto; padding: 0 14px; }
+  .page-head .head-actions .pill.keep-label .lbl { display: inline; }
+}
+@media (max-width: 599px) { .field-row.two.stack-phone { grid-template-columns: 1fr; } }
+.roast-help { margin-top: 4px; }
+/* The hub page's screen preview follows the page theme. */
+:root[data-theme="light"] .follow-theme .hub-screen { --hb: #F4F1EA; --ht: #1C1A17; --hm: #6B665E; box-shadow: 0 0 0 3px #ddd8cf, 0 0 0 4px #c9c3b8; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .follow-theme .hub-screen { --hb: #F4F1EA; --ht: #1C1A17; --hm: #6B665E; box-shadow: 0 0 0 3px #ddd8cf, 0 0 0 4px #c9c3b8; }
+}

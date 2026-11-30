@@ -86,7 +86,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <label for="note">"Note"</label>
                             <textarea id="note" name="note" maxlength="2000">(&r.note)</textarea>
                         </div>
-                        <div class="actions sticky-save"><button class="pill main" type="submit">"Save"</button><a class="pill" href=(view_path(&id))>"Cancel"</a></div>
+                        <div class="actions sticky-save">
+                            <button class="pill main" type="submit">"Save"</button>
+                            <a class="pill" href=(view_path(&id))>"Cancel"</a>
+                            if shots == 0 {
+                                <button class="pill small danger push-end" type="submit" formaction=(format!("/beans/{id}/delete")) formnovalidate="" data-confirm=(format!("Delete {} and its photos?", r.name))>icon(name: "trash") "Delete"</button>
+                            } else {
+                                <span class="secondary push-end" title="A bag with shots stays in the history">"Has shots: finish it instead"</span>
+                            }
+                        </div>
                     </form>
                 </div>
                 <div>
@@ -167,15 +175,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </section>
                 </div>
-            </div>
-            <div class="danger-row">
-                if shots == 0 {
-                    <form method="post" action=(format!("/beans/{id}/delete")) data-confirm=(format!("Delete {} and its photos?", r.name))>
-                        <button class="pill small danger" type="submit">icon(name: "trash") "Delete bag"</button>
-                    </form>
-                } else {
-                    <p class="secondary center">"This bag has shots, so it stays in the history: finish it instead of deleting."</p>
-                }
             </div>
         </main>
     })

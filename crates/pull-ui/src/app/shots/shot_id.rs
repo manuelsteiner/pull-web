@@ -169,8 +169,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="page-head">
                 <span class="tag">(&when)</span>
                 <div class="head-actions">
-                    <a class="pill" href=(&compare_href)>icon(name: "compare") <span class="lbl">"Compare"</span></a>
-                    <a class="pill" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
+                    <a class="pill keep-label" href=(&compare_href)>icon(name: "compare") <span class="lbl">"Compare"</span></a>
+                    <a class="pill keep-label" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())

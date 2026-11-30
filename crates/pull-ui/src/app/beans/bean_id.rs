@@ -275,14 +275,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some((st.label(), dot))
     });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
-    let tag = if b.shots == 0 { "New bag" } else { "" };
     Ok(view! {
         <main id="main">
             <a class="back" href="/">icon(name: "back") "Beans"</a>
             <div class="page-head">
                 <h1>(&r.name)</h1>
                 <div class="head-actions">
-                    <a class="pill" href=(edit_path(&id))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
+                    <a class="pill keep-label" href=(edit_path(&id))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
+                    <div class="head-extra">
                     <form class="inline" method="post" action=(format!("/beans/{id}/rebuy"))>
                         <button class="pill" type="submit" title="A new bag of this coffee, roasted today">icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
                     </form>
@@ -295,6 +295,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <button class="pill" type="submit">icon(name: "unarchive") <span class="lbl">"Use again"</span></button>
                         }
                     </form>
+                    </div>
+                    <details class="head-more">
+                        <summary class="pill" aria-label="More">"…"</summary>
+                        <div class="menu-pop">
+                    <form class="inline" method="post" action=(format!("/beans/{id}/rebuy"))>
+                        <button class="menu-item" type="submit" title="A new bag of this coffee, roasted today">icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
+                    </form>
+                    <form class="inline" method="post" action=(format!("/beans/{id}/archive"))>
+                        if r.archived_at.is_none() {
+                            <input type="hidden" name="archived" value="1">
+                            <button class="menu-item" type="submit" title="Finished: hide it from the list and the hub">icon(name: "archive") <span class="lbl">"Finish"</span></button>
+                        } else {
+                            <input type="hidden" name="archived" value="0">
+                            <button class="menu-item" type="submit">icon(name: "unarchive") <span class="lbl">"Use again"</span></button>
+                        }
+                    </form>
+                        </div>
+                    </details>
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
@@ -410,11 +428,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </table>
                     </section>
                 }
-
-                <section class="card">
-                    <div class="section-head"><h2>"On the hub"</h2></div>
-                    hub_preview(name: r.name.clone(), origin: r.origin.clone(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
-                </section>
 
                 if !photos.is_empty() {
                     <section class="card">

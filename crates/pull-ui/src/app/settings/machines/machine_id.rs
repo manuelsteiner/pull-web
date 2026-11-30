@@ -120,6 +120,40 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="page-head"><h1>(&m.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
+            <section class="card machine-id">
+                <div class="section-head"><h2>icon(name: "machine") "Machine"</h2></div>
+                <div class="rows">
+                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
+                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
+                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
+                </div>
+                <div class="button-row">
+                    <details class="add">
+                        <summary class="pill small">icon(name: "edit") "Edit"</summary>
+                        <form method="post" action=(format!("{}/edit", here(&id))) class="form">
+                    <div class="field-row two">
+                        <div class="field">
+                            <label for="name">"Name"</label>
+                            <input id="name" name="name" required="" maxlength="60" value=(&m.name)>
+                        </div>
+                        <div class="field">
+                            <label for="model">"Model"</label>
+                            <input id="model" name="model" maxlength="60" value=(&m.model)>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="serial">"Serial number"</label>
+                        <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
+                    </div>
+                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                </form>
+                    </details>
+                    <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {} and its token?", m.name))>
+                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
+                </form>
+                </div>
+            </section>
+
             if has_lm && has_view {
                 <section class="card machine-now">
                     <div class="section-head">
@@ -321,71 +355,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
-            if has_lm && has_view && (bf_status.is_some() || plumb.is_some()) {
-                <section class=(dim)>
-                    <div class="section-head"><h2>"Cleaning and water"</h2></div>
-                    if bf_status.is_some() {
-                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id))) data-confirm="Start the backflush program now? Put the blind basket with detergent in the group first.">
-                            <fieldset class="plain row" disabled=(offline || !on)>
-                                <span><b>"Backflush"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
-                                    <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
-                                <button class="pill small" type="submit">"Start"</button>
-                            </fieldset>
-                        </form>
-                    }
-                    if let Some(pl) = plumb {
-                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id))) data-confirm=(if pl { "Switch plumb-in off? The machine then uses its water tank." } else { "Switch plumb-in on? Only if the machine is connected to a water line." })>
-                            <fieldset class="plain row" disabled=(offline)>
-                                <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
-                                <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
-                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
-                            </fieldset>
-                        </form>
-                    }
-                </section>
-            }
-
-            if has_lm && has_view && (!firmware.is_empty() || coffees.is_some()) {
-                <section class="card rows">
-                    if let Some(c) = coffees { <div class="r"><span class="l">"Coffees"</span><span>(c) if let Some(f) = flushes { <span class="secondary">" · " (f) " flushes"</span> }</span></div> }
-                    for (part, ver) in &firmware { <div class="r"><span class="l">(part) " firmware"</span><span>(ver)</span></div> }
-                    if let Some(r) = wifi { <div class="r"><span class="l">"Wi-Fi signal"</span><span>(wifi_label(r))</span></div> }
-                </section>
-            }
-
-            if has_lm {
-                <section class="card">
-                    <div class="section-head"><h2>"La Marzocco account"</h2></div>
-                    <div class="lm-status secondary">
-                        match lm_err.as_deref() {
-                            Some(code) if code != "offline" => { <span class="dot amber"></span> (lm_message(code)) }
-                            _ if read_at.is_some() || cv_at.is_some() => { <span class="dot green"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · read " (seen(cv_at.or(read_at)).0.trim_start_matches("seen ").to_owned()) }
-                            _ => { <span class="dot amber"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · not read yet" }
-                        }
-                    </div>
-                    if lm_err.as_deref() == Some("policy") {
-                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
-                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
-                        </form>
-                    }
-                    <div class="button-row lm-row">
-                        <details class="add">
-                            <summary class="pill small">"Change login"</summary>
-                            <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
-                                <div class="field-row two">
-                                    <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
-                                    <div class="field"><label for="lm-pass2">"Password"</label>password_input(id: "lm-pass2", name: "password", autocomplete: "new-password", min: None)</div>
-                                </div>
-                                <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
-                            </form>
-                        </details>
-                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change machine settings through the cloud until it's added again.">
-                            <button class="pill small danger" type="submit">"Remove login"</button>
-                        </form>
-                    </div>
-                </section>
-            }
-
             <section class="card care">
                 <div class="section-head"><h2>"Care"</h2><span class="secondary">"Counted in " (&unit)</span></div>
                 if care_rows.is_empty() {
@@ -475,11 +444,62 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
-            <section class="card rows">
-                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
-                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
-                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
-            </section>
+            if has_lm && has_view && (bf_status.is_some() || plumb.is_some()) {
+                <section class=(dim)>
+                    <div class="section-head"><h2>"Cleaning and water"</h2></div>
+                    if bf_status.is_some() {
+                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id))) data-confirm="Start the backflush program now? Put the blind basket with detergent in the group first.">
+                            <fieldset class="plain row" disabled=(offline || !on)>
+                                <span><b>"Backflush"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
+                                    <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
+                                <button class="pill small" type="submit">"Start"</button>
+                            </fieldset>
+                        </form>
+                    }
+                    if let Some(pl) = plumb {
+                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id))) data-confirm=(if pl { "Switch plumb-in off? The machine then uses its water tank." } else { "Switch plumb-in on? Only if the machine is connected to a water line." })>
+                            <fieldset class="plain row" disabled=(offline)>
+                                <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
+                                <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
+                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
+                            </fieldset>
+                        </form>
+                    }
+                </section>
+            }
+
+            if has_lm {
+                <section class="card">
+                    <div class="section-head"><h2>"La Marzocco account"</h2></div>
+                    <div class="lm-status secondary">
+                        match lm_err.as_deref() {
+                            Some(code) if code != "offline" => { <span class="dot amber"></span> (lm_message(code)) }
+                            _ if read_at.is_some() || cv_at.is_some() => { <span class="dot green"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · read " (seen(cv_at.or(read_at)).0.trim_start_matches("seen ").to_owned()) }
+                            _ => { <span class="dot amber"></span> "Connected as " (m.lm_username.clone().unwrap_or_default()) " · not read yet" }
+                        }
+                    </div>
+                    if lm_err.as_deref() == Some("policy") {
+                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
+                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
+                        </form>
+                    }
+                    <div class="button-row lm-row">
+                        <details class="add">
+                            <summary class="pill small">"Change login"</summary>
+                            <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
+                                <div class="field-row two">
+                                    <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
+                                    <div class="field"><label for="lm-pass2">"Password"</label>password_input(id: "lm-pass2", name: "password", autocomplete: "new-password", min: None)</div>
+                                </div>
+                                <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
+                            </form>
+                        </details>
+                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change machine settings through the cloud until it's added again.">
+                            <button class="pill small danger" type="submit">"Remove login"</button>
+                        </form>
+                    </div>
+                </section>
+            }
 
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "BLE token"</h2>
@@ -506,32 +526,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
-            <section class="card">
-                <div class="section-head"><h2>"Details"</h2></div>
-                <form method="post" action=(format!("{}/edit", here(&id))) class="form">
-                    <div class="field-row two">
-                        <div class="field">
-                            <label for="name">"Name"</label>
-                            <input id="name" name="name" required="" maxlength="60" value=(&m.name)>
-                        </div>
-                        <div class="field">
-                            <label for="model">"Model"</label>
-                            <input id="model" name="model" maxlength="60" value=(&m.model)>
-                        </div>
+            if has_lm && has_view && (!firmware.is_empty() || coffees.is_some()) {
+                <section class="card">
+                    <div class="section-head"><h2>"About the machine"</h2></div>
+                    <div class="rows">
+                    if let Some(c) = coffees { <div class="r"><span class="l">"Coffees"</span><span>(c) if let Some(f) = flushes { <span class="secondary">" · " (f) " flushes"</span> }</span></div> }
+                    for (part, ver) in &firmware { <div class="r"><span class="l">(part) " firmware"</span><span>(ver)</span></div> }
+                    if let Some(r) = wifi { <div class="r"><span class="l">"Wi-Fi signal"</span><span>(wifi_label(r))</span></div> }
                     </div>
-                    <div class="field">
-                        <label for="serial">"Serial number"</label>
-                        <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
-                </form>
-            </section>
+                </section>
+            }
 
-            <div class="danger-row">
-                <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {} and its token?", m.name))>
-                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
-                </form>
-            </div>
         </main>
     })
 }

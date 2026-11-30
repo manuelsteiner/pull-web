@@ -210,19 +210,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             }
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "key") "From a script"</h2></div>
-                <p class="secondary">"Scripts such as tools/ota-release.sh use an API key with firmware:upload (and firmware:serve to release a version). Make one under " <a href="/settings">"Settings → API keys"</a> "."</p>
-                <dl class="setup-list">
-                    <dt>"Upload, and serve from the dev channel (leave ?channel= out to only store it)"</dt>
-                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -F manifest=@manifest.json -F image=@hub-0.1.34.bin \"" (&host) "/api/v1/firmware?channel=hub/dev\""</code></dd>
-                    <dt>"Release a stored version to every hub (the API names it by its build number: 0.1.36 is 1036)"</dt>
-                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -H 'Content-Type: application/json' -d '{\"channel\":\"hub\",\"build\":1036}' " (&host) "/api/v1/firmware/serve"</code></dd>
-                </dl>
-            </section>
-
-            <section class="card">
-                <div class="section-head"><h2>"Pointing the devices here"</h2></div>
-                <dl class="setup-list">
+                <div class="section-head"><h2>icon(name: "key") "Setup"</h2></div>
+                <details class="fold" open=(fw.channels.is_empty())>
+                    <summary>icon(name: "down") "Pointing the devices here"</summary>
+                    <dl class="setup-list">
                     <dt>"Hub: setup page, Update host"</dt><dd><code>(&host)</code></dd>
                     for c in fw.named() {
                         <dt>"A board on " (c.channel.trim_start_matches("hub/")) ": the same, with its folder"</dt><dd><code>(&host) "/" (&c.channel)</code></dd>
@@ -230,6 +221,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <dt>"ShotStopper: secrets.h, then build and flash once"</dt><dd><code>"#define UPDATE_HOST \"" (&bare_host) "\""</code></dd>
                 </dl>
                 <p class="secondary">"Both try HTTPS first (the ShotStopper trusts only Let's Encrypt) and fall back to plain HTTP, so this works on the home network as it is. The signature, not the connection, makes an image trusted."</p>
+                </details>
+                <details class="fold">
+                    <summary>icon(name: "down") "From a script"</summary>
+                    <p class="secondary">"Scripts such as tools/ota-release.sh use an API key with firmware:upload (and firmware:serve to release a version). Make one under " <a href="/settings">"Settings → API keys"</a> "."</p>
+                <dl class="setup-list">
+                    <dt>"Upload, and serve from the dev channel (leave ?channel= out to only store it)"</dt>
+                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -F manifest=@manifest.json -F image=@hub-0.1.34.bin \"" (&host) "/api/v1/firmware?channel=hub/dev\""</code></dd>
+                    <dt>"Release a stored version to every hub (the API names it by its build number: 0.1.36 is 1036)"</dt>
+                    <dd><code>"curl -H \"Authorization: Bearer $PULL_FIRMWARE_KEY\" -H 'Content-Type: application/json' -d '{\"channel\":\"hub\",\"build\":1036}' " (&host) "/api/v1/firmware/serve"</code></dd>
+                </dl>
+                </details>
             </section>
         </main>
     })

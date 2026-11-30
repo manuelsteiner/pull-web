@@ -194,8 +194,8 @@ API is unchanged (only `machine.pre_extraction`).
 with `shots:write`) deletes every shot that hub saved with its start time
 (else its receipt time) in `from..=to`, for good, with their curves; the
 change feed records each as deleted. `200 {"deleted": n}`. The hub's logs
-and other hubs' shots stay. On the hub's page: "Delete shots by time" (local
-times). Meant for bench soak runs on staging.
+and other hubs' shots stay. Meant for bench soak runs on staging; API only
+(the hub page's form was removed on 30 Nov).
 
 ### API keys and scopes (built 28 Nov)
 

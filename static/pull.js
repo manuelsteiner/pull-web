@@ -226,7 +226,22 @@
   document.querySelectorAll("form.upload").forEach(function (form) {
     var input = form.querySelector("input[type=file]");
     var zone = form.querySelector(".drop-zone");
-    input.addEventListener("change", function () { if (input.files.length) { zone.querySelector("span").textContent = "Uploading…"; form.submit(); } });
+    input.addEventListener("change", function () {
+      if (!input.files.length) return;
+      // A cutout shows on the card's hub previews at once, before the upload ends.
+      var card = form.closest(".card");
+      if (/\/cutout$/.test(form.action) && card) {
+        var url = URL.createObjectURL(input.files[0]);
+        card.querySelectorAll(".hub-screen .slot").forEach(function (slot) {
+          slot.classList.add("has-bag");
+          var img = slot.querySelector("img");
+          if (!img) { img = document.createElement("img"); img.alt = ""; slot.insertBefore(img, slot.firstChild); }
+          img.src = url;
+        });
+      }
+      zone.querySelector("span").textContent = "Uploading…";
+      form.submit();
+    });
     ["dragenter", "dragover"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("over"); }); });
     ["dragleave", "drop"].forEach(function (ev) { zone.addEventListener(ev, function () { zone.classList.remove("over"); }); });
     zone.addEventListener("drop", function (e) {
@@ -240,8 +255,12 @@
   });
 
   // ---- Confirmations, copy, row links ----
+  // A button can carry its own question (a delete inside an edit form).
   document.querySelectorAll("form[data-confirm]").forEach(function (f) {
-    f.addEventListener("submit", function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
+    f.addEventListener("submit", function (e) { if (!(e.submitter && e.submitter.dataset.confirm) && !confirm(f.dataset.confirm)) e.preventDefault(); });
+  });
+  document.querySelectorAll("button[data-confirm]").forEach(function (b) {
+    if (b.form) b.form.addEventListener("submit", function (e) { if (e.submitter === b && !confirm(b.dataset.confirm)) e.preventDefault(); });
   });
   // Copy: the clipboard API needs a secure context (HTTPS or localhost); on
   // plain HTTP from a LAN address it is missing, so fall back to a hidden
@@ -632,4 +651,53 @@
       sel.focus();
     });
   });
+})();
+
+// Hub page: the screen preview follows the Next bean list (hover, focus,
+// pick) before anything is saved; leaving the list shows the pick again.
+(function () {
+  var screen = document.querySelector("[data-live-preview] .hub-screen");
+  var list = document.querySelector(".bean-pick");
+  if (!screen || !list) return;
+  function show(c) {
+    if (!c) return;
+    var d = c.dataset;
+    screen.querySelector(".htag").textContent = d.tag || "";
+    screen.querySelector(".hname").textContent = d.name || "";
+    screen.querySelector(".horigin").textContent = d.origin || "";
+    var slot = screen.querySelector(".slot");
+    slot.className = d.cutout ? "slot has-bag" : "slot";
+    slot.textContent = "";
+    if (d.cutout) {
+      var img = document.createElement("img");
+      img.src = d.cutout; img.alt = "";
+      slot.appendChild(img);
+    }
+    if (d.target) {
+      var g = document.createElement("span");
+      g.className = "grams";
+      g.innerHTML = '<span class="n"></span><span class="unit">g</span>';
+      g.querySelector(".n").textContent = d.target;
+      slot.appendChild(g);
+    }
+  }
+  function picked() {
+    var i = list.querySelector("input:checked");
+    return i && i.closest(".choice");
+  }
+  list.querySelectorAll(".choice").forEach(function (c) {
+    c.addEventListener("pointerenter", function () { show(c); });
+    c.addEventListener("focusin", function () { show(c); });
+  });
+  list.addEventListener("pointerleave", function () { show(picked()); });
+  list.addEventListener("change", function () { show(picked()); });
+})();
+
+// "…" menus close on a click elsewhere or Escape.
+(function () {
+  function closeAll(except) {
+    document.querySelectorAll("details.head-more[open]").forEach(function (d) { if (d !== except) d.open = false; });
+  }
+  document.addEventListener("click", function (e) { closeAll(e.target.closest && e.target.closest("details.head-more")); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(null); });
 })();

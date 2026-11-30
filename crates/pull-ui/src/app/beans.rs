@@ -110,7 +110,7 @@ pub async fn roast_field(
         .join(", ");
     let placeholder = current.as_deref().and_then(|l| windows.get(l));
     Ok(topcoat::view::view! {
-        <div class="field-row two">
+        <div class="field-row two stack-phone">
             <div class="field">
                 <label for="roast_level">"Roast"</label>
                 <select id="roast_level" name="roast_level">

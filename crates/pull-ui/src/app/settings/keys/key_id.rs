@@ -30,11 +30,19 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>(&name)</h1></div>
-            <section class="card rows">
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "key") (if connector { "Connector" } else { "Key" })</h2></div>
+                <div class="rows">
                 <div class="r"><span class="l">"Kind"</span><span>(kind)</span></div>
                 <div class="r"><span class="l">"Made"</span><span>(date_label(&tz, made))</span></div>
                 <div class="r"><span class="l">"Last used"</span><span>(used.map(|t| seen(Some(t)).0.trim_start_matches("seen ").to_owned()).unwrap_or_else(|| "Never".into()))</span></div>
                 <div class="r"><span class="l">"Expires"</span><span>(match expires { None => "Never".to_owned(), Some(e) if e <= pull_service::now() => format!("Expired {}", date_label(&tz, e)), Some(e) => date_label(&tz, e) })</span></div>
+                </div>
+                <div class="button-row">
+                    <form method="post" action=(format!("/settings/keys/{id}/revoke")) data-confirm=(format!("Revoke {name}? Whatever uses it stops working at once."))>
+                    <button class="pill small danger" type="submit">icon(name: "trash") "Revoke"</button>
+                </form>
+                </div>
             </section>
             <section class="card">
                 <div class="section-head"><h2>"It may"</h2></div>
@@ -48,11 +56,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 if scopes.is_empty() { <p class="secondary">"Nothing."</p> }
                 <p class="help">(if connector { "To change what it may do, revoke it and connect it again: the sign-in asks." } else { "To change what it may do, make a new key and revoke this one." }) " It never sees the BLE token or the La Marzocco login."</p>
             </section>
-            <div class="danger-row">
-                <form method="post" action=(format!("/settings/keys/{id}/revoke")) data-confirm=(format!("Revoke {name}? Whatever uses it stops working at once."))>
-                    <button class="pill small danger" type="submit">icon(name: "trash") "Revoke"</button>
-                </form>
-            </div>
         </main>
     })
 }

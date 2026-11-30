@@ -65,7 +65,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 token_card(label: h.name.clone(), token: t.clone(), hint: "Shown once. Enter it with this server's address on the hub's setup page.")
             }
             <section class="card hub-hero">
-                <div class="hub-hero-screen">
+                <div class="hub-hero-screen follow-theme" data-live-preview="">
                     if let Some(b) = &picked {
                         hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: if b.shots == 0 { "New bag" } else { "" }, cutout: picked_cutout.clone())
                     } else {
@@ -113,7 +113,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <fieldset>
                         <legend class="visually-hidden">"Next bean"</legend>
                         for b in &beans {
-                            <label class="choice">
+                            <label class="choice" data-name=(&b.row.name) data-origin=(&b.row.origin) data-target=(b.row.target_g)
+                                data-tag=(if b.shots == 0 { "New bag" } else { "" })
+                                data-cutout=(b.cutout_id.as_ref().zip(b.cutout_sha.as_ref()).map(|(i, s)| file_url(i, s, "hub")).unwrap_or_default())>
                                 <input type="radio" name="bean_id" value=(&b.row.id) checked=(h.pick_bean_id.as_deref() == Some(b.row.id.as_str()))>
                                 <span class="thumb">
                                     if let (Some(cid), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
@@ -131,9 +133,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span class="grams"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
                             </label>
                         }
-                        <label class="choice none">
+                        <label class="choice" data-name="No bean picked" data-origin="" data-target="" data-tag="" data-cutout="">
                             <input type="radio" name="bean_id" value="" checked=(h.pick_bean_id.is_none())>
-                            <span class="what"><span class="name">"None"</span></span>
+                            <span class="thumb">drop_icon(class: "drop faint")</span>
+                            <span class="what">
+                                <span class="name">"No bean"</span>
+                                <span class="secondary">"The hub asks which bag at the start"</span>
+                            </span>
                         </label>
                     </fieldset>
                     <noscript><button class="pill small" type="submit">"Pick"</button></noscript>
@@ -208,28 +214,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
-                <details class="add">
-                    <summary class="pill small">icon(name: "trash") "Delete shots by time"</summary>
-                    <p class="secondary">"For bench runs: deletes every shot this hub saved between the two times, for good, with their curves. Its logs stay; other hubs aren't touched."</p>
-                    <form class="form" method="post" action=(format!("{}/shots-delete", here(&id))) data-confirm=(format!("Delete all of {}'s shots in that time, for good?", h.name))>
-                        <div class="field-row two">
-                            <div class="field"><label for="del-from">"From"</label><input id="del-from" name="from" type="datetime-local" required=""></div>
-                            <div class="field"><label for="del-to">"To"</label><input id="del-to" name="to" type="datetime-local" required=""></div>
-                        </div>
-                        <span class="help">"In this server's time zone; the shot's start time counts."</span>
-                        <div class="actions"><button class="pill danger" type="submit">"Delete shots"</button></div>
-                    </form>
-                </details>
-            </section>
-
-            <div class="danger-row">
+                <div class="section-head"><h2>icon(name: "key") "Connection"</h2></div>
+                <p class="secondary">"The hub signs in with its own token, entered on its setup page. A new token signs the old one out. Removing the hub revokes it here; its shots and logs stay."</p>
+                <div class="button-row">
                 <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token? The hub stops syncing until the new one is entered on its setup page.">
                     <button class="pill small" type="submit">icon(name: "key") "New token"</button>
                 </form>
                 <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {}? Its shots stay.", h.name))>
                     <button class="pill small danger" type="submit">icon(name: "trash") "Remove hub"</button>
                 </form>
-            </div>
+                </div>
+            </section>
         </main>
     })
 }
@@ -245,41 +240,6 @@ pub async fn logs_request(cx: &Cx) -> Result<SeeOther> {
     let id = hub_id(cx)?.clone();
     pull(cx).want_hub_logs(&id).await?;
     Ok(back(&here(&id), "saved", "Asked for logs"))
-}
-
-#[derive(Deserialize)]
-pub struct RangeForm {
-    #[serde(default)]
-    from: String,
-    #[serde(default)]
-    to: String,
-}
-
-/// "2026-11-28T22:55" (local) → seconds since the local epoch.
-fn local_seconds(v: &str) -> Option<i64> {
-    let (d, t) = v.trim().split_once('T')?;
-    let mut ymd = d.split('-').map(|x| x.parse::<i64>().ok());
-    let (y, m, dd) = (ymd.next()??, ymd.next()??, ymd.next()??);
-    let mut hm = t.split(':').map(|x| x.parse::<i64>().ok());
-    let (h, mi) = (hm.next()??, hm.next()??);
-    let s = hm.next().flatten().unwrap_or(0);
-    Some(pull_domain::rules::days_from_civil(y, m, dd) * 86400 + h * 3600 + mi * 60 + s)
-}
-
-#[route(POST "./shots-delete")]
-pub async fn shots_delete(cx: &Cx, Form(f): Form<RangeForm>) -> Result<SeeOther> {
-    guard(cx).await?;
-    let id = hub_id(cx)?.clone();
-    let p = pull(cx);
-    let tz = p.local_tz().await;
-    let (Some(a), Some(b)) = (local_seconds(&f.from), local_seconds(&f.to)) else {
-        return Ok(back(&here(&id), "error", "Enter both times."));
-    };
-    // The end minute counts whole.
-    match p.delete_hub_shots(&id, tz.local_to_unix(a), tz.local_to_unix(b) + 59).await {
-        Ok(n) => Ok(back(&here(&id), "saved", &format!("{n} shots deleted"))),
-        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
-    }
 }
 
 #[route(POST "./logs-clear")]

@@ -69,6 +69,28 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 token_card(label: label.clone(), token: t.clone(), hint: "Shown once. Copy it now: only its hash is stored.")
             }
 
+            <h2 class="group">"General"</h2>
+            <section class="card">
+                <div class="setting">
+                    <div class="what"><span>"Time zone"</span><span class="secondary">"For dates and times on these pages."</span></div>
+                </div>
+                <form class="form" method="post" action="/settings/zone" data-autosubmit-form="">
+                    <div class="field">
+                        <label class="visually-hidden" for="zone">"Time zone"</label>
+                        zone_select(id: "zone", name: "zone", selected: zone.clone())
+                    </div>
+                    <noscript><button class="pill" type="submit">"Save"</button></noscript>
+                </form>
+                <div class="setting sep">
+                    <div class="what"><span>"Appearance"</span><span class="secondary">"For this browser."</span></div>
+                    <div class="seg" role="radiogroup" aria-label="Appearance" data-theme-pick="">
+                        <label><input type="radio" name="theme" value="auto">"Auto"</label>
+                        <label><input type="radio" name="theme" value="dark">"Dark"</label>
+                        <label><input type="radio" name="theme" value="light">"Light"</label>
+                    </div>
+                </div>
+            </section>
+
             <h2 class="group">"Devices"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "hub") "Hubs"</h2></div>
@@ -155,7 +177,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "shots") "Beans and prep"</h2></div>
+                <div class="section-head"><h2>icon(name: "phone") "Phones"</h2></div>
+                if phones.is_empty() {
+                    <p class="secondary">"Sign in on the PULL app with your username and password, or pair it with a code."</p>
+                }
+                <ul class="list">
+                    for d in &phones {
+                        device_row(d: d.clone())
+                    }
+                </ul>
+                <div class="actions top-gap">
+                    <form method="post" action="/settings/pair"><button class="pill small" type="submit">icon(name: "plus") "Pair a phone"</button></form>
+                </div>
+            </section>
+
+            <h2 class="group">"Beans and prep"</h2>
+            <section class="card">
                 <ul class="list">
                     <li>
                         <a href="/settings/roast">
@@ -187,42 +224,37 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </ul>
             </section>
 
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
+            <h2 class="group">"Notifications"</h2>
+            <section class="card" data-push="">
+                <div class="section-head"><h2>icon(name: "bell") "When a shot is saved"</h2></div>
+                <p class="secondary">"Weight, bean and time, on every device you turn this on."</p>
                 <ul class="list">
-                    <li>
-                        <a href="/settings/firmware">
-                            <span class="what"><span>"Updates for the hub and the ShotStopper"</span>
-                                <span class="secondary">
-                                    // Exactly this instance's channels, by their real names.
-                                    if fw.channels.is_empty() { "Nothing served yet" }
-                                    for (i, c) in fw.channels.iter().enumerate() {
-                                        if i > 0 { " · " }
-                                        (&c.channel) " " (fw.serving(&c.channel).map(|(_, r)| r.version.clone()).unwrap_or_else(|| "–".into()))
-                                    }
+                    for sub in &push_subs {
+                        <li class="row">
+                            <span class="what"><span>(if sub.name.is_empty() { "Browser" } else { &sub.name })</span>
+                                <span class="secondary">"Since " (crate::ui::date_label(&tz, sub.created_at))
+                                    if sub.failures > 0 { " · " (sub.failures) " failed" }
                                 </span>
                             </span>
-                            icon(name: "next")
-                        </a>
-                    </li>
-                </ul>
-            </section>
-
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "phone") "Phones"</h2></div>
-                if phones.is_empty() {
-                    <p class="secondary">"Sign in on the PULL app with your username and password, or pair it with a code."</p>
-                }
-                <ul class="list">
-                    for d in &phones {
-                        device_row(d: d.clone())
+                            <form method="post" action="/push/remove">
+                                <input type="hidden" name="id" value=(&sub.id)>
+                                <button class="icon-btn danger" type="submit" aria-label="Remove">icon(name: "trash")</button>
+                            </form>
+                        </li>
                     }
                 </ul>
+                <p class="notice amber" role="alert" hidden="" data-push-msg=""></p>
                 <div class="actions top-gap">
-                    <form method="post" action="/settings/pair"><button class="pill small" type="submit">icon(name: "plus") "Pair a phone"</button></form>
+                    <button class="pill small" type="button" data-push-toggle="" hidden="">icon(name: "plus") "Turn on here"</button>
+                    if !push_subs.is_empty() {
+                        <form method="post" action="/push/test"><button class="pill small" type="submit">"Send a test"</button></form>
+                    }
                 </div>
+                <p class="help" data-push-ios="" hidden="">"On iPhone: Share → Add to Home Screen, open PULL from there, then turn notifications on."</p>
+                <p class="help" data-push-insecure="" hidden="">"Notifications need the HTTPS address (or localhost)."</p>
             </section>
 
+            <h2 class="group">"Connections"</h2>
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "API keys"</h2></div>
                 <p class="secondary">"For scripts and assistants. Each key does only what was ticked when it was made, and never sees the BLE token or the La Marzocco login. Phones and hubs have their own lists."</p>
@@ -283,56 +315,26 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </details>
             </section>
 
-            <h2 class="group">"Notifications"</h2>
-            <section class="card" data-push="">
-                <div class="section-head"><h2>icon(name: "bell") "When a shot is saved"</h2></div>
-                <p class="secondary">"Weight, bean and time, on every device you turn this on."</p>
+            <h2 class="group">"Maintenance"</h2>
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
                 <ul class="list">
-                    for sub in &push_subs {
-                        <li class="row">
-                            <span class="what"><span>(if sub.name.is_empty() { "Browser" } else { &sub.name })</span>
-                                <span class="secondary">"Since " (crate::ui::date_label(&tz, sub.created_at))
-                                    if sub.failures > 0 { " · " (sub.failures) " failed" }
+                    <li>
+                        <a href="/settings/firmware">
+                            <span class="what"><span>"Updates for the hub and the ShotStopper"</span>
+                                <span class="secondary">
+                                    // Exactly this instance's channels, by their real names.
+                                    if fw.channels.is_empty() { "Nothing served yet" }
+                                    for (i, c) in fw.channels.iter().enumerate() {
+                                        if i > 0 { " · " }
+                                        (&c.channel) " " (fw.serving(&c.channel).map(|(_, r)| r.version.clone()).unwrap_or_else(|| "–".into()))
+                                    }
                                 </span>
                             </span>
-                            <form method="post" action="/push/remove">
-                                <input type="hidden" name="id" value=(&sub.id)>
-                                <button class="icon-btn danger" type="submit" aria-label="Remove">icon(name: "trash")</button>
-                            </form>
-                        </li>
-                    }
+                            icon(name: "next")
+                        </a>
+                    </li>
                 </ul>
-                <p class="notice amber" role="alert" hidden="" data-push-msg=""></p>
-                <div class="actions top-gap">
-                    <button class="pill small" type="button" data-push-toggle="" hidden="">icon(name: "plus") "Turn on here"</button>
-                    if !push_subs.is_empty() {
-                        <form method="post" action="/push/test"><button class="pill small" type="submit">"Send a test"</button></form>
-                    }
-                </div>
-                <p class="help" data-push-ios="" hidden="">"On iPhone: Share → Add to Home Screen, open PULL from there, then turn notifications on."</p>
-                <p class="help" data-push-insecure="" hidden="">"Notifications need the HTTPS address (or localhost)."</p>
-            </section>
-
-            <h2 class="group">"General"</h2>
-            <section class="card">
-                <div class="setting">
-                    <div class="what"><span>"Time zone"</span><span class="secondary">"For dates and times on these pages."</span></div>
-                </div>
-                <form class="form" method="post" action="/settings/zone" data-autosubmit-form="">
-                    <div class="field">
-                        <label class="visually-hidden" for="zone">"Time zone"</label>
-                        zone_select(id: "zone", name: "zone", selected: zone.clone())
-                    </div>
-                    <noscript><button class="pill" type="submit">"Save"</button></noscript>
-                </form>
-                <div class="setting sep">
-                    <div class="what"><span>"Appearance"</span><span class="secondary">"For this browser."</span></div>
-                    <div class="seg" role="radiogroup" aria-label="Appearance" data-theme-pick="">
-                        <label><input type="radio" name="theme" value="auto">"Auto"</label>
-                        <label><input type="radio" name="theme" value="dark">"Dark"</label>
-                        <label><input type="radio" name="theme" value="light">"Light"</label>
-                    </div>
-                </div>
             </section>
             <p class="dim about">"PULL " (env!("CARGO_PKG_VERSION"))</p>
         </main>
