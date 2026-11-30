@@ -934,7 +934,6 @@ main.narrow > * { max-width: 640px; }
 .sgroup[hidden] { display: none !important; }
 .settings-body { min-width: 0; }
 @media (min-width: 1000px) {
-  .settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
   .settings-nav { display: grid; gap: 2px; position: sticky; top: 80px; }
   .settings-nav a { padding: 8px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: var(--fs-secondary); }
   .settings-nav a:hover, .settings-nav a:focus-visible, .settings-nav a.on { background: var(--selected); color: var(--text); outline: none; }
@@ -1039,3 +1038,27 @@ details.new-item[open] { background: var(--card); border: 1px solid var(--card-b
   .page-cols .hub-conn { order: 2; }
 }
 .page-cols details.new-item { margin-top: 0; }
+
+/* The settings shell (settings::shell): on wide screens the side nav stays
+   on every settings page and the page fills the slot beside it. */
+.settings-shell > .settings-slot > .crumb { display: none; }
+@media (min-width: 1000px) {
+  .settings-shell { max-width: 1120px; margin: 0 auto; padding: 0 var(--gutter); display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .settings-shell > .settings-nav { margin-top: 28px; }
+  .settings-slot { min-width: 0; }
+  .settings-slot > main { max-width: none; margin: 0; padding: 28px 0 96px; }
+  .settings-slot > main.narrow > * { max-width: none; }
+  .settings-shell.has-crumb .settings-slot > main { padding-top: 6px; }
+  .settings-shell > .settings-slot > .crumb { display: inline-flex; align-items: center; gap: 2px; margin-top: 30px; color: var(--muted); text-decoration: none; font-size: var(--fs-secondary); }
+  .settings-shell > .settings-slot > .crumb .icon { width: 16px; height: 16px; }
+  .settings-shell > .settings-slot > .crumb:hover { color: var(--text); }
+  .settings-slot > main > a.back[href="/settings"] { display: none; }
+}
+/* Too narrow beside the nav for two columns: one, in the phone's order. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .settings-slot .page-cols { grid-template-columns: minmax(0, 1fr); }
+  .settings-slot .page-cols .col-a, .settings-slot .page-cols .col-b { display: contents; }
+  .settings-slot .page-cols .machine-id { order: -1; }
+  .settings-slot .page-cols .hub-logs { order: 1; }
+  .settings-slot .page-cols .hub-conn { order: 2; }
+}

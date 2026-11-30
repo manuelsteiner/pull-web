@@ -14,7 +14,7 @@ use serde::Deserialize;
 use topcoat::{
     Result,
     context::Cx,
-    router::{content::Form, error::{SeeOther, see_other}, page, query_params, route},
+    router::{Slot, content::Form, error::{SeeOther, see_other}, layout, page, query_params, route},
     view::{View, view},
 };
 
@@ -22,6 +22,48 @@ use crate::{
     app::Msg,
     ui::{ask, back, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
 };
+
+/// The sections of Settings, as the side nav lists them.
+const SECTIONS: [(&str, &str); 6] =
+    [("general", "General"), ("devices", "Devices"), ("beans", "Beans and prep"), ("notifications", "Notifications"), ("keys", "API keys"), ("firmware", "Firmware")];
+
+/// The section a settings sub-page belongs to (None: the overview itself).
+fn section_of(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix("/settings/")?;
+    Some(match rest.split('/').next()? {
+        "hubs" | "machines" | "pair" => "devices",
+        "grinders" | "prep" | "roast" => "beans",
+        "keys" => "keys",
+        "firmware" => "firmware",
+        _ => return None,
+    })
+}
+
+/// Every settings page on wide screens: the side nav, the current section
+/// marked, and the page in the slot (a sub-page gets "Section ›" above it).
+/// On the phone only the slot shows, as before.
+#[layout]
+async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
+    let path = topcoat::router::request::uri(cx).path();
+    let cur = section_of(path);
+    // A page that is its section (Firmware) needs no "Firmware ›" above its title.
+    let label = cur.filter(|_| path.trim_end_matches('/') != "/settings/firmware").and_then(|c| SECTIONS.iter().find(|(id, _)| *id == c)).map(|(_, l)| *l);
+    Ok(view! {
+        <div class=(if label.is_some() { "settings-shell has-crumb" } else { "settings-shell" })>
+            <nav class="settings-nav" aria-label="Settings sections">
+                for (id, l) in SECTIONS {
+                    <a href=(format!("/settings#{id}")) class=(if cur == Some(id) { "on" } else { "" }) aria-current=((cur == Some(id)).then_some("true"))>(l)</a>
+                }
+            </nav>
+            <div class="settings-slot">
+                if let (Some(c), Some(l)) = (cur, label) {
+                    <a class="crumb" href=(format!("/settings#{c}"))>(l) icon(name: "next")</a>
+                }
+                (slot)
+            </div>
+        </div>
+    })
+}
 
 #[query_params(error = bad_request)]
 #[derive(Clone)]
@@ -65,7 +107,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="settings-page">
             <div class="page-head"><h1>"Settings"</h1></div>
             <div class="settings-layout">
-            <nav class="settings-nav" aria-label="Settings sections"><a href="#general">"General"</a><a href="#devices">"Devices"</a><a href="#beans">"Beans and prep"</a><a href="#notifications">"Notifications"</a><a href="#keys">"API keys"</a><a href="#firmware">"Firmware"</a></nav>
             <div class="settings-body">
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if let Some((label, t)) = &token {

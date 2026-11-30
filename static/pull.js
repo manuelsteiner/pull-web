@@ -745,7 +745,9 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(null); });
 })();
 
-// Settings side nav: on wide screens it switches the section shown (the
+// Settings side nav (the settings layout puts it on every settings page; on
+// a sub-page its links just go to /settings#section). On the overview, on
+// wide screens it switches the section shown (the
 // hash keeps it, and the last one is remembered for this tab); on the
 // phone, and without JS, every section shows and the links just scroll.
 (function () {
@@ -766,7 +768,7 @@
   function show() {
     groups.forEach(function (g) { g.hidden = wide.matches && g.id !== current; });
     links.forEach(function (a) {
-      var on = a.getAttribute("href") === "#" + current;
+      var on = a.hash === "#" + current;
       a.classList.toggle("on", on);
       if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
     });
@@ -775,7 +777,7 @@
     a.addEventListener("click", function (e) {
       if (!wide.matches) return;
       e.preventDefault();
-      current = a.getAttribute("href").slice(1);
+      current = a.hash.slice(1);
       try { sessionStorage.setItem("pull-settings-section", current); } catch (x) {}
       history.replaceState(history.state, "", location.pathname + location.search + "#" + current);
       show();

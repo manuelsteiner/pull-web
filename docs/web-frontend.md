@@ -144,6 +144,12 @@ Details and CSS in [../design/](../design/README.md). The short version:
   split into a facts column and a wide one; Settings has a side nav with
   cards two to a row, and its machine, hub and firmware pages two columns
   (`.page-cols`). Below 1000 px everything is one column in phone order.
+- Settings on wide screens is one shell (the `settings::shell` layout):
+  the side nav stays on every /settings page with its section marked, the
+  page fills the slot beside it, and a sub-page gets "Section ›" in place
+  of "‹ Settings". Two-column sub-pages (machine, hub, firmware) keep two
+  columns in the slot from 1280 px, one below. The phone drills down as
+  before.
 - Sheets: small, focused tasks open in one component (pull.js `Sheet`), a
   centred modal from 600 px and a bottom sheet on the phone, closed by
   Esc, the backdrop, a swipe down or the back gesture. A `<details
