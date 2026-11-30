@@ -42,18 +42,19 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="rest-table">
                         for (k, label, f, t, df, dt) in &rows {
                             <span class="lvl">(*label)</span>
-                            <input name=(format!("{k}_from")) inputmode="numeric" required="" value=(*f) aria-label=(format!("{label}: from day")) placeholder=(*df)>
+                            <input class="num-short" name=(format!("{k}_from")) inputmode="numeric" required="" value=(*f) aria-label=(format!("{label}: from day")) placeholder=(*df)>
                             <span aria-hidden="true">"–"</span>
-                            <input name=(format!("{k}_to")) inputmode="numeric" required="" value=(*t) aria-label=(format!("{label}: to day")) placeholder=(*dt)>
+                            <input class="num-short" name=(format!("{k}_to")) inputmode="numeric" required="" value=(*t) aria-label=(format!("{label}: to day")) placeholder=(*dt)>
                             <span class="secondary">"days"</span>
                         }
                     </div>
-                    <span class="help">"Suggested values: light 10–21, medium 7–14, dark 3–10 days."</span>
                     <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                 </form>
+                // The suggestion only where it says something: when a value differs.
                 if !is_default {
-                    <form method="post" action="/settings/roast/reset" class="signout">
-                        <button class="pill small" type="submit">"Reset to the suggested values"</button>
+                    <form method="post" action="/settings/roast/reset" class="rest-reset">
+                        <span class="help">"Suggested: light 10–21, medium 7–14, dark 3–10 days."</span>
+                        <button class="pill small" type="submit">"Reset to suggested"</button>
                     </form>
                 }
             </section>

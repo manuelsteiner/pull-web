@@ -159,7 +159,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="field">
                                 <label for="coffee-t">"Coffee boiler"</label>
                                 <div class="inline-set">
-                                    <div class="with-unit"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
+                                    <div class="with-unit short"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
                                     <button class="pill main" type="submit">"Set"</button>
                                 </div>
                                 <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C"))</span>
@@ -222,11 +222,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="field-row two">
                                     <div class="field">
                                         <label for="pb-in">"Water on"</label>
-                                        <div class="with-unit"><input id="pb-in" name="pb_in" type="number" inputmode="decimal" step="0.1" min=(&pb_in_lo) max=(&pb_in_hi) value=(&pb_in)><span class="u">"s"</span></div>
+                                        <div class="with-unit short"><input id="pb-in" name="pb_in" type="number" inputmode="decimal" step="0.1" min=(&pb_in_lo) max=(&pb_in_hi) value=(&pb_in)><span class="u">"s"</span></div>
                                     </div>
                                     <div class="field">
                                         <label for="pb-out">"Pause"</label>
-                                        <div class="with-unit"><input id="pb-out" name="pb_out" type="number" inputmode="decimal" step="0.1" min=(&pb_out_lo) max=(&pb_out_hi) value=(&pb_out)><span class="u">"s"</span></div>
+                                        <div class="with-unit short"><input id="pb-out" name="pb_out" type="number" inputmode="decimal" step="0.1" min=(&pb_out_lo) max=(&pb_out_hi) value=(&pb_out)><span class="u">"s"</span></div>
                                     </div>
                                 </div>
                                 <span class="help">"The pump runs for the first time, stops for the second, then the shot goes on."</span>
@@ -234,7 +234,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="pre-times" data-for="PreInfusion">
                                 <div class="field">
                                     <label for="pi-out">"Pre-infusion"</label>
-                                    <div class="with-unit"><input id="pi-out" name="pi_out" type="number" inputmode="decimal" step="0.1" min=(&pi_out_lo) max=(&pi_out_hi) value=(&pi_out)><span class="u">"s"</span></div>
+                                    <div class="with-unit short"><input id="pi-out" name="pi_out" type="number" inputmode="decimal" step="0.1" min=(&pi_out_lo) max=(&pi_out_hi) value=(&pi_out)><span class="u">"s"</span></div>
                                     <span class="help">"Line pressure soaks the puck this long before the pump starts."</span>
                                 </div>
                             </div>
@@ -270,7 +270,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="field-row two">
                                     <div class="field">
                                         <label for="ss-min">"After"</label>
-                                        <div class="with-unit"><input id="ss-min" name="minutes" type="number" inputmode="numeric" step="1" min=(ss["min"].as_i64().unwrap_or(1).to_string()) max=(ss["max"].as_i64().unwrap_or(240).to_string()) value=(ss["minutes"].as_i64().map(|v| v.to_string()).unwrap_or_default())><span class="u">"min"</span></div>
+                                        <div class="with-unit short"><input id="ss-min" name="minutes" type="number" inputmode="numeric" step="1" min=(ss["min"].as_i64().unwrap_or(1).to_string()) max=(ss["max"].as_i64().unwrap_or(240).to_string()) value=(ss["minutes"].as_i64().map(|v| v.to_string()).unwrap_or_default())><span class="u">"min"</span></div>
                                     </div>
                                     <div class="field">
                                         <label for="ss-after">"Counted from"</label>
@@ -456,11 +456,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="field-row two">
                             <div class="field">
                                 <label for="care-bf">"Backflush every"</label>
-                                <input id="care-bf" name="backflush_every" inputmode="numeric" value=(m.backflush_every.map(|v| v.to_string()).unwrap_or_default())>
+                                <input id="care-bf" class="num-short" name="backflush_every" inputmode="numeric" value=(m.backflush_every.map(|v| v.to_string()).unwrap_or_default())>
                             </div>
                             <div class="field">
                                 <label for="care-dt">"Detergent every"</label>
-                                <input id="care-dt" name="detergent_every" inputmode="numeric" value=(m.detergent_every.map(|v| v.to_string()).unwrap_or_default())>
+                                <input id="care-dt" class="num-short" name="detergent_every" inputmode="numeric" value=(m.detergent_every.map(|v| v.to_string()).unwrap_or_default())>
                             </div>
                         </div>
                         <span class="help">"Home defaults: 20 and 60 shots, or 7 and 21 days. Switching the unit with the numbers unchanged takes that unit's defaults. Empty: not tracked."</span>

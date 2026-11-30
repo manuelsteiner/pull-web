@@ -288,6 +288,7 @@ pub fn icon_paths(name: &str) -> &'static str {
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
         "machine" => r#"<path d="M5 4.5h14v4H5z"/><path d="M6.5 8.5v11h11v-11"/><path d="M10 11.5h4l-.5 3h-3z"/><path d="M9 19.5h6"/>"#,
         "download" => r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#,
+        "close" => r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#,
         // Three dots on the centre line, drawn as zero-length round strokes.
         "more" => r#"<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.4"/>"#,
         "compare" => r#"<path d="M4 17c3 0 4-10 8-10s5 10 8 10"/><path d="M4 13c3 0 4-3 8-3s5 3 8 3" stroke-dasharray="2 2.5"/>"#,

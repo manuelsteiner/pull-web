@@ -123,9 +123,9 @@ pub async fn roast_field(
             <fieldset class="field rest-window">
                 <legend class="label">"Resting window"</legend>
                 <div class="rest-days">
-                    <input name="rest_from" inputmode="numeric" aria-label="From day" value=(own.map(|w| w.0.to_string()).unwrap_or_default()) placeholder=(placeholder.map(|w| w.0.to_string()).unwrap_or_default())>
+                    <input class="num-short" name="rest_from" inputmode="numeric" aria-label="From day" value=(own.map(|w| w.0.to_string()).unwrap_or_default()) placeholder=(placeholder.map(|w| w.0.to_string()).unwrap_or_default())>
                     <span aria-hidden="true">"–"</span>
-                    <input name="rest_to" inputmode="numeric" aria-label="To day" value=(own.map(|w| w.1.to_string()).unwrap_or_default()) placeholder=(placeholder.map(|w| w.1.to_string()).unwrap_or_default())>
+                    <input class="num-short" name="rest_to" inputmode="numeric" aria-label="To day" value=(own.map(|w| w.1.to_string()).unwrap_or_default()) placeholder=(placeholder.map(|w| w.1.to_string()).unwrap_or_default())>
                     <span class="u">"days"</span>
                 </div>
             </fieldset>

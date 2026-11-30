@@ -171,7 +171,9 @@ pub async fn grinder_field(cx: &Cx, grinders: Vec<pull_store::Grinder>, selected
 /// then empty rows to add more ("Add step" adds rows without a reload).
 #[topcoat::view::component]
 pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<pull_store::PrepStep>) -> Result<impl View> {
-    let rows = (steps.len() + 2).max(3);
+    // The steps there are, and one empty row to add with (the script drops
+    // it again when there are steps: "Add step" adds rows instead).
+    let rows = steps.len() + 1;
     let prep_rows: Vec<(usize, Option<pull_store::PrepStep>)> = (0..rows).map(|i| (i, steps.get(i).cloned())).collect();
     // Tools offered: those in use, and a put-away one these steps still have.
     let offered: Vec<pull_store::PrepTool> = tools.into_iter().filter(|t| t.archived_at.is_none() || steps.iter().any(|st| st.tool_id == t.id)).collect();
@@ -192,6 +194,7 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
                         </select>
                         <input name=(format!("prep_setting_{i}")) maxlength="40" autocomplete="off" aria-label=(format!("Step {} setting", i + 1))
                             value=(st.as_ref().map(|x| x.setting.clone()).unwrap_or_default()) placeholder="Setting">
+                        <button class="icon-btn small rm" type="button" data-rm-step="" hidden="" aria-label=(format!("Remove step {}", i + 1))>icon(name: "close")</button>
                     </div>
                 }
                 <button class="pill small add-step" type="button" data-add-step="" hidden="">icon(name: "plus") "Add step"</button>
@@ -202,9 +205,10 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
 }
 
 /// The prep rows posted, in order; an empty setting is the tool's usual one.
-/// `None` when the form showed no rows (no tools).
+/// `None` when the form showed no rows (no tools). Rows may be numbered with
+/// gaps (a step removed, one added): their order is the numbers' order.
 pub fn parse_prep(rest: &std::collections::HashMap<String, String>, tools: &[pull_store::PrepTool]) -> Option<Vec<pull_store::PrepEntry>> {
-    if !rest.contains_key("prep_tool_0") {
+    if !rest.keys().any(|k| k.starts_with("prep_tool_")) {
         return None;
     }
     let mut idx: Vec<usize> = rest.keys().filter_map(|k| k.strip_prefix("prep_tool_")?.parse().ok()).collect();

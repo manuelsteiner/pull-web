@@ -671,28 +671,55 @@
   }
 })();
 
-// Puck prep: "Add step" copies the last row, empty, with the next number.
+// Puck prep: only the steps there are; "Add step" adds an empty one (focused)
+// and × removes one. Without JS the form keeps one empty row to add with.
 (function () {
   document.querySelectorAll("[data-add-step]").forEach(function (btn) {
+    var box = btn.parentNode;
+    var rows = function () { return Array.prototype.slice.call(box.querySelectorAll(".prep-step")); };
+    var filled = function (r) { return r.querySelector("select").value !== "" || r.querySelector("input").value !== ""; };
+    function renumber() {
+      rows().forEach(function (r, i) {
+        r.querySelector(".n").textContent = (i + 1) + ".";
+        r.querySelector("select").setAttribute("aria-label", "Step " + (i + 1));
+        r.querySelector("input").setAttribute("aria-label", "Step " + (i + 1) + " setting");
+        var x = r.querySelector("[data-rm-step]");
+        if (x) x.setAttribute("aria-label", "Remove step " + (i + 1));
+      });
+    }
+    function wire(r) {
+      var x = r.querySelector("[data-rm-step]");
+      if (!x) return;
+      x.hidden = false;
+      x.addEventListener("click", function () {
+        if (rows().length > 1) r.remove();
+        else { r.querySelector("select").value = ""; r.querySelector("input").value = ""; }
+        renumber();
+        btn.focus();
+      });
+    }
+    var template = rows()[0] && rows()[0].cloneNode(true);
+    // The empty row the server adds goes when there are steps already.
+    var all = rows();
+    if (all.length > 1 && !filled(all[all.length - 1])) all[all.length - 1].remove();
+    rows().forEach(wire);
     btn.hidden = false;
+    var next = 1000;
     btn.addEventListener("click", function () {
-      var rows = btn.parentNode.querySelectorAll(".prep-step");
-      var last = rows[rows.length - 1];
-      if (!last) return;
-      var i = rows.length;
-      var row = last.cloneNode(true);
-      row.querySelector(".n").textContent = (i + 1) + ".";
-      var sel = row.querySelector("select");
-      sel.name = "prep_tool_" + i;
-      sel.value = "";
-      sel.setAttribute("aria-label", "Step " + (i + 1));
-      var inp = row.querySelector("input");
-      inp.name = "prep_setting_" + i;
-      inp.value = "";
-      inp.setAttribute("aria-label", "Step " + (i + 1) + " setting");
-      last.parentNode.insertBefore(row, last.nextSibling);
+      if (!template) return;
+      var row = template.cloneNode(true);
+      var n = next++;
+      var sel = row.querySelector("select"), inp = row.querySelector("input");
+      sel.name = "prep_tool_" + n; sel.value = "";
+      Array.prototype.forEach.call(sel.options, function (o) { o.selected = o.value === ""; });
+      inp.name = "prep_setting_" + n; inp.value = ""; inp.removeAttribute("value");
+      var last = rows().pop();
+      if (last) last.after(row); else box.insertBefore(row, btn);
+      wire(row);
+      renumber();
       sel.focus();
     });
+    renumber();
   });
 })();
 
