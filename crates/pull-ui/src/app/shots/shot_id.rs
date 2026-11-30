@@ -6,7 +6,7 @@ pub mod edit;
 use topcoat::{
     Result,
     context::Cx,
-    router::{error::{SeeOther, see_other}, module_param, page, query_params, route},
+    router::{error::SeeOther, module_param, page, query_params, route},
     view::{View, view},
 };
 
@@ -266,6 +266,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 #[route(POST "./delete")]
 pub async fn delete(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
-    pull(cx).delete_shot(shot_id(cx)?, false, None).await?;
-    Ok(see_other("/shots?saved=Shot+deleted"))
+    let t = pull(cx).delete_shot_undoable(shot_id(cx)?).await?;
+    Ok(crate::ui::undoable("/shots", &t))
 }

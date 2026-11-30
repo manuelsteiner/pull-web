@@ -7,7 +7,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{back, date_label, guard, icon, pull, seen};
+use crate::ui::{ask, back, date_label, guard, icon, pull, seen};
 
 module_param!(pub key_id: String else bad_request);
 
@@ -39,7 +39,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="r"><span class="l">"Expires"</span><span>(match expires { None => "Never".to_owned(), Some(e) if e <= pull_service::now() => format!("Expired {}", date_label(&tz, e)), Some(e) => date_label(&tz, e) })</span></div>
                 </div>
                 <div class="button-row">
-                    <form method="post" action=(format!("/settings/keys/{id}/revoke")) data-confirm=(format!("Revoke {name}? Whatever uses it stops working at once."))>
+                    <form method="post" action=(format!("/settings/keys/{id}/revoke"))>
+                        ask(q: format!("Revoke {name}?"), detail: "Whatever uses it stops working at once.", ok: "Revoke", kind: "danger")
                     <button class="pill small danger" type="submit">icon(name: "trash") "Revoke"</button>
                 </form>
                 </div>

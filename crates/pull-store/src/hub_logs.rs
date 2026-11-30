@@ -79,14 +79,27 @@ impl Store {
             .await?)
     }
 
-    /// Delete one upload of this hub (false: none such).
-    pub async fn delete_hub_log(&self, hub_id: &str, id: &str) -> Result<bool> {
-        Ok(sqlx::query("DELETE FROM hub_logs WHERE id = ? AND hub_id = ?").bind(id).bind(hub_id).execute(&self.pool).await?.rows_affected() > 0)
+    /// Delete one upload of this hub; returns the trash entry (None: no such log).
+    pub async fn delete_hub_log(&self, hub_id: &str, id: &str) -> Result<Option<String>> {
+        let mut tx = self.pool.begin().await?;
+        let rows = crate::trash::snapshot(&mut tx, "hub_logs", "id", id).await?;
+        if sqlx::query("DELETE FROM hub_logs WHERE id = ? AND hub_id = ?").bind(id).bind(hub_id).execute(&mut *tx).await?.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let t = Store::put_trash(&mut tx, "rows", "Log", None, None, &serde_json::json!([crate::trash::step("hub_logs", rows)]).to_string(), &[]).await?;
+        tx.commit().await?;
+        Ok(Some(t))
     }
 
-    /// Delete every upload of this hub; returns how many.
-    pub async fn delete_hub_logs(&self, hub_id: &str) -> Result<u64> {
-        Ok(sqlx::query("DELETE FROM hub_logs WHERE hub_id = ?").bind(hub_id).execute(&self.pool).await?.rows_affected())
+    /// Delete every upload of this hub; returns how many and the trash entry.
+    pub async fn delete_hub_logs(&self, hub_id: &str) -> Result<(u64, String)> {
+        let mut tx = self.pool.begin().await?;
+        let rows = crate::trash::snapshot(&mut tx, "hub_logs", "hub_id", hub_id).await?;
+        let n = sqlx::query("DELETE FROM hub_logs WHERE hub_id = ?").bind(hub_id).execute(&mut *tx).await?.rows_affected();
+        let label = if n == 1 { "1 log".to_string() } else { format!("{n} logs") };
+        let t = Store::put_trash(&mut tx, "rows", &label, None, None, &serde_json::json!([crate::trash::step("hub_logs", rows)]).to_string(), &[]).await?;
+        tx.commit().await?;
+        Ok((n, t))
     }
 
     /// "Get logs": ask the hub at its next state fetch.

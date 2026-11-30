@@ -41,7 +41,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <h1>(match log.reason.as_str() { "crash" => "Crash log".to_owned(), "request" => "Log".to_owned(), other => format!("Log: {other}") })</h1>
                 <div class="head-actions">
                     <a class="pill" href=(href) download=(file)>icon(name: "download") <span class="lbl">"Download"</span></a>
-                    <form method="post" action=(format!("/settings/hubs/{hub}/logs/{id}/delete")) data-confirm="Delete this log?">
+                    <form method="post" action=(format!("/settings/hubs/{hub}/logs/{id}/delete"))>
                         <button class="pill danger" type="submit">icon(name: "trash") <span class="lbl">"Delete"</span></button>
                     </form>
                 </div>
@@ -62,8 +62,10 @@ pub async fn delete(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let hub = hub_id(cx)?.clone();
     let id = log_id(cx)?.clone();
-    pull(cx).store().delete_hub_log(&hub, &id).await?;
-    Ok(back(&format!("/settings/hubs/{hub}"), "saved", "Log deleted"))
+    Ok(match pull(cx).store().delete_hub_log(&hub, &id).await? {
+        Some(t) => crate::ui::undoable(&format!("/settings/hubs/{hub}"), &t),
+        None => back(&format!("/settings/hubs/{hub}"), "error", "That log is gone already."),
+    })
 }
 
 pub fn kb(bytes: i64) -> String {

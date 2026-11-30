@@ -52,7 +52,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                 </form>
                 if !is_default {
-                    <form method="post" action="/settings/roast/reset" class="signout" data-confirm="Set all three back to the suggested values?">
+                    <form method="post" action="/settings/roast/reset" class="signout">
                         <button class="pill small" type="submit">"Reset to the suggested values"</button>
                     </form>
                 }
@@ -91,8 +91,8 @@ pub async fn save(cx: &Cx, Form(form): Form<WindowsForm>) -> Result<SeeOther> {
 #[route(POST "./reset")]
 pub async fn reset(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
-    Ok(match pull(cx).set_rest_windows(&pull_domain::roast::Windows::default()).await {
-        Ok(()) => back(HERE, "saved", "Back to the suggested values"),
+    Ok(match pull(cx).reset_rest_windows().await {
+        Ok(t) => crate::ui::undoable(HERE, &t),
         Err(e) => back(HERE, "error", &user_error(e)?),
     })
 }

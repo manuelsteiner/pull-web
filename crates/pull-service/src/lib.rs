@@ -307,7 +307,8 @@ impl Pull {
         Ok(self.0.store.set_default_grinder(id, default, device).await?)
     }
 
-    pub async fn delete_grinder(&self, id: &str, device: Option<&str>) -> Result<()> {
+    /// Returns the trash entry for undo.
+    pub async fn delete_grinder(&self, id: &str, device: Option<&str>) -> Result<String> {
         Ok(self.0.store.delete_grinder(id, device).await?)
     }
 
@@ -331,7 +332,8 @@ impl Pull {
         Ok(self.0.store.archive_prep_tool(id, archived).await?)
     }
 
-    pub async fn delete_prep_tool(&self, id: &str) -> Result<()> {
+    /// Returns the trash entry for undo.
+    pub async fn delete_prep_tool(&self, id: &str) -> Result<String> {
         Ok(self.0.store.delete_prep_tool(id).await?)
     }
 
@@ -428,12 +430,65 @@ impl Pull {
         Ok(b)
     }
 
-    pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<()> {
-        let shas = self.0.store.delete_bean(id, device).await?;
-        for sha in shas {
+    /// Returns the trash entry for undo; the bag's image files stay until
+    /// it expires (`purge_trash`).
+    pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<String> {
+        let t = self.0.store.delete_bean(id, device).await?;
+        self.emit(Event::BeanChanged(id.to_owned()));
+        Ok(t)
+    }
+
+    // --- Undo --------------------------------------------------------------
+
+    /// A delete that can still be undone.
+    pub async fn trashed(&self, id: &str) -> Result<pull_store::Trashed> {
+        Ok(self.0.store.trashed(id).await?)
+    }
+
+    /// Delete a shot from the web, keeping an undo entry.
+    pub async fn delete_shot_undoable(&self, id: &str) -> Result<String> {
+        let s = self.0.store.brew(id).await?;
+        self.delete_shot(id, false, None).await?;
+        Ok(self.0.store.trash_note("shot", "Shot", Some(&s.id), &s.id).await?)
+    }
+
+    /// Back to the suggested resting windows, keeping the old ones for undo.
+    pub async fn reset_rest_windows(&self) -> Result<String> {
+        let old = self.rest_windows().await?;
+        self.set_rest_windows(&pull_domain::roast::Windows::default()).await?;
+        let json = old.to_json().to_string();
+        Ok(self.0.store.trash_note("rest_windows", "Resting windows", None, &json).await?)
+    }
+
+    /// Undo a delete; returns what it was.
+    pub async fn undo(&self, id: &str) -> Result<pull_store::Trashed> {
+        let t = self.0.store.trashed(id).await?;
+        match t.kind.as_str() {
+            "shot" => {
+                self.delete_shot(&t.payload, true, None).await?;
+                self.0.store.forget_trash(&t.id).await?;
+            }
+            "rest_windows" => {
+                let w = pull_domain::roast::Windows::parse(&t.payload);
+                self.set_rest_windows(&w).await?;
+                self.0.store.forget_trash(&t.id).await?;
+            }
+            _ => {
+                self.0.store.restore_rows(&t).await?;
+                match t.entity.as_deref() {
+                    Some("bean") => self.emit(Event::BeanChanged(t.entity_id.clone().unwrap_or_default())),
+                    _ => self.emit(Event::BeanChanged(String::new())),
+                }
+            }
+        }
+        Ok(t)
+    }
+
+    /// Drop expired undo entries and the image files only they held.
+    pub async fn purge_trash(&self) -> Result<()> {
+        for sha in self.0.store.purge_trash().await? {
             self.remove_file_if_unused(&sha).await;
         }
-        self.emit(Event::BeanChanged(id.to_owned()));
         Ok(())
     }
 
@@ -507,7 +562,7 @@ impl Pull {
     }
 
     async fn remove_file_if_unused(&self, sha: &str) {
-        if let Ok(false) = self.0.store.sha_in_use(sha).await {
+        if let (Ok(false), Ok(false)) = (self.0.store.sha_in_use(sha).await, self.0.store.trash_holds_file(sha).await) {
             self.0.files.remove(sha);
         }
     }

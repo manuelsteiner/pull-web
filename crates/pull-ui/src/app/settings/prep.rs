@@ -81,7 +81,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             }
                                         </form>
                                         if t.shots == 0 {
-                                            <form method="post" action="/settings/prep/delete" data-confirm=(format!("Delete {}?", t.name))>
+                                            <form method="post" action="/settings/prep/delete">
                                                 <input type="hidden" name="id" value=(&t.id)>
                                                 <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
                                             </form>
@@ -175,7 +175,7 @@ pub struct IdForm {
 pub async fn delete(cx: &Cx, Form(f): Form<IdForm>) -> Result<SeeOther> {
     guard(cx).await?;
     match pull(cx).delete_prep_tool(&f.id).await {
-        Ok(()) => Ok(back(HERE, "saved", "Deleted")),
+        Ok(t) => Ok(crate::ui::undoable(HERE, &t)),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }

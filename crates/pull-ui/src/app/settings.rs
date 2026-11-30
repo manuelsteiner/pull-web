@@ -20,7 +20,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
+    ui::{ask, back, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
 };
 
 #[query_params(error = bad_request)]
@@ -346,7 +346,8 @@ async fn device_row(cx: &Cx, d: pull_service::Device) -> Result<impl View> {
     Ok(view! {
         <li class="row">
             <span class="what"><span>(&d.name)</span><span class="secondary">(seen(d.last_seen_at).0)</span></span>
-            <form method="post" action="/settings/revoke" data-confirm=(format!("Revoke {}? It can't sign in any more.", d.name))>
+            <form method="post" action="/settings/revoke">
+                ask(q: format!("Revoke {}?", d.name), detail: "It's signed out and can't sign in any more. Pairing it again gives it a new sign-in.", ok: "Revoke", kind: "danger")
                 <input type="hidden" name="id" value=(&d.id)>
                 <button class="icon-btn danger" type="submit" aria-label=(format!("Revoke {}", d.name))>icon(name: "trash")</button>
             </form>

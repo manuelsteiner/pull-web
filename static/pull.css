@@ -500,7 +500,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .menu-list a:hover, .menu-list button:hover, .menu-list a:focus-visible, .menu-list button:focus-visible { background: var(--selected); outline: none; }
 .menu-list .icon { width: 19px; height: 19px; color: var(--muted); }
 .menu-list .danger, .menu-list .danger .icon { color: var(--amber); }
-.menu-ask { padding: 10px 12px 8px; font-size: var(--fs-secondary); color: var(--muted); }
 .menu-sheet.out, .menu-scrim.out { opacity: 0; transition: opacity 180ms var(--ease-css); }
 @media (max-width: 599px) {
   .menu-scrim { background: var(--scrim); animation: fade 200ms var(--ease-css); }
@@ -509,7 +508,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
   .menu-sheet::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--hairline); margin: 2px auto 6px; }
   .menu-title { text-align: center; padding: 4px 12px 10px; border-bottom: 1px solid var(--divider); margin-bottom: 6px; }
   .menu-list a, .menu-list button { min-height: 52px; font-size: 1.0625rem; padding: 0 14px; }
-  .menu-ask { text-align: center; padding: 10px 14px 12px; font-size: var(--fs-body); }
   .menu-sheet.out { transform: translateY(30%); transition: transform 200ms var(--ease-css), opacity 200ms; }
 }
 
@@ -873,4 +871,38 @@ details.fold[open] > summary { margin-bottom: 10px; }
 :root[data-theme="light"] .follow-theme .hub-screen { --hb: #F4F1EA; --ht: #1C1A17; --hm: #6B665E; box-shadow: 0 0 0 3px #ddd8cf, 0 0 0 4px #c9c3b8; }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]):not([data-theme="light"]) .follow-theme .hub-screen { --hb: #F4F1EA; --ht: #1C1A17; --hm: #6B665E; box-shadow: 0 0 0 3px #ddd8cf, 0 0 0 4px #c9c3b8; }
+}
+
+/* ---- Asking first (ui::ask): a dialog with JS, a page without ---- */
+dialog.ask { width: min(420px, calc(100vw - 32px)); padding: 22px 22px 18px; border: 1px solid var(--card-border); border-radius: 20px;
+             background: var(--card); color: var(--text); box-shadow: var(--float-shadow); }
+dialog.ask::backdrop { background: var(--scrim); }
+dialog.ask[open] { animation: ask-in 200ms var(--ease-standard); }
+dialog.ask h2 { margin: 0 0 8px; font-size: 1.125rem; line-height: 1.35; }
+dialog.ask p { margin: 0 0 18px; }
+dialog.ask .actions, .confirm-card .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+dialog.ask .actions { justify-content: flex-end; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@media (max-width: 599px) {
+  dialog.ask { margin: auto auto max(12px, env(safe-area-inset-bottom)); width: calc(100vw - 16px); max-width: none; border-radius: 22px; }
+  dialog.ask .actions { flex-direction: column-reverse; }
+  dialog.ask .actions .pill { width: 100%; justify-content: center; }
+}
+.confirm-page { max-width: 480px; margin: 0 auto; padding: 72px 16px; }
+.confirm-card h1 { font-size: 1.375rem; margin: 0 0 8px; }
+.confirm-card p { margin: 0 0 20px; }
+
+/* ---- Undo toast after a delete ---- */
+.undo-toast { position: fixed; z-index: 50; left: 50%; transform: translateX(-50%); bottom: 24px; display: flex; align-items: center; gap: 14px;
+              max-width: calc(100vw - 32px); padding: 8px 8px 8px 18px; border-radius: 999px; background: var(--text); color: var(--background);
+              box-shadow: var(--float-shadow); font-size: var(--fs-secondary); animation: toast-in 260ms var(--ease-standard); }
+.undo-toast > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.undo-toast form { display: contents; }
+.undo-btn { flex: none; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px; background: rgb(127 127 127 / 0.16); color: inherit;
+            font: inherit; font-weight: 600; cursor: pointer; }
+.undo-btn:hover, .undo-btn:focus-visible { background: rgb(127 127 127 / 0.3); outline: none; }
+.undo-toast.out { opacity: 0; transition: opacity 220ms var(--ease-css); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+@media (max-width: 599px) {
+  .undo-toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 74px); }
 }

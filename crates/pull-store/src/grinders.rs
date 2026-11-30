@@ -101,14 +101,19 @@ impl Store {
     }
 
     /// Only a grinder no shot used; otherwise archive it.
-    pub async fn delete_grinder(&self, id: &str, device: Option<&str>) -> Result<()> {
+    pub async fn delete_grinder(&self, id: &str, device: Option<&str>) -> Result<String> {
         let g = self.grinder(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE grinder_id = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
             return Err(Error::Conflict(format!("{} has {} shot(s); archive it instead.", g.name, any)));
         }
-        sqlx::query("DELETE FROM grinders WHERE id = ?").bind(id).execute(&self.pool).await?;
-        self.change("grinder", id, "delete", device).await
+        let mut tx = self.pool.begin().await?;
+        let payload = serde_json::json!([crate::trash::step("grinders", crate::trash::snapshot(&mut tx, "grinders", "id", id).await?)]);
+        sqlx::query("DELETE FROM grinders WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        let t = Store::put_trash(&mut tx, "rows", &g.name, Some("grinder"), Some(id), &payload.to_string(), &[]).await?;
+        tx.commit().await?;
+        self.change("grinder", id, "delete", device).await?;
+        Ok(t)
     }
 
     /// The grinder a new shot gets: the last shot's (whatever the bag; the

@@ -13,7 +13,7 @@ use topcoat::{
 use crate::{
     app::{Msg, settings::TokenQuery},
     app::beans::bean_id::hub_screen,
-    ui::{back, bag_meta, drop_icon, file_url, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
+    ui::{ask, back, bag_meta, drop_icon, file_url, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
 };
 
 module_param!(pub hub_id: String else bad_request);
@@ -183,7 +183,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>"Logs"</h2>
                     <div class="head-actions">
                         if !logs.is_empty() {
-                            <form method="post" action=(format!("{}/logs-clear", here(&id))) data-confirm=(format!("Delete all {} logs from {}?", logs.len(), h.name))>
+                            <form method="post" action=(format!("{}/logs-clear", here(&id)))>
                                 <button class="pill small danger" type="submit">"Delete all"</button>
                             </form>
                         }
@@ -217,10 +217,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>icon(name: "key") "Connection"</h2></div>
                 <p class="secondary">"The hub signs in with its own token, entered on its setup page. A new token signs the old one out. Removing the hub revokes it here; its shots and logs stay."</p>
                 <div class="button-row">
-                <form method="post" action=(format!("{}/token", here(&id))) data-confirm="Replace this hub's token? The hub stops syncing until the new one is entered on its setup page.">
+                <form method="post" action=(format!("{}/token", here(&id)))>
+                    ask(q: "Make a new token?", detail: "The old one stops working at once: the hub stops syncing until the new one is entered on its setup page.", ok: "New token", kind: "danger")
                     <button class="pill small" type="submit">icon(name: "key") "New token"</button>
                 </form>
-                <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {}? Its shots stay.", h.name))>
+                <form method="post" action=(format!("{}/remove", here(&id)))>
+                    ask(q: format!("Remove {}?", h.name), detail: "It's signed out and stops syncing. Its shots and logs stay.", ok: "Remove hub", kind: "danger")
                     <button class="pill small danger" type="submit">icon(name: "trash") "Remove hub"</button>
                 </form>
                 </div>
@@ -246,8 +248,8 @@ pub async fn logs_request(cx: &Cx) -> Result<SeeOther> {
 pub async fn logs_clear(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let id = hub_id(cx)?.clone();
-    let n = pull(cx).store().delete_hub_logs(&id).await?;
-    Ok(back(&here(&id), "saved", &format!("{n} logs deleted")))
+    let (_, t) = pull(cx).store().delete_hub_logs(&id).await?;
+    Ok(crate::ui::undoable(&here(&id), &t))
 }
 
 #[derive(Deserialize)]

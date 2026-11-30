@@ -1,6 +1,7 @@
 //! `pull-server`: one binary. `serve` runs everything; the other commands
 //! manage hubs and the owner, like `pocketbase hub-add` did.
 
+mod confirm;
 mod seed;
 
 use std::{convert::Infallible, net::SocketAddr, path::PathBuf, time::Duration};
@@ -113,7 +114,7 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
         .route("/static/Inter-Regular-tnum.ttf", asset!("Inter-Regular-tnum.ttf", "font/ttf"))
         .route("/static/Inter-Medium-tnum.ttf", asset!("Inter-Medium-tnum.ttf", "font/ttf"))
         .route("/events", get(move || web_shot_events(web_events.clone())))
-        .fallback_service(TowerService::new(web));
+        .fallback_service(Router::new().fallback_service(TowerService::new(web)).layer(axum::middleware::from_fn(confirm::step)));
     // Weight curves derived by an older algorithm: derive them again.
     match pull.refresh_curves().await {
         Ok(0) => {}
@@ -127,12 +128,13 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
         pull.set_lm_base(&url);
     }
     tokio::spawn(pull.clone().poll_pre_extraction());
-    // Session cleanup, hourly.
+    // Session, sign-in and undo cleanup, hourly.
     let p = pull.clone();
     tokio::spawn(async move {
         loop {
             let _ = p.store().purge_sessions().await;
             let _ = p.store().purge_oauth().await;
+            let _ = p.purge_trash().await;
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });

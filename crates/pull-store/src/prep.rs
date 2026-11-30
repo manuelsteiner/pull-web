@@ -134,14 +134,19 @@ impl Store {
     }
 
     /// Only a tool no shot used; otherwise put it away.
-    pub async fn delete_prep_tool(&self, id: &str) -> Result<()> {
+    pub async fn delete_prep_tool(&self, id: &str) -> Result<String> {
         let t = self.prep_tool(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews s, json_each(s.prep) j WHERE j.value->>'tool' = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
             return Err(Error::Conflict(format!("{} is part of {} shot(s); put it away instead.", t.name, any)));
         }
-        sqlx::query("DELETE FROM prep_tools WHERE id = ?").bind(id).execute(&self.pool).await?;
-        self.change("prep_tool", id, "delete", None).await
+        let mut tx = self.pool.begin().await?;
+        let payload = serde_json::json!([crate::trash::step("prep_tools", crate::trash::snapshot(&mut tx, "prep_tools", "id", id).await?)]);
+        sqlx::query("DELETE FROM prep_tools WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        let tr = Store::put_trash(&mut tx, "rows", &t.name, Some("prep_tool"), Some(id), &payload.to_string(), &[]).await?;
+        tx.commit().await?;
+        self.change("prep_tool", id, "delete", None).await?;
+        Ok(tr)
     }
 
     /// Steps checked and cleaned: known tools, settings trimmed; as many

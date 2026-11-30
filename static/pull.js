@@ -255,13 +255,65 @@
   });
 
   // ---- Confirmations, copy, row links ----
-  // A button can carry its own question (a delete inside an edit form).
-  document.querySelectorAll("form[data-confirm]").forEach(function (f) {
-    f.addEventListener("submit", function (e) { if (!(e.submitter && e.submitter.dataset.confirm) && !confirm(f.dataset.confirm)) e.preventDefault(); });
+  // A form with hidden _confirm fields (ui::ask) asks in a dialog first;
+  // confirming posts it with confirm=yes. Without JS the server asks instead.
+  var askDlg;
+  function askDialog() {
+    if (askDlg) return askDlg;
+    askDlg = document.createElement("dialog");
+    askDlg.className = "ask";
+    askDlg.setAttribute("aria-labelledby", "ask-q");
+    askDlg.setAttribute("aria-describedby", "ask-d");
+    askDlg.innerHTML = '<form method="dialog"><h2 id="ask-q"></h2><p id="ask-d" class="secondary"></p>' +
+      '<div class="actions"><button class="pill ask-no" value="cancel">Cancel</button><button class="pill ask-ok" value="ok"></button></div></form>';
+    askDlg.addEventListener("click", function (e) { if (e.target === askDlg) askDlg.close("cancel"); });
+    document.body.appendChild(askDlg);
+    return askDlg;
+  }
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    var q = f.querySelector && f.querySelector('input[name="_confirm"]');
+    if (!q || f.dataset.sure || e.defaultPrevented) return;
+    e.preventDefault();
+    var v = function (n) { var i = f.querySelector('input[name="' + n + '"]'); return i ? i.value : ""; };
+    var d = askDialog();
+    var kind = v("_confirm_kind") === "main" ? "main" : "danger";
+    d.querySelector("#ask-q").textContent = q.value;
+    d.querySelector("#ask-d").textContent = v("_confirm_detail");
+    d.querySelector("#ask-d").hidden = !v("_confirm_detail");
+    var ok = d.querySelector(".ask-ok");
+    ok.className = "pill ask-ok " + kind;
+    ok.textContent = v("_confirm_ok") || "Confirm";
+    var submitter = e.submitter && e.submitter.form === f ? e.submitter : null;
+    d.returnValue = "";
+    d.onclose = function () {
+      d.onclose = null;
+      if (d.returnValue !== "ok") { if (submitter) submitter.focus({ preventScroll: true }); return; }
+      var y = document.createElement("input");
+      y.type = "hidden"; y.name = "confirm"; y.value = "yes";
+      f.appendChild(y);
+      f.dataset.sure = "1";
+      if (f.requestSubmit) f.requestSubmit(submitter || undefined); else f.submit();
+    };
+    d.showModal();
+    // What can't be undone starts on Cancel; the rest on the action.
+    (kind === "danger" ? d.querySelector(".ask-no") : ok).focus();
   });
-  document.querySelectorAll("button[data-confirm]").forEach(function (b) {
-    if (b.form) b.form.addEventListener("submit", function (e) { if (e.submitter === b && !confirm(b.dataset.confirm)) e.preventDefault(); });
-  });
+
+  // ---- Undo toast: a few seconds, then gone; a reload doesn't bring it back ----
+  var undo = document.querySelector("[data-undo]");
+  if (undo) {
+    try {
+      var u = new URL(location.href);
+      u.searchParams.delete("undo");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch (e) {}
+    var hide = function () { undo.classList.add("out"); setTimeout(function () { undo.remove(); }, 250); };
+    var timer = setTimeout(hide, 8000);
+    undo.addEventListener("pointerenter", function () { clearTimeout(timer); });
+    undo.addEventListener("focusin", function () { clearTimeout(timer); });
+    undo.addEventListener("pointerleave", function () { timer = setTimeout(hide, 4000); });
+  }
   // Copy: the clipboard API needs a secure context (HTTPS or localhost); on
   // plain HTTP from a LAN address it is missing, so fall back to a hidden
   // textarea and execCommand. If that fails too, select the text and say so.
@@ -341,24 +393,6 @@
     list.appendChild(open);
     list.appendChild(tpl.content.cloneNode(true));
     list.querySelectorAll("a, button").forEach(function (el) { el.setAttribute("role", "menuitem"); });
-    list.querySelectorAll("form[data-confirm]").forEach(function (f) {
-      f.addEventListener("submit", function (e) {
-        if (f.dataset.sure) return;
-        e.preventDefault();
-        var btn = f.querySelector("button");
-        list.innerHTML = "";
-        var q = document.createElement("p");
-        q.className = "menu-ask"; q.textContent = f.dataset.confirm;
-        var yes = btn.cloneNode(true);
-        yes.addEventListener("click", function () { f.dataset.sure = "1"; f.requestSubmit ? f.requestSubmit() : f.submit(); });
-        yes.type = "button";
-        var no = document.createElement("button");
-        no.type = "button"; no.textContent = "Cancel"; no.addEventListener("click", closeMenu);
-        f.hidden = true;
-        list.appendChild(q); list.appendChild(yes); list.appendChild(no); list.appendChild(f);
-        yes.focus();
-      });
-    });
     if (title.textContent) sheet.appendChild(title);
     sheet.appendChild(list);
     document.body.appendChild(scrim);
@@ -483,8 +517,17 @@
       return r.json().catch(function () { return { error: "The server didn't answer as expected." }; });
     });
   }
-  function passkeyError(el, msg) {
-    if (!el) { alert(msg); return; }
+  // A message under the passkey form or button (no browser pop-ups).
+  function passkeyError(el, msg, after) {
+    if (!el && after) {
+      el = after.parentNode.querySelector("[data-passkey-msg]");
+      if (!el) {
+        el = document.createElement("p");
+        el.className = "notice amber"; el.setAttribute("role", "alert"); el.setAttribute("data-passkey-msg", "");
+        after.insertAdjacentElement("afterend", el);
+      }
+    }
+    if (!el) return;
     el.textContent = msg; el.hidden = false;
   }
   var canPasskey = window.PublicKeyCredential && window.isSecureContext;
@@ -555,7 +598,7 @@
         location.href = r.to;
       }).catch(function (x) {
         b.disabled = false;
-        if (!(x && x.name === "NotAllowedError")) passkeyError(null, (x && x.message) || "That didn't work.");
+        if (!(x && x.name === "NotAllowedError")) passkeyError(null, (x && x.message) || "That didn't work.", b);
       });
     });
   });

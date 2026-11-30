@@ -18,7 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, date_label, guard, icon, notices, pull, seen, user_error},
+    ui::{ask, back, date_label, guard, icon, notices, pull, seen, user_error},
 };
 
 const HERE: &str = "/settings/firmware";
@@ -106,13 +106,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="fw-actions">
                             if f.channel.starts_with("hub/") && r.build > stable_build {
-                                <form method="post" action="/settings/firmware/serve" data-confirm=(format!("Release {} to every hub on stable? They install it the next time they sleep.", r.version))>
+                                <form method="post" action="/settings/firmware/serve">
+                                    ask(q: format!("Release {} to stable?", r.version), detail: "Every hub on stable installs it the next time it sleeps.", ok: "Release", kind: "main")
                                     <input type="hidden" name="channel" value="hub">
                                     <input type="hidden" name="release" value=(&r.id)>
                                     <button class="pill small main" type="submit">icon(name: "check") "Release to stable"</button>
                                 </form>
                             }
-                            <form method="post" action="/settings/firmware/stop" data-confirm=(format!("Stop serving /{}/? Devices find no update there until you upload one.", f.channel))>
+                            <form method="post" action="/settings/firmware/stop">
+                                ask(q: format!("Stop serving /{}/?", f.channel), detail: "Devices there find no update until you upload one.", ok: "Stop serving", kind: "main")
                                 <input type="hidden" name="channel" value=(&f.channel)>
                                 <button class="pill small" type="submit">"Stop serving"</button>
                             </form>
@@ -129,7 +131,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </details>
                     }
                     if f.channel.starts_with("hub/") {
-                        <form method="post" action="/settings/firmware/delete-channel" data-confirm=(format!("Delete the channel {}? Boards pointed at /{}/ find no update until it exists again.", f.title, f.channel))>
+                        <form method="post" action="/settings/firmware/delete-channel">
+                            ask(q: format!("Delete the channel {}?", f.title), detail: format!("Boards pointed at /{}/ find no update until it exists again.", f.channel), ok: "Delete channel", kind: "danger")
                             <input type="hidden" name="channel" value=(&f.channel)>
                             <button class="pill small danger" type="submit">icon(name: "trash") "Delete channel"</button>
                         </form>
@@ -187,14 +190,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 </div>
                                 <div class="release-actions">
                                     for ch in serve_choices.get(&r.id).cloned().unwrap_or_default() {
-                                        <form method="post" action="/settings/firmware/serve" data-confirm=(format!("Serve {} from /{}/? Devices there install it at their next check.", r.version, ch))>
+                                        <form method="post" action="/settings/firmware/serve">
+                                            ask(q: format!("Serve {} from /{}/?", r.version, ch), detail: "Devices there install it at their next check.", ok: "Serve", kind: "main")
                                             <input type="hidden" name="channel" value=(&ch)>
                                             <input type="hidden" name="release" value=(&r.id)>
                                             <button class="pill small" type="submit">"Serve from /" (&ch) "/"</button>
                                         </form>
                                     }
                                     if fw.served_by(&r.id).is_empty() {
-                                        <form method="post" action="/settings/firmware/delete" data-confirm=(format!("Delete {} {}?", r.product, r.version))>
+                                        <form method="post" action="/settings/firmware/delete">
+                                            ask(q: format!("Delete {} {}?", r.product, r.version), detail: "The file is removed from the server for good.", ok: "Delete", kind: "danger")
                                             <input type="hidden" name="release" value=(&r.id)>
                                             <button class="icon-btn small danger" type="submit" aria-label="Delete">icon(name: "trash")</button>
                                         </form>

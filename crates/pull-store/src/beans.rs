@@ -391,17 +391,24 @@ impl Store {
     }
 
     /// Delete a bag without shots; with shots it must be archived instead.
-    pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<Vec<String>> {
+    /// Its images' files stay until the trash entry (the returned id) expires.
+    pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<String> {
         let shots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE bean_id = ?").bind(id).fetch_one(&self.pool).await?;
         if shots > 0 {
             return Err(Error::Conflict("This bag has shots: archive it instead.".into()));
         }
-        let shas: Vec<String> = sqlx::query_scalar("SELECT sha256 FROM images WHERE bean_id = ?").bind(id).fetch_all(&self.pool).await?;
-        let res = sqlx::query("DELETE FROM beans WHERE id = ?").bind(id).execute(&self.pool).await?;
-        if res.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
+        let mut tx = self.pool.begin().await?;
+        let name: Option<String> = sqlx::query_scalar("SELECT name FROM beans WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+        let Some(name) = name else { return Err(Error::NotFound) };
+        let shas: Vec<String> = sqlx::query_scalar("SELECT sha256 FROM images WHERE bean_id = ?").bind(id).fetch_all(&mut *tx).await?;
+        let payload = serde_json::json!([
+            crate::trash::step("beans", crate::trash::snapshot(&mut tx, "beans", "id", id).await?),
+            crate::trash::step("images", crate::trash::snapshot(&mut tx, "images", "bean_id", id).await?),
+        ]);
+        sqlx::query("DELETE FROM beans WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        let t = Store::put_trash(&mut tx, "rows", &name, Some("bean"), Some(id), &payload.to_string(), &shas).await?;
+        tx.commit().await?;
         self.change("bean", id, "delete", device).await?;
-        Ok(shas)
+        Ok(t)
     }
 }

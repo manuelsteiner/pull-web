@@ -82,7 +82,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="actions">
                     <button class="pill main" type="submit">"Save"</button>
                     <a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a>
-                    <button class="pill small danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="" data-confirm="Delete this shot?">icon(name: "trash") "Delete"</button>
+                    <button class="pill small danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                 </div>
             </form>
         </main>

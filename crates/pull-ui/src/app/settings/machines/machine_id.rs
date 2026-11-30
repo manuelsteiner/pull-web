@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, ble_token_input, date_label, guard, icon, notices, password_input, pull, seen, user_error},
+    ui::{ask, back, ble_token_input, date_label, guard, icon, notices, password_input, pull, seen, user_error},
 };
 
 module_param!(pub machine_id: String else bad_request);
@@ -148,7 +148,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
                 </form>
                     </details>
-                    <form method="post" action=(format!("{}/remove", here(&id))) data-confirm=(format!("Remove {} and its token?", m.name))>
+                    <form method="post" action=(format!("{}/remove", here(&id)))>
+                        ask(q: format!("Remove {}?", m.name), detail: "Its BLE token and La Marzocco login go with it. Its shots stay.", ok: "Remove machine", kind: "danger")
                     <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
                 </form>
                 </div>
@@ -322,7 +323,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <li class="wake-item">
                                         <span class="what"><span>(minute_label(sch["on_minute"].as_i64().unwrap_or(0))) "–" (minute_label(sch["off_minute"].as_i64().unwrap_or(0))) if sch["enabled"] == false { <span class="secondary">" · paused"</span> }</span>
                                             <span class="secondary">(days_label(&sch["days"])) if sch["steam"] == true { " · with steam" }</span></span>
-                                        <form method="post" action=(format!("{}/wake-delete", here(&id))) data-confirm="Delete this wake-up time?">
+                                        <form method="post" action=(format!("{}/wake-delete", here(&id)))>
+                                            ask(q: "Delete this wake-up time?", detail: "It's deleted in La Marzocco's cloud and can't be restored from here.", ok: "Delete", kind: "danger")
                                             <input type="hidden" name="schedule" value=(sch["id"].as_str().unwrap_or("").to_owned())>
                                             <button class="icon-btn small danger" type="submit" aria-label="Delete" disabled=(offline)>icon(name: "trash")</button>
                                         </form>
@@ -386,7 +388,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         <button class="pill small" type="submit" title="The machine's program ran with detergent">"Was detergent"</button>
                                     </form>
                                 }
-                                <form method="post" action=(format!("{}/care-delete", here(&id))) data-confirm="Delete this entry?">
+                                <form method="post" action=(format!("{}/care-delete", here(&id)))>
                                     <input type="hidden" name="entry" value=(&e.id)>
                                     <button class="icon-btn danger" type="submit" aria-label="Delete entry">icon(name: "trash")</button>
                                 </form>
@@ -448,7 +450,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <section class=(dim)>
                     <div class="section-head"><h2>"Cleaning and water"</h2></div>
                     if bf_status.is_some() {
-                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id))) data-confirm="Start the backflush program now? Put the blind basket with detergent in the group first.">
+                        <form class="toggle-row" method="post" action=(format!("{}/backflush", here(&id)))>
+                            ask(q: "Start the backflush program now?", detail: "Put the blind basket with detergent in the group first.", ok: "Start backflush", kind: "main")
                             <fieldset class="plain row" disabled=(offline || !on)>
                                 <span><b>"Backflush"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
                                     <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
@@ -457,7 +460,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </form>
                     }
                     if let Some(pl) = plumb {
-                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id))) data-confirm=(if pl { "Switch plumb-in off? The machine then uses its water tank." } else { "Switch plumb-in on? Only if the machine is connected to a water line." })>
+                        <form class="toggle-row" method="post" action=(format!("{}/plumb", here(&id)))>
+                            ask(q: (if pl { "Switch plumb-in off?" } else { "Switch plumb-in on?" }).to_string(), detail: (if pl { "The machine then draws from its water tank." } else { "Only if the machine is connected to a water line." }).to_string(), ok: (if pl { "Switch off" } else { "Switch on" }).to_string(), kind: "main")
                             <fieldset class="plain row" disabled=(offline)>
                                 <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
                                 <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
@@ -479,7 +483,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </div>
                     if lm_err.as_deref() == Some("policy") {
-                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row" data-confirm="Accept La Marzocco's latest privacy policy for this account? Only the required policy: the optional profiling and marketing consents stay off.">
+                        <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row">
+                            ask(q: "Accept La Marzocco's privacy policy?", detail: "Only the required policy for this account. The optional profiling and marketing consents stay off.", ok: "Accept", kind: "main")
                             <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
                         </form>
                     }
@@ -494,7 +499,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
                             </form>
                         </details>
-                        <form method="post" action=(format!("{}/lm-remove", here(&id))) data-confirm="Remove the La Marzocco login? The hub and the app can't change machine settings through the cloud until it's added again.">
+                        <form method="post" action=(format!("{}/lm-remove", here(&id)))>
+                            ask(q: "Remove the La Marzocco login?", detail: "The hub and the app can't change machine settings through the cloud until it's added again.", ok: "Remove login", kind: "danger")
                             <button class="pill small danger" type="submit">"Remove login"</button>
                         </form>
                     </div>
@@ -519,7 +525,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </form>
                 </details>
                 if has_token {
-                    <form method="post" action=(format!("{}/clear-token", here(&id))) data-confirm="Remove the token? The hub and the app can't talk to the machine until it's added again.">
+                    <form method="post" action=(format!("{}/clear-token", here(&id)))>
+                        ask(q: "Remove the BLE token?", detail: "The hub and the app can't talk to the machine until it's added again.", ok: "Remove token", kind: "danger")
                         <button class="pill small danger" type="submit">"Remove token"</button>
                     </form>
                 }
@@ -845,7 +852,7 @@ pub async fn care_delete(cx: &Cx, Form(f): Form<CareEntryForm>) -> Result<SeeOth
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
     Ok(match pull(cx).delete_care(&id, &f.entry).await {
-        Ok(()) => back(&here(&id), "saved", "Entry deleted"),
+        Ok(t) => crate::ui::undoable(&here(&id), &t),
         Err(e) => back(&here(&id), "error", &user_error(e)?),
     })
 }

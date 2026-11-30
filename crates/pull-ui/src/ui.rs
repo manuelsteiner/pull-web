@@ -182,6 +182,25 @@ pub fn back(path: &str, key: &str, msg: &str) -> topcoat::router::error::SeeOthe
     see_other(format!("{path}{sep}{key}={}", urlencoding::encode(msg)))
 }
 
+/// Makes its form ask first: an in-page dialog with JS, a confirm page
+/// without (pull-server's confirm step). `kind` styles the button:
+/// "danger" for what can't be undone, "main" for what's merely consequential.
+#[component]
+pub async fn ask(cx: &Cx, q: impl Into<String> + Send, detail: impl Into<String> + Send, ok: impl Into<String> + Send, kind: &'static str) -> Result<impl View> {
+    let (q, detail, ok): (String, String, String) = (q.into(), detail.into(), ok.into());
+    Ok(view! {
+        <input type="hidden" name="_confirm" value=(q)>
+        <input type="hidden" name="_confirm_detail" value=(detail)>
+        <input type="hidden" name="_confirm_ok" value=(ok)>
+        <input type="hidden" name="_confirm_kind" value=(kind)>
+    })
+}
+
+/// A redirect after a delete: the page shows "… deleted · Undo".
+pub fn undoable(path: &str, trash_id: &str) -> topcoat::router::error::SeeOther {
+    back(path, "undo", trash_id)
+}
+
 /// A service error as a message for the user (validation), or the error.
 pub fn user_error(e: pull_service::Error) -> std::result::Result<String, pull_service::Error> {
     match e {

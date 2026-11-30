@@ -106,12 +106,17 @@ impl Store {
         Ok(())
     }
 
-    pub async fn delete_care(&self, machine_id: &str, id: &str) -> Result<()> {
-        let r = sqlx::query("DELETE FROM machine_care WHERE id = ? AND machine_id = ?").bind(id).bind(machine_id).execute(&self.pool).await?;
+    /// Returns the trash entry for undo.
+    pub async fn delete_care(&self, machine_id: &str, id: &str) -> Result<String> {
+        let mut tx = self.pool.begin().await?;
+        let rows = crate::trash::snapshot(&mut tx, "machine_care", "id", id).await?;
+        let r = sqlx::query("DELETE FROM machine_care WHERE id = ? AND machine_id = ?").bind(id).bind(machine_id).execute(&mut *tx).await?;
         if r.rows_affected() == 0 {
             return Err(Error::NotFound);
         }
-        Ok(())
+        let t = Store::put_trash(&mut tx, "rows", "Care entry", None, None, &serde_json::json!([crate::trash::step("machine_care", rows)]).to_string(), &[]).await?;
+        tx.commit().await?;
+        Ok(t)
     }
 
     /// The latest entry of any of these kinds (unix s).

@@ -25,6 +25,7 @@ mod prep;
 mod push;
 mod signin;
 mod sync;
+mod trash;
 
 use std::{path::Path, str::FromStr, time::Duration};
 
@@ -44,6 +45,7 @@ pub use images::{Image, NewImage};
 pub use machines::Machine;
 pub use signin::{OidcIdentity, PasskeyRow};
 pub use sync::Change;
+pub use trash::{TRASH_TTL, Trashed};
 pub use care::{CareAdded, CareEntry, NewCare};
 pub use grinders::Grinder;
 pub use prep::{PrepEntry, PrepStep, PrepTool, prep_label};

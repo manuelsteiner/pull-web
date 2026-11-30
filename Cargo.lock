@@ -3262,6 +3262,7 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "form_urlencoded",
  "futures-util",
  "image",
  "pull-domain",

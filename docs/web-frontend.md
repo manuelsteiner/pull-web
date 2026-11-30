@@ -136,6 +136,16 @@ Details and CSS in [../design/](../design/README.md). The short version:
 - Cards like the hub's tiles (18 px radius, card fill, card border); one
   filled pill per view for the main action; hairline pills for the rest;
   inputs sunk in the background colour.
+- Buttons have three roles: filled (`main`) for the one thing a card is
+  for, outlined for the rest, amber outline (`danger`) for anything that
+  removes or cuts off. Removing sits with its siblings, never loose.
+- No browser `confirm()` or `alert()`. A delete that can be undone happens
+  at once and the next page shows "… deleted · Undo" for a few seconds
+  (the `trash` table keeps what was removed for a day; `POST /undo` puts it
+  back). What can't be undone, or reaches devices, asks first: the form
+  carries `ui::ask(…)` hidden fields, the page asks in a dialog, and without
+  JS pull-server answers the post with a confirm page that posts the same
+  fields again with `confirm=yes`.
 
 ## Built with Topcoat: what goes where
 

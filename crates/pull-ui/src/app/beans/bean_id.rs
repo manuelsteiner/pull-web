@@ -473,7 +473,7 @@ pub async fn delete(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let id = bean_id(cx)?.clone();
     match pull(cx).delete_bean(&id, None).await {
-        Ok(()) => Ok(see_other("/?saved=Deleted")),
+        Ok(t) => Ok(crate::ui::undoable("/", &t)),
         Err(e) => Ok(back(&edit_path(&id), "error", &user_error(e)?)),
     }
 }

@@ -79,7 +79,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             }
                                         </form>
                                         if g.shots == 0 {
-                                            <form method="post" action="/settings/grinders/delete" data-confirm=(format!("Delete {}?", g.name))>
+                                            <form method="post" action="/settings/grinders/delete">
                                                 <input type="hidden" name="id" value=(&g.id)>
                                                 <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
                                             </form>
@@ -162,7 +162,7 @@ pub async fn archive(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
 pub async fn delete(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).delete_grinder(&f.id, None).await {
-        Ok(()) => back(HERE, "saved", "Deleted"),
+        Ok(t) => crate::ui::undoable(HERE, &t),
         Err(e) => back(HERE, "error", &user_error(e)?),
     })
 }

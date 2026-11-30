@@ -102,7 +102,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         <a href=(format!("/beans/{b}"))>icon(name: "beans") "Open the bean"</a>
                                         <a href=(format!("/shots/new?bean={b}"))>icon(name: "plus") "Add a shot of this bean"</a>
                                     }
-                                    <form method="post" action=(format!("/shots/{}/delete", s.id)) data-confirm="Delete this shot?">
+                                    <form method="post" action=(format!("/shots/{}/delete", s.id))>
                                         <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
                                     </form>
                                 </template>

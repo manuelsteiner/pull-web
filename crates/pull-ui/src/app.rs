@@ -12,6 +12,7 @@ pub mod settings;
 pub mod setup;
 pub mod shots;
 pub mod stats;
+pub mod undo;
 
 use pull_service::Pull;
 use topcoat::{
@@ -43,6 +44,8 @@ pub fn router(pull: Pull, secure_cookies: bool) -> Router {
 pub struct Msg {
     pub saved: Option<String>,
     pub error: Option<String>,
+    /// A trash entry the page offers to undo (see `undo`).
+    pub undo: Option<String>,
 }
 
 /// Which main section a path belongs to (for the navigation).
@@ -70,6 +73,11 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     };
     let current = section(topcoat::router::request::uri(cx).path());
     let initial = if signed_in { pull(cx).owner_name().await?.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { String::new() };
+    let path = topcoat::router::request::uri(cx).path().to_owned();
+    let undo = match (signed_in, query_params::<Msg>(cx).ok().and_then(|m| m.undo.clone())) {
+        (true, Some(id)) => pull(cx).trashed(&id).await.ok(),
+        _ => None,
+    };
     let items: [(&'static str, &'static str, &'static str); 4] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("stats", "Stats", "/stats"), ("settings", "Settings", "/settings")];
     Ok(view! {
         <!DOCTYPE html>
@@ -115,6 +123,16 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                     </header>
                 }
                 (slot)
+                if let Some(t) = &undo {
+                    <div class="toast undo-toast" role="status" data-undo="">
+                        <span>(if t.kind == "rest_windows" { "Back to the suggested values".to_string() } else { format!("{} deleted", t.label) })</span>
+                        <form method="post" action="/undo">
+                            <input type="hidden" name="id" value=(&t.id)>
+                            <input type="hidden" name="back" value=(&path)>
+                            <button class="undo-btn" type="submit">"Undo"</button>
+                        </form>
+                    </div>
+                }
             </body>
         </html>
     })
@@ -234,4 +252,14 @@ const THEME_HASH: u64 = fnv(include_bytes!("../../../static/theme.js"));
 
 fn asset_url(file: &str, hash: u64) -> String {
     format!("/static/{file}?v={:08x}", hash as u32)
+}
+
+/// The stylesheet and theme script, for pages rendered outside Topcoat
+/// (pull-server's confirm step).
+pub fn css_url() -> String {
+    asset_url("pull.css", CSS_HASH)
+}
+
+pub fn theme_url() -> String {
+    asset_url("theme.js", THEME_HASH)
 }

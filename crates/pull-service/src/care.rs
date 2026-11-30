@@ -79,10 +79,11 @@ impl Pull {
         Ok(())
     }
 
-    pub async fn delete_care(&self, machine_id: &str, id: &str) -> Result<()> {
-        self.store().delete_care(machine_id, id).await?;
+    /// Returns the trash entry for undo.
+    pub async fn delete_care(&self, machine_id: &str, id: &str) -> Result<String> {
+        let t = self.store().delete_care(machine_id, id).await?;
         self.emit(Event::MachineChanged(machine_id.to_owned()));
-        Ok(())
+        Ok(t)
     }
 
     pub async fn set_care_settings(&self, machine_id: &str, unit: &str, backflush_every: Option<i64>, detergent_every: Option<i64>) -> Result<()> {

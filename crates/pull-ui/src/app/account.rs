@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, browser_label, date_label, guard, icon, method_label, notices, password_input, pull, session_hash, user_error},
+    ui::{ask, back, browser_label, date_label, guard, icon, method_label, notices, password_input, pull, session_hash, user_error},
 };
 
 #[page]
@@ -82,7 +82,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     if let Some(u) = k.last_used_at { " · used " (date_label(&tz, u)) }
                                 </span>
                             </span>
-                            <form method="post" action="/passkeys/delete" data-confirm=(format!("Remove the passkey {}?", k.name))>
+                            <form method="post" action="/passkeys/delete">
+                                ask(q: format!("Remove the passkey {}?", k.name), detail: "You can't sign in with it any more. Keep another way in: your password or another passkey.", ok: "Remove passkey", kind: "danger")
                                 <input type="hidden" name="id" value=(&k.id)>
                                 <button class="icon-btn danger" type="submit" aria-label=(format!("Remove {}", k.name))>icon(name: "trash")</button>
                             </form>
@@ -121,7 +122,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         if let Some(u) = i.last_used_at { " · used " (date_label(&tz, u)) }
                                     </span>
                                 </span>
-                                <form method="post" action="/oidc/unlink" data-confirm=(format!("Unlink {}?", i.name))>
+                                <form method="post" action="/oidc/unlink">
+                                    ask(q: format!("Unlink {}?", i.name), detail: "Signing in with this account stops working until you link it again.", ok: "Unlink", kind: "danger")
                                     <input type="hidden" name="issuer" value=(&i.issuer)>
                                     <input type="hidden" name="subject" value=(&i.subject)>
                                     <button class="icon-btn danger" type="submit" aria-label=(format!("Unlink {}", i.name))>icon(name: "trash")</button>
@@ -131,7 +133,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </ul>
                     <div class="actions">
                         <a class="pill small" href="/oidc/start?link=1">icon(name: "link") "Link a " (&o.label) " account"</a>
-                        <form method="post" action="/oidc/remove" data-confirm="Remove single sign-on? Linked accounts are unlinked.">
+                        <form method="post" action="/oidc/remove">
+                            ask(q: "Remove single sign-on?", detail: "Every linked account is unlinked, and its sign-in button goes away.", ok: "Remove single sign-on", kind: "danger")
                             <button class="pill small danger" type="submit">"Remove"</button>
                         </form>
                     </div>
@@ -180,7 +183,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     }
                 </ul>
                 if others > 0 {
-                    <form method="post" action="/account/sign-out-others" class="signout" data-confirm="Sign out every other browser?">
+                    <form method="post" action="/account/sign-out-others" class="signout">
+                        ask(q: "Sign out every other browser?", detail: "They have to sign in again. This browser stays signed in.", ok: "Sign out the others", kind: "danger")
                         <button class="pill small danger" type="submit">"Sign out the other " (others) (if others == 1 { " browser" } else { " browsers" })</button>
                     </form>
                 }
