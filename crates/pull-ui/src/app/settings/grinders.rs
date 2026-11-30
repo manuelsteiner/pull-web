@@ -37,7 +37,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <ul class="list prep-tools">
                         for g in &grinders {
                             <li>
-                                <details class="tool">
+                                <details class="tool" data-sheet=(&g.name)>
                                     <summary>
                                         <span class="what">
                                             <span>(&g.name) if g.default_for_new { <span class="muted">" · default"</span> }</span>
@@ -91,8 +91,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </ul>
                 </section>
             }
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "plus") "New grinder"</h2></div>
+            <details class="add new-item" data-sheet="New grinder">
+                <summary class="pill">icon(name: "plus") "New grinder"</summary>
                 <form class="form" method="post" action="/settings/grinders/add">
                     <div class="field">
                         <label for="g-name">"Name"</label>
@@ -104,7 +104,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="actions"><button class="pill main" type="submit">"Add grinder"</button></div>
                 </form>
-            </section>
+            </details>
         </main>
     })
 }

@@ -190,7 +190,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="compare-page">
             <a class="back" href=(format!("/shots/{aid}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Compare"</h1>
-                <div class="head-actions"><a class="pill" href=(format!("/shots/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
+                <div class="head-actions"><a class="pill" href=(format!("/shots/{aid}/compare")) data-sheet-url=(format!("/shots/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
             </div>
             <div class="compare-legend">
                 <a href=(format!("/shots/{aid}"))><span class="swatch this"></span>(&when_a) " · " (tenths(a.duration_ds)) " s"</a>

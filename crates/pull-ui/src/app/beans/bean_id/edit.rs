@@ -118,7 +118,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </div>
                         }
                         if cutout.is_some() {
-                            <details class="add">
+                            <details class="add" data-inline="">
                                 <summary class="pill small">icon(name: "edit") "Replace cutout"</summary>
                         <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
                             <label class="drop-zone">

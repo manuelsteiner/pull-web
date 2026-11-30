@@ -39,7 +39,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <ul class="list prep-tools">
                         for t in &tools {
                             <li>
-                                <details class="tool">
+                                <details class="tool" data-sheet=(&t.name)>
                                     <summary>
                                         <span class="what">
                                             <span>(&t.name) if !t.setting.is_empty() { <span class="muted">" · " (&t.setting)</span> }</span>
@@ -94,8 +94,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "plus") "New tool"</h2></div>
+            <details class="add new-item" data-sheet="New tool">
+                <summary class="pill">icon(name: "plus") "New tool"</summary>
                 <form class="form" method="post" action="/settings/prep/add">
                     <div class="field-row two">
                         <div class="field">
@@ -114,7 +114,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="actions"><button class="pill main" type="submit">"Add tool"</button></div>
                 </form>
-            </section>
+            </details>
         </main>
     })
 }

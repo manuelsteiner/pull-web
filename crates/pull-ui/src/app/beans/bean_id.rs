@@ -360,7 +360,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="section-head"><h2>"Photos"</h2><a class="quiet" href=(edit_path(&id))>"Manage" icon(name: "next")</a></div>
                         <div class="gallery">
                             for ph in &photos {
-                                <a href=(file_url(&ph.id, &ph.sha256, "large")) target="_blank" rel="noopener"><img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt="" loading="lazy"></a>
+                                <a href=(file_url(&ph.id, &ph.sha256, "large")) target="_blank" rel="noopener" data-lightbox=""><img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt="" loading="lazy"></a>
                             }
                         </div>
                     </section>

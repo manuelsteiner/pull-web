@@ -783,3 +783,166 @@
   if (wide.addEventListener) wide.addEventListener("change", show);
   show();
 })();
+
+// ---- Sheets: a centred modal on wide screens, a bottom sheet on the phone.
+// Everything opened here has a real page or an inline <details> behind it,
+// so without JS the same links and forms work as plain pages. ----
+var Sheet = (function () {
+  var dlg, body, title, pushed = false, onClose = null;
+  var X = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function build() {
+    dlg = document.createElement("dialog");
+    dlg.className = "sheet";
+    dlg.setAttribute("aria-labelledby", "sheet-title");
+    dlg.innerHTML = '<div class="sheet-grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="sheet-title" class="sheet-title" tabindex="-1"></h2>' +
+      '<button type="button" class="icon-btn sheet-close" aria-label="Close">' + X + '</button></div><div class="sheet-body"></div>';
+    document.body.appendChild(dlg);
+    body = dlg.querySelector(".sheet-body");
+    title = dlg.querySelector(".sheet-title");
+    dlg.querySelector(".sheet-close").addEventListener("click", close);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) close(); });
+    dlg.addEventListener("cancel", function (e) { e.preventDefault(); close(); });
+    dlg.addEventListener("close", done);
+    // Phone: drag the handle or the head down to close.
+    var y0 = null;
+    dlg.addEventListener("touchstart", function (e) { y0 = e.target.closest(".sheet-grab, .sheet-head") ? e.touches[0].clientY : null; }, { passive: true });
+    dlg.addEventListener("touchmove", function (e) {
+      if (y0 == null) return;
+      var dy = Math.max(0, e.touches[0].clientY - y0);
+      dlg.style.transform = "translateY(" + dy + "px)";
+    }, { passive: true });
+    dlg.addEventListener("touchend", function (e) {
+      if (y0 == null) return;
+      var dy = e.changedTouches[0].clientY - y0;
+      y0 = null;
+      dlg.style.transform = "";
+      if (dy > 90) close();
+    });
+  }
+  function done() {
+    var f = onClose;
+    onClose = null;
+    if (f) f();
+    body.textContent = "";
+    dlg.classList.remove("wide", "photo");
+  }
+  function open(t, content, opts) {
+    opts = opts || {};
+    if (!dlg) build();
+    if (dlg.open) { dlg.close(); }
+    title.textContent = t || "";
+    body.appendChild(content);
+    dlg.classList.toggle("wide", !!opts.wide);
+    dlg.classList.toggle("photo", !!opts.photo);
+    onClose = opts.onClose || null;
+    dlg.showModal();
+    // The back gesture closes the sheet instead of leaving the page.
+    if (!pushed) { try { history.pushState({ sheet: 1 }, ""); pushed = true; } catch (e) {} }
+    var first = body.querySelector("input:not([type=hidden]):not([disabled]), select, textarea");
+    if (first && !opts.noFocus && window.matchMedia("(min-width: 600px)").matches) first.focus();
+    else title.focus();
+  }
+  function close() {
+    if (!dlg || !dlg.open) return;
+    if (pushed) { pushed = false; history.back(); } else dlg.close();
+  }
+  window.addEventListener("popstate", function () { if (dlg && dlg.open) { pushed = false; dlg.close(); } });
+  return { open: open, close: close };
+})();
+
+(function () {
+  // Inline forms (<details class="add">, or any <details data-sheet="Title">)
+  // open in a sheet; without JS they unfold in place. Their content moves
+  // into the sheet and back.
+  var sheetable = Array.prototype.slice.call(document.querySelectorAll("details.add:not([open]):not([data-inline]), details[data-sheet]"));
+  function openDetails(d, extra) {
+    var s = d.querySelector(":scope > summary");
+    var kids = Array.prototype.filter.call(d.children, function (c) { return c !== s; });
+    var box = document.createElement("div");
+    if (extra) box.appendChild(extra);
+    kids.forEach(function (k) { box.appendChild(k); });
+    Sheet.open(d.dataset.sheet || s.textContent.trim(), box, {
+      onClose: function () { kids.forEach(function (k) { d.appendChild(k); }); if (extra) extra.remove(); }
+    });
+    // A post from the sheet that comes back with an error reopens it.
+    box.addEventListener("submit", function () {
+      try { sessionStorage.setItem("pull.sheet", location.pathname + "|" + sheetable.indexOf(d)); } catch (e) {}
+    });
+  }
+  sheetable.forEach(function (d) {
+    var s = d.querySelector(":scope > summary");
+    if (!s) return;
+    s.addEventListener("click", function (e) { e.preventDefault(); openDetails(d); });
+  });
+  try {
+    var last = sessionStorage.getItem("pull.sheet");
+    sessionStorage.removeItem("pull.sheet");
+    var err = document.querySelector("main .notice.amber[role=alert]:not([hidden])");
+    if (last && err && new URLSearchParams(location.search).has("error")) {
+      var parts = last.split("|");
+      var d = sheetable[+parts[1]];
+      if (parts[0] === location.pathname && d) openDetails(d, err.cloneNode(true));
+    }
+  } catch (e) {}
+
+  // Links with data-sheet-url show that page's main content in a sheet
+  // (Compare with, a hub log); the href stays for no JS and new tabs.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[data-sheet-url]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    fetch(a.dataset.sheetUrl, { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }).then(function (html) {
+      var doc = new DOMParser().parseFromString(html, "text/html");
+      var main = doc.querySelector("main");
+      if (!main) throw new Error("no main");
+      var h1 = main.querySelector(".page-head h1");
+      var box = document.createElement("div");
+      Array.prototype.forEach.call(main.children, function (c) {
+        if (c.classList.contains("back")) return;
+        if (c.classList.contains("page-head")) {
+          var acts = c.querySelector(".head-actions");
+          if (acts) box.appendChild(document.importNode(acts, true));
+          return;
+        }
+        box.appendChild(document.importNode(c, true));
+      });
+      Sheet.open(h1 ? h1.textContent.trim() : "", box, { wide: a.hasAttribute("data-sheet-wide"), noFocus: true });
+    }).catch(function () { location.href = a.href; });
+  });
+
+  // Bean photos: full size in a sheet.
+  var photos = Array.prototype.slice.call(document.querySelectorAll("a[data-lightbox]"));
+  photos.forEach(function (a, i) {
+    a.addEventListener("click", function (e) {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      var img = document.createElement("img");
+      img.src = a.href;
+      img.alt = "Photo " + (i + 1) + " of " + photos.length;
+      img.className = "lightbox-img";
+      Sheet.open(photos.length > 1 ? "Photo " + (i + 1) + " of " + photos.length : "Photo", img, { wide: true, photo: true });
+    });
+  });
+
+  // A token shown once (new API key, new hub token) opens as a modal.
+  var tok = document.querySelector("main .token-card");
+  if (tok) {
+    var home = tok.parentNode, next = tok.nextSibling;
+    var h = tok.querySelector("h2");
+    var doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.className = "pill main";
+    doneBtn.textContent = "Done";
+    doneBtn.addEventListener("click", function () { Sheet.close(); });
+    var acts = tok.querySelector(".actions");
+    if (acts) acts.appendChild(doneBtn);
+    if (h) h.hidden = true;
+    Sheet.open(h ? h.textContent.trim() : "Token", tok, {
+      noFocus: true,
+      onClose: function () { if (h) h.hidden = false; doneBtn.remove(); home.insertBefore(tok, next); }
+    });
+  }
+})();

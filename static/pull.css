@@ -995,3 +995,40 @@ main.cols-page > .back, main.cols-page > .page-head, main.cols-page > .notice, m
 @media (prefers-reduced-motion: reduce) {
   .chart .area path.series { animation: none; }
 }
+
+/* ---- Sheets (pull.js Sheet): a modal on wide screens, a bottom sheet on the phone ---- */
+dialog.sheet { width: min(560px, calc(100vw - 48px)); max-height: min(85vh, 900px); padding: 0; border: 1px solid var(--card-border); border-radius: 20px;
+               background: var(--card); color: var(--text); box-shadow: var(--float-shadow); overflow: hidden; display: none; flex-direction: column; }
+dialog.sheet[open] { display: flex; animation: ask-in 220ms var(--ease-standard); }
+dialog.sheet.wide { width: min(960px, calc(100vw - 48px)); }
+dialog.sheet::backdrop { background: var(--scrim); }
+.sheet-grab { display: none; }
+.sheet-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px 8px 22px; }
+.sheet-title:focus { outline: none; }
+.sheet-title { flex: 1; min-width: 0; margin: 0; font-size: 1.0625rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-body { padding: 6px 22px 22px; overflow: auto; overscroll-behavior: contain; display: grid; gap: 14px; align-content: start; }
+.sheet-body > div { display: grid; gap: 14px; min-width: 0; }
+.sheet-body .card { border: 0; padding: 0; box-shadow: none; background: none; }
+.sheet-body section + section { margin-top: 0; }
+.sheet-body .section-head h2 { font-size: var(--fs-secondary); color: var(--muted); font-weight: 500; }
+.sheet-body .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sheet-body pre.log { max-height: none; }
+.sheet-body .token-card .actions { display: flex; gap: 8px; justify-content: flex-end; }
+dialog.sheet.photo .sheet-body { padding: 0 12px 12px; }
+.lightbox-img { display: block; max-width: 100%; max-height: calc(85vh - 80px); margin: 0 auto; border-radius: 12px; object-fit: contain; }
+details.new-item { margin-top: 16px; }
+details.new-item[open] { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 20px; }
+@media (max-width: 599px) {
+  dialog.sheet, dialog.sheet.wide { width: 100vw; max-width: 100vw; max-height: 88vh; margin: auto 0 0; border-radius: 22px 22px 0 0; border-bottom: 0;
+                                    padding-bottom: env(safe-area-inset-bottom); transition: transform 180ms var(--ease-css); }
+  dialog.sheet[open] { animation: sheet-in 260ms var(--ease-standard); }
+  .sheet-grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--hairline); margin: 8px auto 0; flex: none; }
+  .sheet-head { padding: 8px 12px 6px 18px; }
+  .sheet-body { padding: 4px 18px 20px; }
+  /* The bean page's "…" menu as an action sheet. */
+  details.head-more[open] > .menu-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 70;
+                                        border-radius: 22px; padding: 8px; animation: sheet-in 260ms var(--ease-standard); }
+  details.head-more[open] > summary::before { content: ""; position: fixed; inset: 0; background: var(--scrim); z-index: 69; cursor: default; }
+  details.head-more[open] .menu-item { min-height: 52px; font-size: 1.0625rem; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.sheet[open] { animation: none; } }

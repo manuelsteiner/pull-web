@@ -200,7 +200,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <ul class="list">
                     for l in &logs {
                         <li>
-                            <a href=(format!("{}/logs/{}", here(&id), l.id))>
+                            <a href=(format!("{}/logs/{}", here(&id), l.id)) data-sheet-url=(format!("{}/logs/{}", here(&id), l.id)) data-sheet-wide="">
                                 <span class="what">
                                     <span>(crate::ui::date_label(&tz, l.created_at)) ", " (crate::ui::hm(&tz, l.created_at))
                                         if l.reason == "crash" { " " <span class=(if l.seen_at.is_none() { "badge amber" } else { "badge" })>"Crash"</span> }

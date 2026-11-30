@@ -144,6 +144,13 @@ Details and CSS in [../design/](../design/README.md). The short version:
   split into a facts column and a wide one; Settings has a side nav with
   cards two to a row, and its machine, hub and firmware pages two columns
   (`.page-cols`). Below 1000 px everything is one column in phone order.
+- Sheets: small, focused tasks open in one component (pull.js `Sheet`), a
+  centred modal from 600 px and a bottom sheet on the phone, closed by
+  Esc, the backdrop, a swipe down or the back gesture. A `<details
+  class="add">` (or `data-sheet="Title"`) opens its form in it and unfolds
+  in place without JS; a link with `data-sheet-url` shows that page's main
+  content (Compare with, a hub log); `data-lightbox` photos; a token shown
+  once opens as a modal. Forms post as usual; an error reopens the sheet.
 - No browser `confirm()` or `alert()`. A delete that can be undone happens
   at once and the next page shows "… deleted · Undo" for a few seconds
   (the `trash` table keeps what was removed for a day; `POST /undo` puts it
