@@ -361,7 +361,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <fieldset class="scopes">
                             <legend class="label">"It may"</legend>
                             for (name, what, _) in pull_domain::scopes::SCOPES {
-                                <label class="check"><input type="checkbox" name=(format!("grant:{name}")) value="1"><span>(what) " " <code class="dim">(name)</code></span></label>
+                                <label class="check"><input type="checkbox" name=(format!("grant:{name}")) value="1"><span class="scope"><span>(what)</span><code class="dim">(name)</code></span></label>
                             }
                         </fieldset>
                         <div class="actions"><button class="pill main" type="submit">"Make key"</button></div>
@@ -378,7 +378,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <ul class="list">
                     <li>
                         <a href="/settings/firmware">
-                            <span class="what"><span>"Updates for the hub and the ShotStopper"</span>
+                            <span class="what"><span>"Hub and ShotStopper updates"</span>
                                 <span class="secondary">
                                     // Exactly this instance's channels, by their real names.
                                     if fw.channels.is_empty() { "Nothing served yet" }

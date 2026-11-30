@@ -90,9 +90,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <button class="pill main" type="submit">"Save"</button>
                             <a class="pill" href=(view_path(&id))>"Cancel"</a>
                             if shots == 0 {
-                                <button class="pill small danger push-end" type="submit" formaction=(format!("/beans/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
+                                <button class="pill danger push-end" type="submit" formaction=(format!("/beans/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                             } else {
-                                <span class="secondary push-end" title="A bag with shots stays in the history">"Has shots: finish it instead"</span>
+                                <button class="pill push-end" type="submit" name="archived" value="1" formaction=(format!("/beans/{id}/archive")) formnovalidate="" title="A bag with shots stays in the history: finishing hides it from the list and the hub">icon(name: "archive") "Finish bag"</button>
                             }
                         </div>
                     </form>

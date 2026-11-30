@@ -93,7 +93,7 @@
     function show() {
       var o = sel.options[sel.selectedIndex];
       var s = o && o.dataset.secondary ? '<span class="s">' + esc(o.dataset.secondary) + "</span>" : "";
-      btn.innerHTML = '<span class="v">' + esc(o ? o.text : "") + "</span>" + s + DOWN;
+      btn.innerHTML = '<span class="vs"><span class="v">' + esc(o ? o.text : "") + "</span>" + s + "</span>" + DOWN;
     }
     show();
     sel.addEventListener("change", show);

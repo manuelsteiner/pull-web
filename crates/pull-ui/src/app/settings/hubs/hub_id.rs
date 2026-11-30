@@ -13,7 +13,7 @@ use topcoat::{
 use crate::{
     app::{Msg, settings::TokenQuery},
     app::beans::bean_id::hub_screen,
-    ui::{ask, back, bag_meta, drop_icon, file_url, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
+    ui::{ask, back, bag_left, drop_icon, file_url, guard, icon, notices, pull, seen, stash_token, take_token, token_card, user_error, zone_select},
 };
 
 module_param!(pub hub_id: String else bad_request);
@@ -129,7 +129,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 </span>
                                 <span class="what">
                                     <span class="name">(&b.row.name)</span>
-                                    <span class="secondary">(b.roaster_name.clone().map(|r| format!("{r} · ")).unwrap_or_default()) (bag_meta(&tz, b))</span>
+                                    <span class="secondary">([b.roaster_name.clone().unwrap_or_default(), bag_left(b)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))</span>
                                 </span>
                                 <span class="grams"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
                             </label>

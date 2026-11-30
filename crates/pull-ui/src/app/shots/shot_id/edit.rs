@@ -56,10 +56,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="yield_g">"Yield"</label>
                         <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
                     </div>
-                    <div class="field">
-                        <label for="grind">"Grind"</label>
-                        <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
-                    </div>
+                </div>
+                <div class="field">
+                    <label for="grind">"Grind"</label>
+                    <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
                 </div>
                 crate::app::shots::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
                 crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
@@ -82,7 +82,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="actions">
                     <button class="pill main" type="submit">"Save"</button>
                     <a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a>
-                    <button class="pill small danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
+                    <button class="pill danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                 </div>
             </form>
         </main>
