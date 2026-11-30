@@ -1032,3 +1032,10 @@ details.new-item[open] { background: var(--card); border: 1px solid var(--card-b
   details.head-more[open] .menu-item { min-height: 52px; font-size: 1.0625rem; }
 }
 @media (prefers-reduced-motion: reduce) { dialog.sheet[open] { animation: none; } }
+/* Sub-page columns, balanced on desktop; the phone keeps its reading order. */
+@media (max-width: 999px) {
+  .page-cols .machine-id { order: -1; }
+  .page-cols .hub-logs { order: 1; }
+  .page-cols .hub-conn { order: 2; }
+}
+.page-cols details.new-item { margin-top: 0; }

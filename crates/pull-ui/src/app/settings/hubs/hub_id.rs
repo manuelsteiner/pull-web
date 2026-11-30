@@ -164,24 +164,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
-            </div><div class="col-b">
-            <section class="card">
-                <div class="section-head"><h2>"Name and time zone"</h2></div>
-                <form method="post" action=(format!("{}/edit", here(&id))) class="form">
-                    <div class="field">
-                        <label for="name">"Name"</label>
-                        <input id="name" name="name" required="" maxlength="60" value=(&h.name)>
-                    </div>
-                    <div class="field">
-                        <label for="zone">"Time zone"</label>
-                        zone_select(id: "zone", name: "zone", selected: zone.clone())
-                        <span class="help">"The hub's clock; it follows summer time on its own."</span>
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
-                </form>
-            </section>
-
-            <section class="card">
+            <section class="card hub-logs">
                 <div class="section-head"><h2>"Logs"</h2>
                     <div class="head-actions">
                         if !logs.is_empty() {
@@ -215,7 +198,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </ul>
             </section>
 
+            </div><div class="col-b">
             <section class="card">
+                <div class="section-head"><h2>"Name and time zone"</h2></div>
+                <form method="post" action=(format!("{}/edit", here(&id))) class="form">
+                    <div class="field">
+                        <label for="name">"Name"</label>
+                        <input id="name" name="name" required="" maxlength="60" value=(&h.name)>
+                    </div>
+                    <div class="field">
+                        <label for="zone">"Time zone"</label>
+                        zone_select(id: "zone", name: "zone", selected: zone.clone())
+                        <span class="help">"The hub's clock; it follows summer time on its own."</span>
+                    </div>
+                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                </form>
+            </section>
+
+            <section class="card hub-conn">
                 <div class="section-head"><h2>icon(name: "key") "Connection"</h2></div>
                 <p class="secondary">"The hub signs in with its own token, entered on its setup page. A new token signs the old one out. Removing the hub revokes it here; its shots and logs stay."</p>
                 <div class="button-row">

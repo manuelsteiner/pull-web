@@ -142,9 +142,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </section>
             }
 
-            </div><div class="col-b">
-            <section class="card">
-                <div class="section-head"><h2>icon(name: "plus") "New hub channel"</h2></div>
+            <details class="add new-item" data-sheet="New hub channel">
+                <summary class="pill">icon(name: "plus") "New hub channel"</summary>
                 <p class="secondary">"A folder of its own for some boards, such as dev or beta. Point a board at it with its update host set to " <code>(&host) "/hub/<name>"</code> "; hubs with just the host stay on stable."</p>
                 <form class="form inline-form" method="post" action="/settings/firmware/add-channel">
                     <div class="field">
@@ -154,7 +153,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="actions"><button class="pill main" type="submit">"Add channel"</button></div>
                 </form>
-            </section>
+            </details>
+            </div><div class="col-b">
 
             if !hubs.is_empty() {
                 <section class="card">

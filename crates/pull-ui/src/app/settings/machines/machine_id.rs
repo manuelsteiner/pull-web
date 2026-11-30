@@ -121,40 +121,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
             <div class="page-cols"><div class="col-a">
-            <section class="card machine-id">
-                <div class="section-head"><h2>icon(name: "machine") "Machine"</h2></div>
-                <div class="rows">
-                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
-                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
-                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
-                </div>
-                <div class="button-row">
-                    <details class="add">
-                        <summary class="pill small">icon(name: "edit") "Edit"</summary>
-                        <form method="post" action=(format!("{}/edit", here(&id))) class="form">
-                    <div class="field-row two">
-                        <div class="field">
-                            <label for="name">"Name"</label>
-                            <input id="name" name="name" required="" maxlength="60" value=(&m.name)>
-                        </div>
-                        <div class="field">
-                            <label for="model">"Model"</label>
-                            <input id="model" name="model" maxlength="60" value=(&m.model)>
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="serial">"Serial number"</label>
-                        <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
-                </form>
-                    </details>
-                    <form method="post" action=(format!("{}/remove", here(&id)))>
-                        ask(q: format!("Remove {}?", m.name), detail: "Its BLE token and La Marzocco login go with it. Its shots stay.", ok: "Remove machine", kind: "danger")
-                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
-                </form>
-                </div>
-            </section>
 
             if has_lm && has_view {
                 <section class="card machine-now">
@@ -359,6 +325,40 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             }
 
             </div><div class="col-b">
+            <section class="card machine-id">
+                <div class="section-head"><h2>icon(name: "machine") "Machine"</h2></div>
+                <div class="rows">
+                <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
+                <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
+                <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
+                </div>
+                <div class="button-row">
+                    <details class="add">
+                        <summary class="pill small">icon(name: "edit") "Edit"</summary>
+                        <form method="post" action=(format!("{}/edit", here(&id))) class="form">
+                    <div class="field-row two">
+                        <div class="field">
+                            <label for="name">"Name"</label>
+                            <input id="name" name="name" required="" maxlength="60" value=(&m.name)>
+                        </div>
+                        <div class="field">
+                            <label for="model">"Model"</label>
+                            <input id="model" name="model" maxlength="60" value=(&m.model)>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="serial">"Serial number"</label>
+                        <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
+                    </div>
+                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                </form>
+                    </details>
+                    <form method="post" action=(format!("{}/remove", here(&id)))>
+                        ask(q: format!("Remove {}?", m.name), detail: "Its BLE token and La Marzocco login go with it. Its shots stay.", ok: "Remove machine", kind: "danger")
+                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
+                </form>
+                </div>
+            </section>
             <section class="card care">
                 <div class="section-head"><h2>"Care"</h2><span class="secondary">"Counted in " (&unit)</span></div>
                 if care_rows.is_empty() {
