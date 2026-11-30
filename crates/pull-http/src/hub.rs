@@ -27,7 +27,8 @@ pub fn router(pull: Pull) -> Router<Pull> {
         .route("/hub/pick", put(put_pick))
         .route("/hub/machine/pre-extraction", put(put_pre_extraction))
         .route("/hub/logs", post(post_logs))
-        .route("/hub/care", post(post_care));
+        .route("/hub/care", post(post_care))
+        .route("/hub/runs", post(post_run));
     r.layer(axum::middleware::from_fn_with_state(pull, log_rejections))
 }
 
@@ -157,6 +158,18 @@ async fn curve_reply(pull: &Pull, body: &Value, out: &mut Value) -> Result<(), A
         out["samples_ignored"] = json!(ignored);
     }
     Ok(())
+}
+
+/// A run this hub saw but didn't start (the app that started it saves the
+/// record): its curve, attached to that record when it arrives.
+async fn post_run(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Response, ApiError> {
+    if pull.store().hub_runs_last_hour(&hub.id).await.map_err(pull_service::Error::from)? >= 120 {
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "At most 120 runs an hour.".into()));
+    }
+    let body = json_body(body).await?;
+    let b = body.as_object().ok_or_else(|| ApiError::bad("Body must be an object."))?;
+    let (out, created) = pull.hub_run(&hub, b).await?;
+    Ok((if created { StatusCode::CREATED } else { StatusCode::OK }, Json(out)).into_response())
 }
 
 async fn put_pick(State(pull): State<Pull>, HubAuth(hub): HubAuth, body: Bytes) -> Result<Json<Value>, ApiError> {

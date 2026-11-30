@@ -21,6 +21,15 @@ pub struct CurveRow {
     /// Weight (0.1 g) at the end of pre-brewing, when it reached 1 g.
     pub prebrew_dg: Option<i64>,
     pub updated_at: i64,
+    /// "owner" (sent by whoever saved the shot) or "hub" (a hub that only watched).
+    pub origin: String,
+}
+
+impl CurveRow {
+    /// Samples the ShotStopper produced that never arrived.
+    pub fn lost(&self) -> i64 {
+        self.samples_total - self.n
+    }
 }
 
 impl CurveRow {
@@ -39,19 +48,32 @@ pub struct CurveFacts {
     pub end_flow: Option<f64>,
 }
 
-const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, prebrew_dg, updated_at";
+const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, prebrew_dg, updated_at, origin";
 
 impl Store {
-    /// Store or replace a shot's curve.
+    /// A shot's curve changed: bump it and note it in the change feed, so
+    /// apps fetch the curve again.
+    pub async fn curve_changed(&self, shot_id: &str) -> Result<()> {
+        sqlx::query("UPDATE brews SET updated_at = ? WHERE id = ?").bind(now()).bind(shot_id).execute(&self.pool).await?;
+        self.change("brew", shot_id, "upsert", None).await
+    }
+
+    /// Store or replace a shot's curve, sent by its owner.
     pub async fn put_curve(&self, shot_id: &str, c: &Curve, algo: i64, d: &Derived) -> Result<()> {
+        self.put_curve_from(shot_id, c, algo, d, "owner").await
+    }
+
+    /// Store or replace a shot's curve; `origin` is "owner" or "hub".
+    pub async fn put_curve_from(&self, shot_id: &str, c: &Curve, algo: i64, d: &Derived, origin: &str) -> Result<()> {
         let json = serde_json::to_string(&c.samples.iter().map(|(t, w)| [*t, *w]).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
         let t = now();
         sqlx::query(
-            "INSERT INTO shot_curves (shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, prebrew_dg, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO shot_curves (shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, prebrew_dg, created_at, updated_at, origin)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (shot_id) DO UPDATE SET samples = excluded.samples, n = excluded.n, samples_total = excluded.samples_total,
                algo = excluded.algo, first_drops_ds = excluded.first_drops_ds, mean_flow = excluded.mean_flow,
-               peak_flow = excluded.peak_flow, end_flow = excluded.end_flow, prebrew_dg = excluded.prebrew_dg, updated_at = excluded.updated_at",
+               peak_flow = excluded.peak_flow, end_flow = excluded.end_flow, prebrew_dg = excluded.prebrew_dg, updated_at = excluded.updated_at,
+               origin = excluded.origin",
         )
         .bind(shot_id)
         .bind(json)
@@ -65,6 +87,7 @@ impl Store {
         .bind(d.prebrew_dg)
         .bind(t)
         .bind(t)
+        .bind(origin)
         .execute(&self.pool)
         .await?;
         Ok(())

@@ -29,6 +29,8 @@ pub struct Device {
     pub created_at: i64,
     pub last_seen_at: Option<i64>,
     pub revoked_at: Option<i64>,
+    /// Apps only: "iphone", "watch" or "ipad" (what /pair or /login said).
+    pub platform: Option<String>,
 }
 
 impl Device {
@@ -87,7 +89,7 @@ impl Store {
     }
 
     pub async fn device(&self, id: &str) -> Result<Device> {
-        sqlx::query_as::<_, Device>("SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices WHERE id = ?")
+        sqlx::query_as::<_, Device>("SELECT id, kind, name, version, created_at, last_seen_at, revoked_at, platform FROM devices WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
@@ -96,7 +98,7 @@ impl Store {
 
     pub async fn devices(&self) -> Result<Vec<Device>> {
         Ok(sqlx::query_as::<_, Device>(
-            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices ORDER BY kind, created_at",
+            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at, platform FROM devices ORDER BY kind, created_at",
         )
         .fetch_all(&self.pool)
         .await?)
@@ -105,11 +107,20 @@ impl Store {
     /// The device for a bearer token, unless revoked.
     pub async fn device_by_token(&self, token: &str) -> Result<Option<Device>> {
         Ok(sqlx::query_as::<_, Device>(
-            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
+            "SELECT id, kind, name, version, created_at, last_seen_at, revoked_at, platform FROM devices WHERE token_hash = ? AND revoked_at IS NULL",
         )
         .bind(token_hash(token))
         .fetch_optional(&self.pool)
         .await?)
+    }
+
+    /// An app device's platform: "iphone", "watch" or "ipad".
+    pub async fn set_device_platform(&self, id: &str, platform: &str) -> Result<()> {
+        if !matches!(platform, "iphone" | "watch" | "ipad") {
+            return Err(pull_domain::Invalid::new("platform is iphone, watch or ipad").into());
+        }
+        sqlx::query("UPDATE devices SET platform = ? WHERE id = ? AND kind = 'phone'").bind(platform).bind(id).execute(&self.pool).await?;
+        Ok(())
     }
 
     pub async fn revoke_device(&self, id: &str) -> Result<()> {

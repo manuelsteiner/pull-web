@@ -175,7 +175,7 @@ impl Store {
     /// The device behind a valid access token for `resource`, unless revoked.
     pub async fn device_by_access_token(&self, token: &str, resource: &str) -> Result<Option<Device>> {
         Ok(sqlx::query_as::<_, Device>(
-            "SELECT d.id, d.kind, d.name, d.version, d.created_at, d.last_seen_at, d.revoked_at
+            "SELECT d.id, d.kind, d.name, d.version, d.created_at, d.last_seen_at, d.revoked_at, d.platform
              FROM oauth_tokens t JOIN devices d ON d.id = t.device_id
              WHERE t.token_hash = ? AND t.kind = 'access' AND t.resource = ? AND t.expires_at > ? AND d.revoked_at IS NULL",
         )

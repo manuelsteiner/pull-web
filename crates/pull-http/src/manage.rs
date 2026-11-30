@@ -384,7 +384,7 @@ async fn devices(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>,
         .await?
         .into_iter()
         .filter(|d| d.revoked_at.is_none())
-        .map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name, "version": d.version, "created_at": d.created_at, "last_seen_at": d.last_seen_at }))
+        .map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name, "platform": d.platform, "version": d.version, "created_at": d.created_at, "last_seen_at": d.last_seen_at }))
         .collect();
     Ok(Json(json!({ "devices": list })))
 }

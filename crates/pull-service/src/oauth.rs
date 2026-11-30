@@ -387,7 +387,7 @@ impl Pull {
             return Ok(Some((d, pull_domain::scopes::normalize(&scope))));
         }
         Ok(self.0.store.api_key_by_token(bearer).await?.map(|k| {
-            let d = Device { id: k.id, kind: "agent".into(), name: k.name, version: None, created_at: k.created_at, last_seen_at: k.last_used_at, revoked_at: None };
+            let d = Device { id: k.id, kind: "agent".into(), name: k.name, version: None, platform: None, created_at: k.created_at, last_seen_at: k.last_used_at, revoked_at: None };
             (d, k.scopes)
         }))
     }

@@ -183,9 +183,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             <section class="card">
-                <div class="section-head"><h2>icon(name: "phone") "Phones"</h2></div>
+                <div class="section-head"><h2>icon(name: "phone") "Apple devices"</h2></div>
                 if phones.is_empty() {
-                    <p class="secondary">"Sign in on the PULL app with your username and password, or pair it with a code."</p>
+                    <p class="secondary">"iPhone, Apple Watch and iPad: sign in on the PULL app with your username and password, or pair it with a code. A watch pairs through its iPhone."</p>
                 }
                 <ul class="list">
                     for d in &phones {
@@ -193,7 +193,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     }
                 </ul>
                 <div class="actions top-gap">
-                    <form method="post" action="/settings/pair"><button class="pill small" type="submit">icon(name: "plus") "Pair a phone"</button></form>
+                    <form method="post" action="/settings/pair"><button class="pill small" type="submit">icon(name: "plus") "Pair a device"</button></form>
                 </div>
             </section>
 
@@ -362,7 +362,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 async fn device_row(cx: &Cx, d: pull_service::Device) -> Result<impl View> {
     Ok(view! {
         <li class="row">
-            <span class="what"><span>(&d.name)</span><span class="secondary">(seen(d.last_seen_at).0)</span></span>
+            <span class="what"><span>(&d.name)</span><span class="secondary">
+                match d.platform.as_deref() { Some("watch") => "Apple Watch · ", Some("ipad") => "iPad · ", Some("iphone") => "iPhone · ", _ => "" }
+                (seen(d.last_seen_at).0)
+            </span></span>
             <form method="post" action="/settings/revoke">
                 ask(q: format!("Revoke {}?", d.name), detail: "It's signed out and can't sign in any more. Pairing it again gives it a new sign-in.", ok: "Revoke", kind: "danger")
                 <input type="hidden" name="id" value=(&d.id)>

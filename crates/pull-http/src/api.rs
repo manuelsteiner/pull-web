@@ -24,6 +24,7 @@ pub fn router() -> Router<Pull> {
         .route("/beans/{id}", get(bean))
         .route("/shots", get(shots).post(create_shot))
         .route("/shots/match", get(match_shots))
+        .route("/runs/match", get(match_runs))
         .route("/shots/{id}", get(shot).patch(edit_shot))
         .route("/shots/{id}/curve", get(shot_curve))
         .route("/hubs", get(hubs))
@@ -39,12 +40,28 @@ struct PairBody {
     code: String,
     name: Option<String>,
     app_version: Option<String>,
+    platform: Option<String>,
+}
+
+/// "iphone", "watch" or "ipad"; checked before a device is made.
+fn platform(p: &Option<String>) -> Result<Option<&str>, ApiError> {
+    match p.as_deref() {
+        None => Ok(None),
+        Some(p @ ("iphone" | "watch" | "ipad")) => Ok(Some(p)),
+        Some(_) => Err(ApiError::bad("platform is \"iphone\", \"watch\" or \"ipad\".")),
+    }
 }
 
 /// A phone pairs with a code from the web (Settings → Pair a phone).
 async fn pair(State(pull): State<Pull>, Json(b): Json<PairBody>) -> Result<Response, ApiError> {
+    let plat = platform(&b.platform)?;
     match pull.pair(&b.code, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
-        Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
+        Ok((d, token)) => {
+            if let Some(p) = plat {
+                pull.store().set_device_platform(&d.id, p).await.map_err(pull_service::Error::from)?;
+            }
+            Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "platform": plat, "token": token }))).into_response())
+        }
         Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That code is wrong, used or expired. Make a new one on the web.")),
         Err(pull_service::Error::Conflict(m)) => Err(ApiError(StatusCode::TOO_MANY_REQUESTS, m)),
         Err(e) => Err(e.into()),
@@ -57,13 +74,20 @@ struct LoginBody {
     password: String,
     name: Option<String>,
     app_version: Option<String>,
+    platform: Option<String>,
 }
 
 /// The app signs in with the owner's username and password; the answer is
 /// the phone's own token, as from pairing.
 async fn login(State(pull): State<Pull>, Json(b): Json<LoginBody>) -> Result<Response, ApiError> {
+    let plat = platform(&b.platform)?;
     match pull.sign_in_phone(&b.username, &b.password, b.name.as_deref().unwrap_or("Phone"), b.app_version.as_deref()).await {
-        Ok((d, token)) => Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "token": token }))).into_response()),
+        Ok((d, token)) => {
+            if let Some(p) = plat {
+                pull.store().set_device_platform(&d.id, p).await.map_err(pull_service::Error::from)?;
+            }
+            Ok((StatusCode::CREATED, Json(json!({ "device_id": d.id, "name": d.name, "platform": plat, "token": token }))).into_response())
+        }
         Err(pull_service::Error::Unauthorized) => Err(ApiError::unauthorized("That username and password don't match.")),
         Err(pull_service::Error::Conflict(m)) => Err(ApiError(StatusCode::TOO_MANY_REQUESTS, m)),
         Err(e) => Err(e.into()),
@@ -188,7 +212,7 @@ impl FromRequestParts<Pull> for ClientAuth {
             }
         }
         // Edits are attributed to the key (its id, like a device's).
-        Ok(ClientAuth(Device { id: key.id, kind: "agent".into(), name: key.name, version: None, created_at: key.created_at, last_seen_at: key.last_used_at, revoked_at: None }))
+        Ok(ClientAuth(Device { id: key.id, kind: "agent".into(), name: key.name, version: None, platform: None, created_at: key.created_at, last_seen_at: key.last_used_at, revoked_at: None }))
     }
 }
 
@@ -207,7 +231,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["me"], true) | (["time-zones"], true) => Access::Any,
         (["beans"] | ["beans", _] | ["beans", _, "photos"] | ["roasters"], true) => Access::Scopes(&["beans:read"]),
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
-        (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"], true) => Access::Scopes(&["shots:read"]),
+        (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"] | ["runs", "match"], true) => Access::Scopes(&["shots:read"]),
         (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
         (["prep-tools"] | ["grinders"], true) => Access::Scopes(&["shots:read"]),
         (["grinders", ..], false) => Access::Scopes(&["shots:write"]),
@@ -279,6 +303,7 @@ async fn shot_curve(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Stri
         "algo": c.algo,
         "first_drops_ds": c.first_drops_ds, "mean_flow": c.mean_flow, "peak_flow": c.peak_flow, "end_flow": c.end_flow,
         "prebrew_g": c.prebrew_dg.map(|w| w as f64 / 10.0),
+        "from": c.origin,
         "flow": flow.iter().map(|(t, f)| json!([t, f])).collect::<Vec<_>>(),
         "updated_at": c.updated_at,
     })))
@@ -383,7 +408,17 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         prep: prep_field(b)?,
         grinder_id: patch_field(b, "grinder_id")?,
     };
-    Ok(Json(shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?)))
+    let mut out = shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?);
+    // A curve only from the device that saved the shot (its owner).
+    if b.contains_key("samples") {
+        let own = pull.shot(&id).await?.device_id.as_deref() == Some(d.id.as_str());
+        let ignored = if own { pull.attach_curve(&id, b).await?.unwrap_or(true) } else { true };
+        if own && !ignored {
+            out = shot_json(&pull.shot(&id).await?);
+        }
+        out["samples_ignored"] = json!(ignored);
+    }
+    Ok(Json(out))
 }
 
 /// The phone saves the shots it started (whoever starts a shot saves it).
@@ -420,12 +455,34 @@ async fn create_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         pre_brew: pull_domain::shot::pre_brew(b.get("pre_brew")).unwrap_or(None),
         boiler: pull_domain::shot::boiler(b.get("boiler")).unwrap_or(None),
     };
-    Ok(match pull.store().create_brew(&new).await.map_err(pull_service::Error::from)? {
-        pull_store::Created::New { bean_missing } => {
-            (StatusCode::CREATED, Json(json!({ "id": id, "created": true, "bean_missing": bean_missing }))).into_response()
-        }
-        pull_store::Created::Again => Json(json!({ "id": id, "created": false })).into_response(),
-    })
+    let created = pull.store().create_brew(&new).await.map_err(pull_service::Error::from)?;
+    // A repeat with another device's id never gets here (409 from the store).
+    let ignored = pull.attach_curve(id, b).await?;
+    pull.attach_pending_runs(id).await?;
+    let (status, mut out) = match created {
+        pull_store::Created::New { bean_missing } => (StatusCode::CREATED, json!({ "id": id, "created": true, "bean_missing": bean_missing })),
+        pull_store::Created::Again => (StatusCode::OK, json!({ "id": id, "created": false })),
+    };
+    if let Some(i) = ignored {
+        out["samples_ignored"] = json!(i);
+    }
+    Ok((status, Json(out)).into_response())
+}
+
+#[derive(Deserialize)]
+struct RunsQuery {
+    started_at: i64,
+    window_s: Option<i64>,
+}
+
+/// Runs a hub saw but didn't start, not yet attached, that started near
+/// `started_at`: for an app that lost the shot's time (the watch slept).
+async fn match_runs(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<RunsQuery>) -> Result<Json<Value>, ApiError> {
+    let runs = pull.runs_near(q.started_at, q.window_s.unwrap_or(5)).await?;
+    Ok(Json(json!({ "runs": runs.iter().map(|r| json!({
+        "id": r.id, "hub_id": r.hub_id, "started_at": r.started_at, "duration_ds": r.duration_ds,
+        "yield_dg": r.yield_dg, "ended": r.ended, "samples_received": r.n, "samples_total": r.samples_total,
+    })).collect::<Vec<_>>() })))
 }
 
 async fn hubs(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {

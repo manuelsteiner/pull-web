@@ -135,6 +135,7 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
             let _ = p.store().purge_sessions().await;
             let _ = p.store().purge_oauth().await;
             let _ = p.purge_trash().await;
+            let _ = p.store().purge_hub_runs().await;
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });

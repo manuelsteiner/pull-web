@@ -36,7 +36,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="narrow">
             <div class="page-head">
                 <a class="icon-btn" href="/settings" aria-label="Back to Settings">icon(name: "back")</a>
-                <h1>"Pair a phone"</h1>
+                <h1>"Pair a device"</h1>
             </div>
             <section class="card pair" data-pair=(&code)>
                 if used {

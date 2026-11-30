@@ -343,3 +343,90 @@ async fn machines_and_their_token() {
     assert_eq!(call(&app, "DELETE", &format!("/api/v1/machines/{id}"), Some(&phone), None).await.0, 204);
     assert_eq!(call(&app, "GET", &format!("/api/v1/machines/{id}/ble-token"), Some(&phone), None).await.0, 404);
 }
+
+/// A weight curve as the ShotStopper sends it: `n` of `total` samples.
+fn curve(n: i64, total: i64) -> (Value, Value) {
+    let s: Vec<[i64; 2]> = (0..n).map(|i| [i * 280 / (n - 1), if i < n / 7 { 0 } else { (i - n / 7) * 3 }]).collect();
+    (json!(s), json!(total))
+}
+
+/// The watch started the shot and slept; the hub only watched. The hub's
+/// curve waits for the watch's record and then rides along with it.
+#[tokio::test]
+async fn a_hub_run_waits_for_the_owners_record() {
+    let (app, pull) = setup().await;
+    let (_, hub) = pull.create_hub("kitchen", 3600, "").await.unwrap();
+    let (_, watch) = pull.create_device(pull_service::DeviceKind::Phone, "Watch").await.unwrap();
+    let (samples, total) = curve(270, 280);
+    let run = json!({"run_id": "r-52-7-1", "started_at": 1795150000, "duration_ds": 280, "yield_dg": 361, "ended": "auto", "samples": samples, "samples_total": total});
+    let (s, b) = call(&app, "POST", "/hub/runs", Some(&hub), Some(run.clone())).await;
+    assert_eq!((s, &b["attached_to"]), (201, &Value::Null), "{b}");
+    let run_id = b["id"].as_str().unwrap().to_owned();
+    // A repeat is the same run.
+    let (s, again) = call(&app, "POST", "/hub/runs", Some(&hub), Some(run)).await;
+    assert_eq!((s, &again["id"]), (200, &json!(run_id)));
+    // The watch lost FF13 and asks the hub's run.
+    let (_, near) = call(&app, "GET", "/api/v1/runs/match?started_at=1795150002", Some(&watch), None).await;
+    assert_eq!(near["runs"][0]["duration_ds"], 280);
+    // Its record, 3 s off, without a curve: the hub's attaches.
+    let id = pull_domain::new_id();
+    let (s, _) = call(&app, "POST", "/api/v1/shots", Some(&watch), Some(json!({"id": id, "source": "phone", "ended": "auto", "duration_ds": 280, "started_at": 1795150003}))).await;
+    assert_eq!(s, 201);
+    let (_, c) = call(&app, "GET", &format!("/api/v1/shots/{id}/curve"), Some(&watch), None).await;
+    assert_eq!((&c["from"], &c["samples_received"]), (&json!("hub"), &json!(270)), "{c}");
+    // The owner stays the owner: yield, source and device are the watch's.
+    let (_, shot) = call(&app, "GET", &format!("/api/v1/shots/{id}"), Some(&watch), None).await;
+    assert_eq!(shot["source"], "phone");
+    assert!(shot["yield_dg"].is_null());
+    // The owner's own curve, more complete, replaces it; a worse one doesn't.
+    let (worse, wt) = curve(200, 280);
+    let (_, p) = call(&app, "PATCH", &format!("/api/v1/shots/{id}"), Some(&watch), Some(json!({"samples": worse, "samples_total": wt}))).await;
+    assert_eq!(p["samples_ignored"], false);
+    let (_, c) = call(&app, "GET", &format!("/api/v1/shots/{id}/curve"), Some(&watch), None).await;
+    assert_eq!(c["from"], "hub");
+    let (better, bt) = curve(279, 280);
+    call(&app, "PATCH", &format!("/api/v1/shots/{id}"), Some(&watch), Some(json!({"samples": better, "samples_total": bt}))).await;
+    let (_, c) = call(&app, "GET", &format!("/api/v1/shots/{id}/curve"), Some(&watch), None).await;
+    assert_eq!((&c["from"], &c["samples_received"]), (&json!("owner"), &json!(279)));
+    // Attached runs aren't offered again.
+    let (_, near) = call(&app, "GET", "/api/v1/runs/match?started_at=1795150002", Some(&watch), None).await;
+    assert_eq!(near["runs"], json!([]));
+}
+
+/// The record first, the run later; a run that fits two shots waits; a bad
+/// curve is ignored, never a 400.
+#[tokio::test]
+async fn a_late_run_attaches_and_ambiguity_waits() {
+    let (app, pull) = setup().await;
+    let (_, hub) = pull.create_hub("kitchen", 3600, "").await.unwrap();
+    let (_, ipad) = pull.create_device(pull_service::DeviceKind::Phone, "iPad").await.unwrap();
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let a = pull_domain::new_id();
+    call(&app, "POST", "/api/v1/shots", Some(&ipad), Some(json!({"id": a, "source": "phone", "ended": "auto", "duration_ds": 300, "started_at": 1795160000}))).await;
+    let (samples, total) = curve(280, 290);
+    let (_, b) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-1", "started_at": 1795160001, "duration_ds": 300, "samples": samples, "samples_total": total}))).await;
+    assert_eq!(b["attached_to"], json!(a));
+    // Two shots of the same length at the same time: nothing attaches.
+    for t in [&ipad, &phone] {
+        call(&app, "POST", "/api/v1/shots", Some(t), Some(json!({"id": pull_domain::new_id(), "source": "phone", "ended": "manual", "duration_ds": 250, "started_at": 1795170000}))).await;
+    }
+    let (_, b) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-2", "started_at": 1795170000, "duration_ds": 250, "samples": samples, "samples_total": total}))).await;
+    assert_eq!(b["attached_to"], Value::Null);
+    // A bad curve: 200, ignored, nothing kept.
+    let (s, b) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-3", "duration_ds": 250, "samples": [[0, 0]], "samples_total": 1}))).await;
+    assert_eq!((s, &b["samples_ignored"]), (200, &json!(true)), "{b}");
+    assert_eq!(call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"duration_ds": 250}))).await.0, 400);
+    // Only hubs post runs.
+    assert_eq!(call(&app, "POST", "/hub/runs", Some(&phone), Some(json!({"run_id": "x", "duration_ds": 1}))).await.0, 401);
+}
+
+#[tokio::test]
+async fn a_device_says_what_it_is() {
+    let (app, pull) = setup().await;
+    let (code, _) = pull.new_pairing_code().await.unwrap();
+    assert_eq!(call(&app, "POST", "/api/v1/pair", None, Some(json!({"code": code, "platform": "toaster"}))).await.0, 400);
+    let (s, b) = call(&app, "POST", "/api/v1/pair", None, Some(json!({"code": code, "name": "Wrist", "platform": "watch"}))).await;
+    assert_eq!((s, &b["platform"]), (201, &json!("watch")));
+    let (_, list) = call(&app, "GET", "/api/v1/devices", Some(b["token"].as_str().unwrap()), None).await;
+    assert!(list["devices"].as_array().unwrap().iter().any(|d| d["name"] == "Wrist" && d["platform"] == "watch"), "{list}");
+}

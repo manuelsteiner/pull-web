@@ -20,6 +20,7 @@ ids 15 characters `[a-z0-9]`.
 | `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive: the bag's own window, else its degree's from Settings; null with neither). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. Also `last_shot_ds`: the duration (0.1 s, as in `POST /hub/shots`) of the bag's latest shot from any source (hub, phone, typed in), deleted ones skipped; null without one. The done screen compares against it. **Added 29 Nov:** `machine.care`, when a backflush is due: `{"backflush": {"due", "unit", "since", "left", "every", "last_at"}, "detergent": {…}}`. `unit` is `shots` or `days` (one per machine); `since` is the shots or local days since the last one, `left` what remains (0 when due), `every` the interval, `last_at` the last one (unix s, null if none was logged: counted from when tracking began). Backflush counts from the last backflush or detergent backflush, detergent from the last detergent backflush; a flush resets neither. A kind without an interval is left out. Shots change it, so `version` changes after each shot. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). **Added 28 Nov:** optional `pre_brew` `{"in": 1.5, "out": 3.0}` (seconds: pump on, then the pause, as the server last read the machine's pre-brewing; left out when off). Stored on the shot (`pre_brew` in the phone API, `pre_brew_s` in MCP). Each part 0–60 s; a malformed one is logged and dropped, never a 400 (the queue would lose the shot). `duration_ds` is unchanged (pre-brewing included). **Added 29 Nov:** optional `boiler` `{"current": 92.5, "target": 93.0}` (°C, the Micra's coffee boiler at the pull: its last reading from at most 30 s before, machine on; either part may be null), stored on the shot (`boiler` in the phone API, `boiler_c` in MCP, "Boiler 92.5 °C (target 93.0)" on the shot page); a malformed one is logged and dropped, never a 400. Unknown fields in the body are ignored (never a 400). |
+| `POST /hub/runs` | **Added 30 Nov (watch and iPad).** A run the hub saw but didn't start (an app started it and saves the record): `{"run_id": "<1–40 chars, unique per hub, e.g. r-<build>-<boot>-<seq>>", "started_at": unix\|null, "duration_ds": n, "yield_dg": n\|null, "ended": "auto"\|"manual"\|null, "samples": [[t_ds, w_dg], …], "samples_total": n}`, samples as in `PATCH /hub/shots`. `201 {"id", "attached_to": shot id\|null, "samples_ignored": false}`; the same `run_id` again: `200` with the stored run. A curve that doesn't parse (or none): `200 {"id": null, "attached_to": null, "samples_ignored": true}`, nothing kept, never a 400. `400` only for a missing `run_id` or `duration_ds`; `429` above 120 runs an hour. Other `ended` values are dropped (logged). See [Curves from a hub that only watched](#curves-from-a-hub-that-only-watched). |
 | `POST /hub/care` | **Added 29 Nov.** A cleaning run the hub finished, on its machine: `{"id": "<15 chars [a-z0-9]>", "kind": "flush" \| "backflush" \| "detergent", "at": unix\|null, "cycles": n\|null, "duration_s": n\|null}`. `backflush` is with water, `detergent` a detergent backflush. Idempotent per id like shots: `201 {"id", "created": true}`, `200 {"id", "created": false}` for this hub's id again, `409` for an id another device used or a hub without a machine, `400` for a malformed body (logged with its reason). `at` null or before 2020: the server's time; at most ten minutes ahead. |
 | `PATCH /hub/shots/{id}` | `bean_id` and/or `yield_dg`; `200 {"id", "bean_missing"}`, `400`, `404` when the id is not one this hub saved (`device_id`). **Weight curve (27 Nov):** `samples: [[t_ds, w_dg], …]` (ShotStopper shot clock in 0.1 s, weight in 0.1 g signed, pre-tare samples dropped, ~10 Hz, 2–3000 samples, `t` non-decreasing and at most duration + 10 s, `w` −100.0…2000.0 g) and `samples_total` (samples the ShotStopper produced, ≥ the count sent). The hub sends it as its own queued PATCH after the POST; `POST /hub/shots` takes the same fields. A stored curve replaces the old one. A bad curve is never a 400 (the queue would drop the op): the answer gets `"samples_ignored": true` and the shot is unchanged; a good one `"samples_ignored": false`; no `samples`, no field. |
 | `GET /hub/events` | `retry: 3000`, `event: state` + `{"version"}` on change, `: ping` after 15 s idle, ends after 10 minutes. Event-driven instead of a 1 s poll. |
@@ -233,15 +234,26 @@ machine), `stats:read`, `logs:read`, `firmware:read|upload|serve`.
 - `401` with `{"error": "unauthorized"}`; a revoked device gets the same.
 
 ```
-POST /api/v1/login           {"username": "…", "password": "…", "name": "iPhone", "app_version": "0.1.0"}
-→ 201 {"device_id", "name", "token"}
-POST /api/v1/pair            {"code": "4K7Q-9MXD", "name": "Phone", "app_version": "0.1.0"}
-→ 201 {"device_id": "p8d2…", "token": "…40 chars, shown once…"}
+POST /api/v1/login           {"username": "…", "password": "…", "name": "iPhone", "app_version": "0.1.0", "platform": "iphone"}
+→ 201 {"device_id", "name", "platform", "token"}
+POST /api/v1/pair            {"code": "4K7Q-9MXD", "name": "Phone", "app_version": "0.1.0", "platform": "watch"}
+→ 201 {"device_id": "p8d2…", "name", "platform", "token": "…40 chars, shown once…"}
 GET  /api/v1/me              → {"device_id", "kind": "phone", "name", "server_time"}
 ```
 
 Pairing codes are made in the web UI (Devices page, shown as a QR code
 `pull://pair?host=…&code=…`), single use, 5 minutes.
+
+**Watch and iPad (30 Nov):** every install is its own device (kind
+`phone`) with its own token, so `device_id` on shots, the change feed and
+the pick say which one did what. `platform` (optional: `iphone`, `watch`,
+`ipad`; anything else is a `400` before a device is made) is stored and
+listed in `GET /devices` and Settings → Apple devices. A watch pairs through
+its iPhone: the iPhone makes a code (`POST /api/v1/pairing-codes`) and hands
+it over WatchConnectivity. Shots from any of them keep `source: "phone"`
+(started in the app). All of them may read the BLE token
+(`GET /machines/{id}/ble-token`) and pre-brewing (`GET` and `PUT
+/machines/{id}/pre-extraction`).
 
 As built (26 Nov): Settings → Pair a phone. `host` is the base URL the
 browser used (URL-encoded, with scheme). Codes are 8 characters from
@@ -376,7 +388,14 @@ PATCH /api/v1/shots/{id}                                   edits
 DELETE /api/v1/shots/{id}                                  soft delete
 GET   /api/v1/shots/match?duration_ds=286&started_at=1795150000&window_s=5   find a hub-saved shot (below)
 POST  /api/v1/shots/manual                                 typed in on the web (a lost paddle shot); device_id null
+GET   /api/v1/runs/match?started_at=1795150000&window_s=5   hub runs not yet attached (below)
 ```
+
+**Curves from the app (30 Nov):** `POST` and `PATCH /api/v1/shots/{id}`
+take `samples` and `samples_total` like the hub's shots, only on shots
+that device saved. The answer gets `"samples_ignored": true` for a curve
+that doesn't parse or another device's shot, `false` when it was taken;
+no `samples`, no field. Never a 400 for the curve.
 
 A shot:
 
@@ -488,6 +507,38 @@ request does not set, and never replaces a grind or dose typed by hand
 (decided, Q13). Only the hub's own correction (its done-screen bean swipe,
 `PATCH /hub/shots/{id}`) re-applies the new bean's defaults to fields
 nobody typed.
+
+### Curves from a hub that only watched
+
+Whoever starts a shot owns it and saves the record. When the watch started
+it and slept, the hub (connected for the whole run) still has the curve.
+It sends it with `POST /hub/runs`, without a record, and the server
+attaches it to the owner's record:
+
+- **Matching:** an espresso shot, not deleted, saved by an app (device kind
+  `phone`), with the identical `duration_ds` and `started_at` within ±5 s
+  of the run's. Without a hub clock (`started_at` null), the shot's start
+  lies within the 120 s before the run arrived.
+- **Only one fit:** a run attaches only when exactly one shot fits;
+  otherwise it waits. Pending runs are tried again whenever an app saves a
+  shot (`POST /api/v1/shots`), and kept 14 days.
+- **Which curve wins:** the shot keeps the curve that lost fewer samples
+  (`samples_total − received`); on a tie the one already there stays. An
+  owner's curve sent later replaces the hub's only when it lost fewer.
+- **The owner stays the owner:** a run never creates a shot and never
+  changes yield, rating, bean, source or device. `GET
+  /api/v1/shots/{id}/curve` says where the curve came from: `"from":
+  "owner" | "hub"`. Attaching emits `shot.changed` and a `brew` upsert in
+  the change feed.
+- **A watch that slept past FF13** asks for the hub's run to fill its
+  record, then saves it with that duration (and the run attaches):
+
+```
+GET /api/v1/runs/match?started_at=1795150000&window_s=5
+→ 200 {"runs": [{"id", "hub_id", "started_at", "duration_ds", "yield_dg", "ended", "samples_received", "samples_total"}]}
+```
+
+Only runs not yet attached; API keys need `shots:read`.
 
 ### Machine care (built 29 Nov)
 
@@ -639,7 +690,7 @@ GET    /time-zones                [{name, city, region}]
 GET    /machines                  phone only (assistant tokens: 403): [{id, name, model, serial, has_ble_token, token_set_at}], never the token
 POST   /machines                  {name, model, serial, ble_token} → 201; PATCH /machines/{id} same fields, ble_token null clears; DELETE → 204
 GET    /machines/{id}/ble-token   phone only: {id, ble_token, token_set_at}, Cache-Control: no-store; the app fetches it after sign-in
-GET    /shots/{id}/curve          {samples, samples_received, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow (g/s), flow: [[t_ds, g/s]…] smoothed}; 404 without a curve
+GET    /shots/{id}/curve          {samples, samples_received, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow (g/s), flow: [[t_ds, g/s]…] smoothed, from: owner|hub}; 404 without a curve
 GET    /stats?days=90             every bag: summary, coffee_g, shots per week (month past 26 weeks), shots by hour, rating and flow by days off roast, flow over the weight curves, per-bag lines; no days = all
 GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot)
 ```
