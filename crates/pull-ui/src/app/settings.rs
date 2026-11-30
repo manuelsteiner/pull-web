@@ -158,17 +158,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>icon(name: "shots") "Beans and prep"</h2></div>
                 <ul class="list">
                     <li>
-                        <a href="/settings/grinders">
-                            <span class="what"><span>"Grinders"</span>
-                                <span class="secondary">(grinder_summary.clone())</span>
+                        <a href="/settings/roast">
+                            <span class="what"><span>"Resting windows"</span>
+                                <span class="secondary">(rest_summary.clone())</span>
                             </span>
                             icon(name: "next")
                         </a>
                     </li>
                     <li>
-                        <a href="/settings/roast">
-                            <span class="what"><span>"Resting windows"</span>
-                                <span class="secondary">(rest_summary.clone())</span>
+                        <a href="/settings/grinders">
+                            <span class="what"><span>"Grinders"</span>
+                                <span class="secondary">(grinder_summary.clone())</span>
                             </span>
                             icon(name: "next")
                         </a>
