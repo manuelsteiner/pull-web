@@ -84,6 +84,12 @@ async fn compare_chart(cx: &Cx, title: &'static str, unit: &'static str, a: Seri
     })
 }
 
+/// The Difference column, read left to right: from this shot to the other
+/// (other − this). This 36.0 g, other 38.5 g → "+2.5 g".
+fn difference(this: f64, other: f64, unit: &str, digits: usize) -> String {
+    signed(other - this, unit, digits)
+}
+
 fn signed(v: f64, unit: &str, digits: usize) -> String {
     if v.abs() < 0.5 * 10f64.powi(-(digits as i32)) {
         return "same".into();
@@ -139,7 +145,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         if va.is_none() && vb.is_none() {
             return;
         }
-        let d = match (va, vb) { (Some(x), Some(y)) => signed(x - y, unit, digits), _ => String::new() };
+        let d = match (va, vb) { (Some(x), Some(y)) => difference(x, y, unit, digits), _ => String::new() };
         rows.push((label, va.map(fmt).unwrap_or_else(|| "–".into()), vb.map(fmt).unwrap_or_else(|| "–".into()), d));
     };
     let secs = |v: f64| format!("{v:.1} s");
@@ -263,4 +269,16 @@ fn grind_on(s: &pull_store::Brew, with_grinder: bool) -> Vec<pull_store::PrepSte
     }
     let setting = if with_grinder { s.grinder_name.clone().unwrap_or_else(|| "no grinder".into()) } else { String::new() };
     vec![pull_store::PrepStep { tool_id: String::new(), name: s.grind.clone(), setting }]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn difference_reads_from_this_to_the_other() {
+        assert_eq!(difference(36.0, 38.5, "g", 1), "+2.5 g");
+        assert_eq!(difference(38.5, 36.0, "g", 1), "−2.5 g");
+        assert_eq!(difference(29.0, 29.04, "s", 1), "same");
+    }
 }

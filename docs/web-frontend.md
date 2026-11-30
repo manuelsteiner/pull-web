@@ -51,6 +51,11 @@ looking at it. It replaces the PocketBase admin UI.
 - **Add a shot by hand**: for the case nobody saved (a paddle shot while
   the hub was unplugged): time, yield, bean, and the usual fields.
 - **Delete** with undo (soft delete, 10 s toast).
+- **Compare** (built 29 Nov): this shot against another, weight and flow
+  overlaid, then a table of the numbers (This, Other, Difference) and a
+  Setup list for the words (puck prep, grinder, grind, pre-brew, bean).
+  The Difference reads left to right, from this shot to the other: other
+  minus this (this 36.0 g, other 38.5 g → "+2.5 g"); "same" when equal.
 
 ### 3. Hubs and devices
 
