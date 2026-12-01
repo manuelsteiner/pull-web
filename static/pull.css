@@ -265,7 +265,11 @@ ul.list .icon:first-child { color: var(--muted); }
 .bean .meta { font-size: var(--fs-secondary); color: var(--muted); }
 .bean .meta.dim { color: var(--dim); }
 .bean.archived { opacity: 0.55; }
+.bean .img .new-pill { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 4px 9px; border-radius: 999px; font-size: var(--fs-tag); letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; color: var(--text); background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+.bean .new-tag { display: none; }
 @media (max-width: 599px) {
+  .bean .img .new-pill { display: none; }
+  .bean .new-tag { display: block; }
   .beans { grid-template-columns: 1fr; gap: 10px; }
   .bean { flex-direction: row; align-items: center; gap: 12px; padding: 10px; }
   .bean .img { width: 72px; height: 72px; aspect-ratio: auto; margin: 0; flex: none; border-radius: 10px; }
