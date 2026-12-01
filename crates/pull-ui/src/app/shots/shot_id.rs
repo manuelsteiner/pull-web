@@ -154,11 +154,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .unwrap_or_default();
     let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
     let prep = s.prep();
-    // Compare with the previous shot of the same bean, else pick one.
-    let previous = match &s.bean_id {
-        Some(b) => p.shots(&pull_store::ShotQuery { bean_id: Some(b.clone()), before: Some((s.when(), s.id.clone())), limit: 1 }).await?.into_iter().next(),
+    // Compare opens on the shot before this one (of the same bean when it
+    // has one, else any); the comparison's "Another shot" picks a different
+    // one. With no earlier shot, Compare opens the choice.
+    let before = Some((s.when(), s.id.clone()));
+    let mut previous = match &s.bean_id {
+        Some(b) => p.shots(&pull_store::ShotQuery { bean_id: Some(b.clone()), before: before.clone(), limit: 1 }).await?.into_iter().next(),
         None => None,
     };
+    if previous.is_none() {
+        previous = p.shots(&pull_store::ShotQuery { bean_id: None, before, limit: 1 }).await?.into_iter().next();
+    }
     let compare_href = match &previous {
         Some(prev) => format!("/shots/{id}/compare/{}", prev.id),
         None => format!("/shots/{id}/compare"),
@@ -169,7 +175,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="page-head">
                 <span class="tag">(&when)</span>
                 <div class="head-actions">
-                    <a class="pill keep-label" href=(&compare_href) data-sheet-url=(format!("/shots/{id}/compare"))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
+                    <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
                     <a class="pill keep-label" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
                 </div>
             </div>
