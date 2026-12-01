@@ -26,7 +26,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let msg = query_params::<Msg>(cx)?.clone();
     let q = query_params::<NewQuery>(cx)?.clone();
     let tz = p.local_tz().await;
-    let beans = p.beans(Some(false)).await?;
+    let beans = p.beans_in_order(Some(false), &tz).await?;
     // The bag asked for, else the one of the last shot, else the newest bag.
     let last = p.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 1 }).await?.into_iter().next();
     // Grinder and puck prep as a new shot gets them: the last shot's grinder

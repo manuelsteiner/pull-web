@@ -31,7 +31,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Ok(h) => h,
         Err(_) => return Err(topcoat::router::error::not_found().into()),
     };
-    let beans = p.beans(Some(false)).await?;
+    let beans = p.beans_in_order(Some(false), &p.local_tz().await).await?;
     let msg = query_params::<Msg>(cx)?.clone();
     let token = query_params::<TokenQuery>(cx)?.clone().token.and_then(|k| take_token(&k));
     let online = p.hub_online(&id);

@@ -23,7 +23,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Ok(s) if s.deleted_at.is_none() => s,
         _ => return Err(topcoat::router::error::not_found().into()),
     };
-    let beans = p.beans(None).await?;
+    let beans = p.beans_in_order(None, &p.local_tz().await).await?;
     let msg = query_params::<Msg>(cx)?.clone();
     let rating = s.rating.unwrap_or(0);
     let tools = p.prep_tools().await?;

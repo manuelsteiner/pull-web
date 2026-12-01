@@ -32,7 +32,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some(b) => p.bean(b).await.ok(),
         None => None,
     };
-    let beans = p.beans(None).await?;
+    let beans = p.beans_in_order(None, &tz).await?;
     let today = tz.day(pull_service::now());
     // Group by local day.
     let mut days: Vec<(i64, Vec<pull_store::Brew>)> = Vec::new();

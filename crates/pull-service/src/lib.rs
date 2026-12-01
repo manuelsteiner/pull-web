@@ -279,6 +279,15 @@ impl Pull {
         Ok(self.0.store.beans(archived).await?)
     }
 
+    /// Bags in the Beans list's order ([`pull_domain::lineup`]): open ones
+    /// by last pull, then up next by readiness, then finished ones.
+    pub async fn beans_in_order(&self, archived: Option<bool>, tz: &pull_domain::tz::Tz) -> Result<Vec<Bean>> {
+        let mut v = self.beans(archived).await?;
+        let today = tz.day(now());
+        pull_domain::lineup::sort(&mut v, |b| lineup_bag(b, today));
+        Ok(v)
+    }
+
     pub async fn bean(&self, id: &str) -> Result<Bean> {
         Ok(self.0.store.bean(id).await?)
     }
@@ -755,5 +764,19 @@ impl Pull {
 
     pub async fn rotate_token(&self, id: &str) -> Result<String> {
         Ok(self.0.store.rotate_token(id).await?)
+    }
+}
+
+/// What [`pull_domain::lineup`] needs of a bag, `today` as days since 1970.
+pub fn lineup_bag(b: &Bean, today: i64) -> pull_domain::lineup::Bag<'_> {
+    let days = b.row.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today));
+    pull_domain::lineup::Bag {
+        archived: b.row.archived_at.is_some(),
+        shots: b.shots,
+        last_pulled_at: b.last_pulled_at,
+        rest: b.rest_window.zip(days).map(|(w, d)| pull_domain::roast::rest(w, d)),
+        roast_date: b.row.roast_date.as_deref(),
+        created_at: b.row.created_at,
+        name: &b.row.name,
     }
 }
