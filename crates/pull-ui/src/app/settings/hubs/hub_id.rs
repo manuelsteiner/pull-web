@@ -167,12 +167,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <section class="card hub-logs">
                 <div class="section-head"><h2>"Logs"</h2>
                     <div class="head-actions">
+                        // The main action first, the destructive one last, as in every row.
+                        <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
                         if !logs.is_empty() {
                             <form method="post" action=(format!("{}/logs-clear", here(&id)))>
-                                <button class="pill small danger" type="submit">"Delete all"</button>
+                                <button class="pill small danger" type="submit">icon(name: "trash") "Delete all"</button>
                             </form>
                         }
-                        <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
                     </div>
                 </div>
                 <p class="help">"A log covers the hub's current session: each sleep starts a new one. After a crash the hub sends its last lines by itself."</p>
