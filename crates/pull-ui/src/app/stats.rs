@@ -207,7 +207,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="empty">
                     drop_icon(class: "drop faint")
                     <p>"No shots in the last " (range_label.to_lowercase()) "."</p>
-                    <a class="pill" href="/stats?range=all">"Show all"</a>
+                    <a class="pill" href="/stats?range=all">icon(name: "down") "Show all"</a>
                 </div>
             } else {
                 <div class="kpis">

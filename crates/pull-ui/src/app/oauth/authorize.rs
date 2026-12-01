@@ -11,7 +11,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::{app::login::signin_head, ui::{guard, pull}};
+use crate::{app::login::signin_head, ui::{guard, icon, pull}};
 
 #[query_params(error = bad_request)]
 #[derive(Clone, Default)]
@@ -86,7 +86,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="form">
                         <h1>"Can't connect"</h1>
                         <p class="notice amber" role="alert">(m)</p>
-                        <a class="pill" href="/">"Back to PULL"</a>
+                        <a class="pill" href="/">icon(name: "back") "Back to PULL"</a>
                     </div>
                 } else {
                     <form class="form" method="post" action=(href!(decide))>
@@ -103,8 +103,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <input type="hidden" name=(*k) value=(v)>
                         }
                         <div class="actions">
-                            <button class="pill" type="submit" name="decision" value="deny">"Cancel"</button>
-                            <button class="pill main" type="submit" name="decision" value="allow">"Allow"</button>
+                            <button class="pill" type="submit" name="decision" value="deny">icon(name: "close") "Cancel"</button>
+                            <button class="pill main" type="submit" name="decision" value="allow">icon(name: "check") "Allow"</button>
                         </div>
                     </form>
                 }

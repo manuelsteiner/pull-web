@@ -80,8 +80,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <textarea id="note" name="note" maxlength="2000">(&s.note)</textarea>
                 </div>
                 <div class="actions">
-                    <button class="pill main" type="submit">"Save"</button>
-                    <a class="pill" href=(format!("/shots/{id}"))>"Cancel"</a>
+                    <button class="pill main" type="submit">icon(name: "check") "Save"</button>
+                    <a class="pill" href=(format!("/shots/{id}"))>icon(name: "close") "Cancel"</a>
                     <button class="pill danger push-end" type="submit" formaction=(format!("/shots/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                 </div>
             </form>

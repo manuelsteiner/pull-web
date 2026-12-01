@@ -76,7 +76,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <textarea id="note" name="note" maxlength="2000"></textarea>
                 </div>
                 <span class="help">"Left empty, target and dose come from the last bag of the same coffee, else 36 g and 18 g."</span>
-                <div class="actions"><button class="pill main" type="submit">"Add bag"</button><a class="pill" href="/">"Cancel"</a></div>
+                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add bag"</button><a class="pill" href="/">icon(name: "close") "Cancel"</a></div>
             </form>
         </main>
     })

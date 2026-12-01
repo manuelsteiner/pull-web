@@ -2,6 +2,8 @@
 (function () {
   var root = document.documentElement;
   var CHECK = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7"/></svg>';
+  var CLOSE = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+  var TRASH = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></svg>';
   var DOWN = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>';
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   var phone = window.matchMedia("(max-width: 599px)");
@@ -265,7 +267,7 @@
     askDlg.setAttribute("aria-labelledby", "ask-q");
     askDlg.setAttribute("aria-describedby", "ask-d");
     askDlg.innerHTML = '<form method="dialog"><h2 id="ask-q"></h2><p id="ask-d" class="secondary"></p>' +
-      '<div class="actions"><button class="pill ask-no" value="cancel">Cancel</button><button class="pill ask-ok" value="ok"></button></div></form>';
+      '<div class="actions"><button class="pill ask-no" value="cancel">' + CLOSE + 'Cancel</button><button class="pill ask-ok" value="ok"></button></div></form>';
     askDlg.addEventListener("click", function (e) { if (e.target === askDlg) askDlg.close("cancel"); });
     document.body.appendChild(askDlg);
     return askDlg;
@@ -283,7 +285,8 @@
     d.querySelector("#ask-d").hidden = !v("_confirm_detail");
     var ok = d.querySelector(".ask-ok");
     ok.className = "pill ask-ok " + kind;
-    ok.textContent = v("_confirm_ok") || "Confirm";
+    // What can't be undone gets the bin, the rest a check, like the page's own buttons.
+    ok.innerHTML = (kind === "danger" ? TRASH : CHECK) + esc(v("_confirm_ok") || "Confirm");
     var submitter = e.submitter && e.submitter.form === f ? e.submitter : null;
     d.returnValue = "";
     d.onclose = function () {
@@ -971,7 +974,7 @@ var Sheet = (function () {
     var doneBtn = document.createElement("button");
     doneBtn.type = "button";
     doneBtn.className = "pill main";
-    doneBtn.textContent = "Done";
+    doneBtn.innerHTML = CHECK + "Done";
     doneBtn.addEventListener("click", function () { Sheet.close(); });
     var acts = tok.querySelector(".actions");
     if (acts) acts.appendChild(doneBtn);

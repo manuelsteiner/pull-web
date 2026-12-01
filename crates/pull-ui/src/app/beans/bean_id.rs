@@ -53,7 +53,7 @@ pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, t
             }
         </div>
         if has_bag {
-            <button class="pill small" type="button" data-play="">"Play"</button>
+            <button class="pill small" type="button" data-play="">icon(name: "play") "Play"</button>
         }
     })
 }

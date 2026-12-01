@@ -9,7 +9,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::{app::{Msg, login::signin_head}, ui::{back, notices, password_input, pull, user_error}};
+use crate::{app::{Msg, login::signin_head}, ui::{back, icon, notices, password_input, pull, user_error}};
 
 #[page]
 pub async fn page(cx: &Cx) -> Result<impl View> {
@@ -33,7 +33,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         password_input(id: "password", name: "password", autocomplete: "new-password", min: Some(8))
                         <span class="help">"At least 8 characters. Passkeys and Pocket ID come later."</span>
                     </div>
-                    <button class="pill main" type="submit">"Continue"</button>
+                    <button class="pill main" type="submit">icon(name: "next") "Continue"</button>
                 </form>
             </div>
         </main>

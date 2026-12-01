@@ -143,7 +143,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </span>
                         </label>
                     </fieldset>
-                    <noscript><button class="pill small" type="submit">"Pick"</button></noscript>
+                    <noscript><button class="pill small" type="submit">icon(name: "check") "Pick"</button></noscript>
                 </form>
             </section>
 
@@ -159,7 +159,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <option value=(&m.id) selected=(h.machine_id.as_deref() == Some(m.id.as_str())) data-secondary=(m.model.clone())>(&m.name)</option>
                             }
                         </select>
-                        <noscript><button class="pill small" type="submit">"Save"</button></noscript>
+                        <noscript><button class="pill small" type="submit">icon(name: "check") "Save"</button></noscript>
                     </form>
                 </section>
             }
@@ -168,7 +168,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>"Logs"</h2>
                     <div class="head-actions">
                         // The main action first, the destructive one last, as in every row.
-                        <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">"Get logs"</button></form>
+                        <form method="post" action=(format!("{}/logs-request", here(&id)))><button class="pill small" type="submit">icon(name: "download") "Get logs"</button></form>
                         if !logs.is_empty() {
                             <form method="post" action=(format!("{}/logs-clear", here(&id)))>
                                 <button class="pill small danger" type="submit">icon(name: "trash") "Delete all"</button>
@@ -217,7 +217,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         zone_select(id: "zone", name: "zone", selected: zone.clone())
                         <span class="help">"The hub's clock; it follows summer time on its own."</span>
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                 </form>
             </section>
 

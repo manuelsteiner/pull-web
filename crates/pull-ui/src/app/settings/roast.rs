@@ -48,13 +48,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <span class="secondary">"days"</span>
                         }
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                 </form>
                 // The suggestion only where it says something: when a value differs.
                 if !is_default {
                     <form method="post" action="/settings/roast/reset" class="rest-reset">
                         <span class="help">"Suggested: light 10–21, medium 7–14, dark 3–10 days."</span>
-                        <button class="pill small" type="submit">"Reset to suggested"</button>
+                        <button class="pill small" type="submit">icon(name: "refresh") "Reset to suggested"</button>
                     </form>
                 }
             </section>

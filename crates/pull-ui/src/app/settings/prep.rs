@@ -67,7 +67,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             <label for=(format!("o-{}", t.id))>"Note"</label>
                                             <input id=(format!("o-{}", t.id)) name="note" maxlength="200" value=(&t.note)>
                                         </div>
-                                        <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                                     </form>
                                     <div class="actions">
                                         <form method="post" action="/settings/prep/archive">
@@ -112,7 +112,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input id="t-note" name="note" maxlength="200">
                         <span class="help">"Leave the setting empty for steps like WDT or a puck screen."</span>
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Add tool"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add tool"</button></div>
                 </form>
             </details>
         </main>

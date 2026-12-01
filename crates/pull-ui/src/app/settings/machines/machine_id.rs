@@ -126,7 +126,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <section class="card machine-now">
                     <div class="section-head">
                         <h2>icon(name: "machine") "On the machine"</h2>
-                        <form method="post" action=(format!("{}/lm-refresh", here(&id)))><button class="pill small" type="submit">"Read again"</button></form>
+                        <form method="post" action=(format!("{}/lm-refresh", here(&id)))><button class="pill small" type="submit">icon(name: "refresh") "Read again"</button></form>
                     </div>
                     if offline {
                         <p class="calm">"The " (&m.name) " is off. Its settings show when it's on." if let Some(t) = cv_at { " Last read " (seen(Some(t)).0.trim_start_matches("seen ").to_owned()) "." }</p>
@@ -143,10 +143,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <form method="post" action=(format!("{}/power", here(&id))) class="lm-row">
                             if on {
                                 <input type="hidden" name="on" value="false">
-                                <button class="pill small" type="submit">"Switch to standby"</button>
+                                <button class="pill small" type="submit">icon(name: "power") "Switch to standby"</button>
                             } else {
                                 <input type="hidden" name="on" value="true">
-                                <button class="pill small main" type="submit">"Switch on"</button>
+                                <button class="pill small main" type="submit">icon(name: "power") "Switch on"</button>
                             }
                         </form>
                     }
@@ -160,7 +160,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <label for="coffee-t">"Coffee boiler"</label>
                                 <div class="inline-set">
                                     <div class="with-unit short"><input id="coffee-t" name="target" type="number" inputmode="decimal" step=(coffee_step.to_string()) min=(coffee_lo.to_string()) max=(coffee_hi.to_string()) value=(&coffee_target)><span class="u">"°C"</span></div>
-                                    <button class="pill main" type="submit">"Set"</button>
+                                    <button class="pill main" type="submit">icon(name: "check") "Set"</button>
                                 </div>
                                 <span class="help">(format!("{coffee_lo:.0}–{coffee_hi:.0} °C"))</span>
                             </div>
@@ -184,7 +184,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             }
                                         </fieldset>
                                     }
-                                    <button class="pill main" type="submit">"Set"</button>
+                                    <button class="pill main" type="submit">icon(name: "check") "Set"</button>
                                 </div>
                             </fieldset>
                         </form>
@@ -207,7 +207,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 password_input(id: "lm-pass", name: "password", autocomplete: "new-password", min: None)
                             </div>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "link") "Connect"</button></div>
                     </form>
                 } else if let Some(cur) = &mode {
                     <form class="form pre-form" method="post" action=(format!("{}/pre", here(&id)))>
@@ -238,7 +238,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <span class="help">"Line pressure soaks the puck this long before the pump starts."</span>
                                 </div>
                             </div>
-                            <div class="actions"><button class="pill main" type="submit">"Set on the machine"</button></div>
+                            <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Set on the machine"</button></div>
                         </fieldset>
                     </form>
                 } else if offline {
@@ -253,7 +253,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <fieldset class="plain row" disabled=(offline)>
                                 <span><b>"Plumbed in"</b> <span class="secondary">(if pl { " · yes" } else { " · no, water tank" })</span><br><span class="help">"Pre-infusion needs the water line."</span></span>
                                 <input type="hidden" name="on" value=(if pl { "false" } else { "true" })>
-                                <button class="pill small" type="submit">(if pl { "Switch off" } else { "Switch on" })</button>
+                                <button class="pill small" type="submit">icon(name: "power") (if pl { "Switch off" } else { "Switch on" })</button>
                             </fieldset>
                         </form>
                     }
@@ -280,7 +280,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         </select>
                                     </div>
                                 </div>
-                                <div class="actions"><button class="pill main" type="submit">"Save standby"</button></div>
+                                <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save standby"</button></div>
                             </fieldset>
                         </form>
                     }
@@ -289,7 +289,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <fieldset class="plain row" disabled=(offline)>
                                 <span><b>"Early start"</b> <span class="secondary">(if e { " · on" } else { " · off" })</span><br><span class="help">"Heats up ahead of a wake-up time so it's ready on the minute."</span></span>
                                 <input type="hidden" name="on" value=(if e { "false" } else { "true" })>
-                                <button class="pill small" type="submit">(if e { "Turn off" } else { "Turn on" })</button>
+                                <button class="pill small" type="submit">icon(name: "power") (if e { "Turn off" } else { "Turn on" })</button>
                             </fieldset>
                         </form>
                     }
@@ -327,7 +327,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         if w["steam_supported"] == true {
                                             <label class="check"><input type="checkbox" name="steam" value="true"><span>"Steam boiler on too"</span></label>
                                         }
-                                        <div class="actions"><button class="pill main" type="submit">"Add"</button></div>
+                                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add"</button></div>
                                     </form>
                                 </details>
                             }
@@ -362,7 +362,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="serial">"Serial number"</label>
                         <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                 </form>
                     </details>
                     <form method="post" action=(format!("{}/remove", here(&id)))>
@@ -393,7 +393,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <fieldset class="plain row" disabled=(offline || !on)>
                             <span><b>"Backflush program"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
                                 <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
-                            <button class="pill small" type="submit">"Start"</button>
+                            <button class="pill small" type="submit">icon(name: "play") "Start"</button>
                         </fieldset>
                     </form>
                 }
@@ -409,7 +409,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <form method="post" action=(format!("{}/care-kind", here(&id)))>
                                         <input type="hidden" name="entry" value=(&e.id)>
                                         <input type="hidden" name="kind" value="detergent">
-                                        <button class="pill small" type="submit" title="The machine's program ran with detergent">"Was detergent"</button>
+                                        <button class="pill small" type="submit" title="The machine's program ran with detergent">icon(name: "check") "Was detergent"</button>
                                     </form>
                                 }
                                 <form method="post" action=(format!("{}/care-delete", here(&id)))>
@@ -440,7 +440,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <label for="care-note">"Note"</label>
                             <input id="care-note" name="note" maxlength="500" placeholder="New filter cartridge">
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Log"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Log"</button></div>
                     </form>
                 </details>
                 <details class="add">
@@ -464,7 +464,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </div>
                         </div>
                         <span class="help">"Home defaults: 20 and 60 shots, or 7 and 21 days. Switching the unit with the numbers unchanged takes that unit's defaults. Empty: not tracked."</span>
-                        <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                     </form>
                 </details>
                 </div>
@@ -484,23 +484,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if lm_err.as_deref() == Some("policy") {
                         <form method="post" action=(format!("{}/lm-policy", here(&id))) class="lm-row">
                             ask(q: "Accept La Marzocco's privacy policy?", detail: "Only the required policy for this account. The optional profiling and marketing consents stay off.", ok: "Accept", kind: "main")
-                            <button class="pill small main" type="submit">"Accept La Marzocco's privacy policy"</button>
+                            <button class="pill small main" type="submit">icon(name: "check") "Accept La Marzocco's privacy policy"</button>
                         </form>
                     }
                     <div class="button-row lm-row">
                         <details class="add">
-                            <summary class="pill small">"Change login"</summary>
+                            <summary class="pill small">icon(name: "edit") "Change login"</summary>
                             <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
                                 <div class="field-row two">
                                     <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
                                     <div class="field"><label for="lm-pass2">"Password"</label>password_input(id: "lm-pass2", name: "password", autocomplete: "new-password", min: None)</div>
                                 </div>
-                                <div class="actions"><button class="pill main" type="submit">"Connect"</button></div>
+                                <div class="actions"><button class="pill main" type="submit">icon(name: "link") "Connect"</button></div>
                             </form>
                         </details>
                         <form method="post" action=(format!("{}/lm-remove", here(&id)))>
                             ask(q: "Remove the La Marzocco login?", detail: "The hub and the app can't change machine settings through the cloud until it's added again.", ok: "Remove login", kind: "danger")
-                            <button class="pill small danger" type="submit">"Remove login"</button>
+                            <button class="pill small danger" type="submit">icon(name: "trash") "Remove login"</button>
                         </form>
                     </div>
                 </section>
@@ -520,13 +520,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             ble_token_input(id: "ble_token", required: true)
                             <span class="help">"Paste the 64 characters. It isn't shown again; the hub picks it up within seconds."</span>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Save token"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save token"</button></div>
                     </form>
                 </details>
                 if has_token {
                     <form method="post" action=(format!("{}/clear-token", here(&id)))>
                         ask(q: "Remove the BLE token?", detail: "The hub and the app can't talk to the machine until it's added again.", ok: "Remove token", kind: "danger")
-                        <button class="pill small danger" type="submit">"Remove token"</button>
+                        <button class="pill small danger" type="submit">icon(name: "trash") "Remove token"</button>
                     </form>
                 }
                 </div>

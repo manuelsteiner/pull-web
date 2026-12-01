@@ -53,7 +53,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <section class="card">
                 <div class="section-head"><h2>icon(name: "lock") "Password"</h2></div>
                 <details class="add">
-                    <summary class="pill small">"Change password"</summary>
+                    <summary class="pill small">icon(name: "lock") "Change password"</summary>
                     <form class="form" method="post" action="/account/password">
                         <input type="text" name="username" autocomplete="username" value=(&user) hidden="">
                         <div class="field">
@@ -65,7 +65,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             password_input(id: "new_password", name: "new_password", autocomplete: "new-password", min: Some(8))
                             <span class="help">"At least 8 characters. Other browsers are signed out."</span>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Change password"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "lock") "Change password"</button></div>
                     </form>
                 </details>
             </section>
@@ -100,7 +100,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <input id="passkey-name" name="name" required="" maxlength="60" placeholder="iPhone">
                             </div>
                             <p class="notice amber" role="alert" hidden=""></p>
-                            <div class="actions"><button class="pill main" type="submit">"Create passkey"</button></div>
+                            <div class="actions"><button class="pill main" type="submit">icon(name: "key") "Create passkey"</button></div>
                         </form>
                     </details>
                 } else {
@@ -136,7 +136,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <a class="pill small" href="/oidc/start?link=1">icon(name: "link") "Link a " (&o.label) " account"</a>
                         <form method="post" action="/oidc/remove">
                             ask(q: "Remove single sign-on?", detail: "Every linked account is unlinked, and its sign-in button goes away.", ok: "Remove single sign-on", kind: "danger")
-                            <button class="pill small danger" type="submit">"Remove"</button>
+                            <button class="pill small danger" type="submit">icon(name: "trash") "Remove"</button>
                         </form>
                     </div>
                 } else {
@@ -164,7 +164,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             password_input(id: "client_secret", name: "client_secret", autocomplete: "off", min: None)
                             <span class="help">(if oidc.as_ref().is_some_and(|o| o.client_secret.is_some()) { "Leave empty to keep the saved secret." } else { "Empty for a public client (PKCE)." })</span>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                     </form>
                 </details>
             </section>
@@ -187,7 +187,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 if others > 0 {
                     <form method="post" action="/account/sign-out-others" class="signout">
                         ask(q: "Sign out every other browser?", detail: "They have to sign in again. This browser stays signed in.", ok: "Sign out the others", kind: "danger")
-                        <button class="pill small danger" type="submit">"Sign out the other " (others) (if others == 1 { " browser" } else { " browsers" })</button>
+                        <button class="pill small danger" type="submit">icon(name: "signout") "Sign out the other " (others) (if others == 1 { " browser" } else { " browsers" })</button>
                     </form>
                 }
                 <p class="help card-foot">"Phones and assistants have their own tokens, in Settings."</p>

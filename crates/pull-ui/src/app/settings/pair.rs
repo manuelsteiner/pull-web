@@ -51,7 +51,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <p class="notice green" role="status" hidden="">icon(name: "check") "Paired. The phone is listed in Settings."</p>
                 }
-                <div class="actions"><a class="pill small" href="/settings">"Done"</a></div>
+                <div class="actions"><a class="pill small" href="/settings">icon(name: "check") "Done"</a></div>
             </section>
         </main>
     })

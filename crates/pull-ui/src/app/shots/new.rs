@@ -101,7 +101,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <label for="note">"Note"</label>
                     <textarea id="note" name="note" maxlength="2000" placeholder="Sour, a touch finer next time"></textarea>
                 </div>
-                <div class="actions"><button class="pill main" type="submit">"Add shot"</button><a class="pill" href="/shots">"Cancel"</a></div>
+                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add shot"</button><a class="pill" href="/shots">icon(name: "close") "Cancel"</a></div>
             </form>
         </main>
     })

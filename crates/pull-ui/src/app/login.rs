@@ -59,7 +59,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if let Some(n) = &next {
                         <input type="hidden" name="next" value=(n)>
                     }
-                    <button class="pill main" type="submit">"Sign in"</button>
+                    <button class="pill main" type="submit">icon(name: "signin") "Sign in"</button>
                     if passkey || sso.is_some() {
                         <div class="or"><span>"or"</span></div>
                     }

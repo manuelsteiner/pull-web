@@ -117,7 +117,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <form method="post" action="/settings/firmware/stop">
                                 ask(q: format!("Stop serving /{}/?", f.channel), detail: "Devices there find no update until you upload one.", ok: "Stop serving", kind: "main")
                                 <input type="hidden" name="channel" value=(&f.channel)>
-                                <button class="pill small" type="submit">"Stop serving"</button>
+                                <button class="pill small" type="submit">icon(name: "stop") "Stop serving"</button>
                             </form>
                         </div>
                     } else {
@@ -162,7 +162,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <input id="ch-name" name="name" required="" maxlength="24" placeholder="beta" autocapitalize="off" autocomplete="off" spellcheck="false">
                         <span class="help">"Lowercase letters, digits and dashes."</span>
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Add channel"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add channel"</button></div>
                 </form>
             </details>
             </div><div class="col-b">
@@ -207,7 +207,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             ask(q: format!("Serve {} from /{}/?", r.version, ch), detail: "Devices there install it at their next check.", ok: "Serve", kind: "main")
                                             <input type="hidden" name="channel" value=(&ch)>
                                             <input type="hidden" name="release" value=(&r.id)>
-                                            <button class="pill small" type="submit">"Serve from /" (&ch) "/"</button>
+                                            <button class="pill small" type="submit">icon(name: "check") "Serve from /" (&ch) "/"</button>
                                         </form>
                                     }
                                     if fw.served_by(&r.id).is_empty() {

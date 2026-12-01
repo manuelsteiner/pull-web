@@ -59,7 +59,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             <label for=(format!("o-{}", g.id))>"Note"</label>
                                             <input id=(format!("o-{}", g.id)) name="note" maxlength="500" value=(&g.note)>
                                         </div>
-                                        <div class="actions"><button class="pill main" type="submit">"Save"</button></div>
+                                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                                     </form>
                                     <div class="actions">
                                         if g.archived_at.is_none() && !g.default_for_new {
@@ -102,7 +102,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="g-note">"Note"</label>
                         <input id="g-note" name="note" maxlength="500">
                     </div>
-                    <div class="actions"><button class="pill main" type="submit">"Add grinder"</button></div>
+                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add grinder"</button></div>
                 </form>
             </details>
         </main>

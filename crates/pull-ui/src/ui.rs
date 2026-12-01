@@ -306,6 +306,14 @@ pub fn icon_paths(name: &str) -> &'static str {
         "key" => r#"<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5 19 4M16 7l2.5 2.5M14 9l2 2"/>"#,
         "link" => r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#,
         "photo" => r#"<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><circle cx="12" cy="12.5" r="3.2"/><path d="M8.5 6l1.5-2h4l1.5 2"/>"#,
+        "upload" => r#"<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 19.5h14"/>"#,
+        "power" => r#"<path d="M12 4v7"/><path d="M7.5 7a7 7 0 1 0 9 0"/>"#,
+        "play" => r#"<path d="M8 5.5v13l10.5-6.5z"/>"#,
+        "stop" => r#"<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>"#,
+        "undo" => r#"<path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/>"#,
+        "signin" => r#"<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l4 4-4 4M4 12h10"/>"#,
+        // Read again, reset: the same turn-around arrows as a new bag.
+        "refresh" => r#"<path d="M5 12a7 7 0 0 1 12-4.9M19 12a7 7 0 0 1-12 4.9"/><path d="M17.5 3.5v4h-4M6.5 20.5v-4h4"/>"#,
         "copy" => r#"<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/>"#,
         _ => "",
     }

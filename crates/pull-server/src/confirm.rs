@@ -57,13 +57,15 @@ pub async fn step(req: Request, next: Next) -> Response {
     Html(format!(
         r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark light"><title>PULL</title><link rel="stylesheet" href="{css}"><script src="{theme}"></script></head>
 <body class="bare"><main id="main" class="confirm-page"><section class="card confirm-card" role="alertdialog" aria-labelledby="cq" aria-describedby="cd"><h1 id="cq">{q}</h1><p id="cd" class="secondary">{detail}</p>
-<form method="post" action="{action}">{hidden}<input type="hidden" name="confirm" value="yes"><div class="actions"><button class="pill {kind}" type="submit" autofocus>{ok}</button><a class="pill" href="{back}">Cancel</a></div></form></section></main></body></html>"#,
+<form method="post" action="{action}">{hidden}<input type="hidden" name="confirm" value="yes"><div class="actions"><button class="pill {kind}" type="submit" autofocus>{ok_icon}{ok}</button><a class="pill" href="{back}">{close_icon}Cancel</a></div></form></section></main></body></html>"#,
         css = pull_ui::app::css_url(),
         theme = pull_ui::app::theme_url(),
         q = esc(q),
         detail = esc(detail),
         action = esc(action),
         ok = esc(ok),
+        ok_icon = svg(if kind == "danger" { "trash" } else { "check" }),
+        close_icon = svg("close"),
         back = esc(&back),
     ))
     .into_response()
@@ -78,4 +80,9 @@ mod tests {
         assert_eq!(super::back_from(Some("pull.example"), Some("https://pull.example//evil.example")), "/");
         assert_eq!(super::back_from(Some("pull.example"), None), "/");
     }
+}
+
+/// One of the UI's line icons, as the pages draw it.
+fn svg(name: &str) -> String {
+    format!(r#"<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{}</svg>"#, pull_ui::ui::icon_paths(name))
 }

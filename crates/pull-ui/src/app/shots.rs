@@ -71,7 +71,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
                             }
                         </select>
-                        <noscript><button class="pill small" type="submit">"Filter"</button></noscript>
+                        <noscript><button class="pill small" type="submit">icon(name: "search") "Filter"</button></noscript>
                     </form>
                     <a class="pill main" href=(new_href) aria-label="Add a shot">icon(name: "plus") <span class="lbl">"Add shot"</span></a>
                 </div>
@@ -144,7 +144,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             }
             </div>
             if let Some(n) = &next {
-                <p class="more"><a class="pill" href=(format!("?before={}{}", n, f.bean.as_ref().map(|b| format!("&bean={b}")).unwrap_or_default()))>"Older shots"</a></p>
+                <p class="more"><a class="pill" href=(format!("?before={}{}", n, f.bean.as_ref().map(|b| format!("&bean={b}")).unwrap_or_default()))>icon(name: "down") "Older shots"</a></p>
             }
         </main>
     })

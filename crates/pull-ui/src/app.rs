@@ -129,7 +129,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                         <form method="post" action="/undo">
                             <input type="hidden" name="id" value=(&t.id)>
                             <input type="hidden" name="back" value=(&path)>
-                            <button class="undo-btn" type="submit">"Undo"</button>
+                            <button class="undo-btn" type="submit">icon(name: "undo") "Undo"</button>
                         </form>
                     </div>
                 }

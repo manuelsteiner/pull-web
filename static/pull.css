@@ -919,7 +919,7 @@ dialog.ask .actions { justify-content: flex-end; }
               box-shadow: var(--float-shadow); font-size: var(--fs-secondary); animation: toast-in 260ms var(--ease-standard); }
 .undo-toast > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .undo-toast form { display: contents; }
-.undo-btn { flex: none; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px; background: rgb(127 127 127 / 0.16); color: inherit;
+.undo-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px; background: rgb(127 127 127 / 0.16); color: inherit;
             font: inherit; font-weight: 600; cursor: pointer; }
 .undo-btn:hover, .undo-btn:focus-visible { background: rgb(127 127 127 / 0.3); outline: none; }
 .undo-toast.out { opacity: 0; transition: opacity 220ms var(--ease-css); }
@@ -1122,3 +1122,11 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 .with-unit.short input { padding-right: 40px; }
 .rest-reset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--divider); }
 .rest-reset .help { flex: 1 1 220px; margin: 0; }
+.undo-btn .icon { width: 16px; height: 16px; }
+/* Phone form rows: Save, Cancel and a third action with their icons fit
+   one line at 390 px. */
+@media (max-width: 599px) {
+  .actions { gap: 8px; }
+  .actions .pill { padding: 0 12px; gap: 6px; }
+  .actions .pill.main { padding: 0 14px; }
+}

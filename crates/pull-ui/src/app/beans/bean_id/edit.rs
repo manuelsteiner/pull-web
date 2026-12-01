@@ -87,12 +87,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <textarea id="note" name="note" maxlength="2000">(&r.note)</textarea>
                         </div>
                         <div class="actions sticky-save">
-                            <button class="pill main" type="submit">"Save"</button>
-                            <a class="pill" href=(view_path(&id))>"Cancel"</a>
+                            <button class="pill main" type="submit">icon(name: "check") "Save"</button>
+                            <a class="pill" href=(view_path(&id))>icon(name: "close") "Cancel"</a>
                             if shots == 0 {
                                 <button class="pill danger push-end" type="submit" formaction=(format!("/beans/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                             } else {
-                                <button class="pill push-end" type="submit" name="archived" value="1" formaction=(format!("/beans/{id}/archive")) formnovalidate="" title="A bag with shots stays in the history: finishing hides it from the list and the hub">icon(name: "archive") "Finish bag"</button>
+                                <button class="pill push-end" type="submit" name="archived" value="1" formaction=(format!("/beans/{id}/archive")) formnovalidate="" title="A bag with shots stays in the history: finishing hides it from the list and the hub">icon(name: "archive") "Finish"</button>
                             }
                         </div>
                     </form>
@@ -127,7 +127,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span>"Drop the cutout here or " <b>"choose a file"</b></span>
                                 <span class="help">"PNG or WebP with transparency."</span>
                             </label>
-                            <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                            <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
                         </form>
                             </details>
                         } else {
@@ -138,7 +138,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span>"Drop the cutout here or " <b>"choose a file"</b></span>
                                 <span class="help">"PNG or WebP with transparency."</span>
                             </label>
-                            <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                            <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
                         </form>
                         }
                         hub_preview(name: r.name.clone(), origin: r.origin.clone(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
@@ -170,7 +170,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     <span>"Drop photos here or " <b>"choose files"</b></span>
                                     <span class="help">"JPEG, PNG or WebP, up to 10 MB each. The first is the cover."</span>
                                 </label>
-                                <noscript><button class="pill small" type="submit">"Upload"</button></noscript>
+                                <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
                             </form>
                         }
                     </section>

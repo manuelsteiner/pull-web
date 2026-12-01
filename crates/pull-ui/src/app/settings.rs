@@ -124,7 +124,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label class="visually-hidden" for="zone">"Time zone"</label>
                         zone_select(id: "zone", name: "zone", selected: zone.clone())
                     </div>
-                    <noscript><button class="pill" type="submit">"Save"</button></noscript>
+                    <noscript><button class="pill" type="submit">icon(name: "check") "Save"</button></noscript>
                 </form>
                 <div class="setting sep">
                     <div class="what"><span>"Appearance"</span><span class="secondary">"For this browser."</span></div>
@@ -171,7 +171,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <label for="hub-zone">"Time zone"</label>
                             zone_select(id: "hub-zone", name: "zone", selected: zone.clone())
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Add hub"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add hub"</button></div>
                     </form>
                 </details>
             </section>
@@ -218,7 +218,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             crate::ui::ble_token_input(id: "m-token", required: false)
                             <span class="help">"From Apollo 2's lmtoken. Only the hub and the app get it; it changes only when the machine is paired again. Can be added later."</span>
                         </div>
-                        <div class="actions"><button class="pill main" type="submit">"Add machine"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add machine"</button></div>
                     </form>
                 </details>
             </section>
@@ -298,7 +298,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="actions top-gap">
                     <button class="pill small" type="button" data-push-toggle="" hidden="">icon(name: "plus") "Turn on here"</button>
                     if !push_subs.is_empty() {
-                        <form method="post" action="/push/test"><button class="pill small" type="submit">"Send a test"</button></form>
+                        <form method="post" action="/push/test"><button class="pill small" type="submit">icon(name: "bell") "Send a test"</button></form>
                     }
                 </div>
                 <p class="help" data-push-ios="" hidden="">"On iPhone: Share → Add to Home Screen, open PULL from there, then turn notifications on."</p>
@@ -364,7 +364,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <label class="check"><input type="checkbox" name=(format!("grant:{name}")) value="1"><span class="scope"><span>(what)</span><code class="dim">(name)</code></span></label>
                             }
                         </fieldset>
-                        <div class="actions"><button class="pill main" type="submit">"Make key"</button></div>
+                        <div class="actions"><button class="pill main" type="submit">icon(name: "key") "Make key"</button></div>
                     </form>
                 </details>
             </section>
