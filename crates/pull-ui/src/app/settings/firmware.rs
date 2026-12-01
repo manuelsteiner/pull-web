@@ -105,15 +105,24 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="secondary"><span class=(fetch_line(c).1)></span> (fetch_line(c).0)</div>
                             if let Some(n) = &r.notes { <p class="notes">(n)</p> }
                         </div>
-                        <div class="fw-actions">
-                            if f.channel.starts_with("hub/") && r.build > stable_build {
+                        if f.channel.starts_with("hub/") && r.build > stable_build {
+                            <div class="fw-actions">
                                 <form method="post" action="/settings/firmware/serve">
                                     ask(q: format!("Release {} to stable?", r.version), detail: "Every hub on stable installs it the next time it sleeps.", ok: "Release", kind: "main")
                                     <input type="hidden" name="channel" value="hub">
                                     <input type="hidden" name="release" value=(&r.id)>
                                     <button class="pill small main" type="submit">icon(name: "check") "Release to stable"</button>
                                 </form>
-                            }
+                            </div>
+                        }
+                        // The usual order: the main action first, the one that
+                        // takes something away last. Stopping keeps the release
+                        // (Stored versions serves it again), so it stays neutral.
+                        <div class="button-row">
+                            <details class="add" data-sheet=(format!("Upload to /{}/", f.channel))>
+                                <summary class="pill small">icon(name: "upload") "Upload newer"</summary>
+                                upload_zone(channel: f.channel.clone())
+                            </details>
                             <form method="post" action="/settings/firmware/stop">
                                 ask(q: format!("Stop serving /{}/?", f.channel), detail: "Devices there find no update until you upload one.", ok: "Stop serving", kind: "main")
                                 <input type="hidden" name="channel" value=(&f.channel)>
@@ -124,13 +133,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <p class="secondary">"Nothing yet. " (&f.who)</p>
                         upload_zone(channel: f.channel.clone())
                     }
+                    // What deletes: its own row, last.
                     <div class="button-row">
-                    if fw.serving(&f.channel).is_some() {
-                        <details class="add">
-                            <summary class="pill small">icon(name: "plus") "Upload a newer version"</summary>
-                            upload_zone(channel: f.channel.clone())
-                        </details>
-                    }
                     if let (Some((_, cur)), true) = (fw.serving(&f.channel), fw.older_than_served(&f.channel).len() >= 2) {
                         <form method="post" action="/settings/firmware/clear-older">
                             ask(
