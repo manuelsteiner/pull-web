@@ -793,8 +793,11 @@
   function remembered() { try { return sessionStorage.getItem("pull-settings-section"); } catch (e) { return null; } }
   var current = location.hash.slice(1);
   current = aliases[current] || current;
+  // Firmware is its own page in the slot on wide screens: an old
+  // #firmware / #maintenance link goes there.
+  if (wide.matches && current === "firmware") { location.replace("/settings/firmware"); return; }
   if (!known(current)) current = aliases[remembered()] || remembered();
-  if (!known(current)) current = groups[0].id;
+  if (!known(current) || current === "firmware") current = groups[0].id;
   function show() {
     groups.forEach(function (g) { g.hidden = wide.matches && g.id !== current; });
     links.forEach(function (a) {
@@ -805,7 +808,7 @@
   }
   links.forEach(function (a) {
     a.addEventListener("click", function (e) {
-      if (!wide.matches) return;
+      if (!wide.matches || !a.hash) return;
       e.preventDefault();
       current = a.hash.slice(1);
       try { sessionStorage.setItem("pull-settings-section", current); } catch (x) {}
@@ -817,6 +820,7 @@
   window.addEventListener("hashchange", function () {
     var h = location.hash.slice(1);
     h = aliases[h] || h;
+    if (wide.matches && h === "firmware") { location.assign("/settings/firmware"); return; }
     if (known(h)) { current = h; show(); }
   });
   if (wide.addEventListener) wide.addEventListener("change", show);

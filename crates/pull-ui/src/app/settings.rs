@@ -52,7 +52,8 @@ async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
         <div class=(if label.is_some() { "settings-shell has-crumb" } else { "settings-shell" })>
             <nav class="settings-nav" aria-label="Settings sections">
                 for (id, l) in SECTIONS {
-                    <a href=(format!("/settings#{id}")) class=(if cur == Some(id) { "on" } else { "" }) aria-current=((cur == Some(id)).then_some("true"))>(l)</a>
+                    // Firmware is a page of its own: the nav opens it in the slot.
+                    <a href=(if id == "firmware" { "/settings/firmware".to_owned() } else { format!("/settings#{id}") }) class=(if cur == Some(id) { "on" } else { "" }) aria-current=((cur == Some(id)).then_some("true"))>(l)</a>
                 }
             </nav>
             <div class="settings-slot">
@@ -370,11 +371,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
 
             </div>
-            <div class="sgroup" id="firmware">
+            // On wide screens the nav opens /settings/firmware itself; this
+            // row is the phone's (and no-JS) way there.
+            <div class="sgroup phone-only" id="firmware">
             <span id="maintenance"></span>
             <h2 class="group">"Firmware"</h2>
             <section class="card">
-                <div class="section-head"><h2>icon(name: "chip") "Firmware"</h2></div>
                 <ul class="list">
                     <li>
                         <a href="/settings/firmware">
