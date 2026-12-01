@@ -218,7 +218,8 @@ key (name, the scopes ticked, optional expiry; shown once, stored hashed).
 Each route and each MCP tool checks its scope, not the kind of key. Scopes
 (`pull_domain::scopes`): `beans:read|write`, `shots:read|write`,
 `hubs:read|write`, `machine:read`, `machine:write` (switches the real
-machine), `stats:read`, `logs:read`, `firmware:read|upload|serve`.
+machine), `stats:read`, `logs:read`, `logs:request` (asks a hub for its
+log, like "Get logs"; built 1 Dec), `firmware:read|upload|serve`.
 
 - Phones stay devices with the app's full rights; they alone read the BLE
   token. Hubs keep their own tokens and API. No scope ever reads the BLE
@@ -586,7 +587,7 @@ from its bean. With one pick, the hub's bean and the target in FF11 always
 belong to the bean a phone start will save.
 
 ```
-GET  /api/v1/hubs              [{"id", "name", "online", "last_seen_at", "version", "tz",
+GET  /api/v1/hubs              [{"id", "name", "online", "last_seen_at", "version", "tz", "logs_wanted",
                                  "pick": {"bean_id", "target_g", "at", "by", "seen_at"}}]
 PUT  /api/v1/hubs/{id}/pick    {"bean_id": "h7a2…"}  → 200 {"pick": {…, "seen_at": null}}
 DELETE /api/v1/hubs/{id}/pick
@@ -632,6 +633,25 @@ ShotStopper change:
 
 The picker sheet's green check keeps its meaning ("the server stored it");
 the "Setting 40 g…" step covers the hub. Q22 in open-questions.md.
+
+### Hub logs (built 1 Dec)
+
+```
+GET  /api/v1/hubs/{id}/logs           logs:read     {"logs": [{"id", "reason", "build", "uptime_ms", "size", "created_at", "seen_at"}]}, newest first
+GET  /api/v1/hubs/{id}/logs/{log}     logs:read     one upload, the same fields plus "text"
+POST /api/v1/hubs/{id}/logs-request   logs:request  202 {"hub_id", "requested_at", "already_open"}
+```
+
+- `logs-request` is the hub page's "Get logs" for scripts: it sets the
+  hub's `logs_wanted` (unix s), the hub sees it in its next `/hub/state`
+  (at once over `/hub/events` when awake, else at its next wake) and
+  uploads its current log; the upload clears it. While a request is open,
+  asking again changes nothing and answers its time with
+  `"already_open": true`. Unknown hub `404`.
+- A script finds the hub's id in `GET /api/v1/hubs` (`hubs:read`), whose
+  `logs_wanted` shows an open request (`null` when none).
+- Reading a log doesn't mark a crash seen; that's for the person opening
+  it on the web.
 
 ### Change feed
 

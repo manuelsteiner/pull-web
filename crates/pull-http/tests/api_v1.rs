@@ -430,3 +430,36 @@ async fn a_device_says_what_it_is() {
     let (_, list) = call(&app, "GET", "/api/v1/devices", Some(b["token"].as_str().unwrap()), None).await;
     assert!(list["devices"].as_array().unwrap().iter().any(|d| d["name"] == "Wrist" && d["platform"] == "watch"), "{list}");
 }
+
+/// "Get logs" from a script: `logs:request` sets the hub's request, a
+/// second call keeps the one open request, `logs:read` alone can't.
+#[tokio::test]
+async fn a_key_can_ask_a_hub_for_its_log() {
+    let (app, pull) = setup().await;
+    let (hub, _) = pull.create_hub("kitchen", 3600, "").await.unwrap();
+    let (_, asker) = pull.store().create_api_key("Logs", "hubs:read logs:request", None).await.unwrap();
+    let (_, reader) = pull.store().create_api_key("Reader", "logs:read", None).await.unwrap();
+    let path = format!("/api/v1/hubs/{}/logs-request", hub.id);
+
+    // The hub list gives the id a script needs, and no open request yet.
+    let (s, list) = call(&app, "GET", "/api/v1/hubs", Some(&asker), None).await;
+    assert_eq!(s, 200);
+    assert_eq!((list["hubs"][0]["id"].as_str(), &list["hubs"][0]["logs_wanted"]), (Some(hub.id.as_str()), &Value::Null));
+
+    let (s, e) = call(&app, "POST", &path, Some(&reader), None).await;
+    assert_eq!(s, 403);
+    assert!(e["message"].as_str().unwrap_or("").contains("logs:request"), "{e}");
+
+    let (s, r) = call(&app, "POST", &path, Some(&asker), None).await;
+    assert_eq!(s, 202, "{r}");
+    assert_eq!((r["hub_id"].as_str(), &r["already_open"]), (Some(hub.id.as_str()), &json!(false)));
+    let at = r["requested_at"].as_i64().unwrap();
+    assert_eq!(pull.store().hub(&hub.id).await.unwrap().logs_wanted, Some(at));
+
+    let (s, again) = call(&app, "POST", &path, Some(&asker), None).await;
+    assert_eq!((s, &again["requested_at"], &again["already_open"]), (202, &json!(at), &json!(true)));
+    let (_, list) = call(&app, "GET", "/api/v1/hubs", Some(&asker), None).await;
+    assert_eq!(list["hubs"][0]["logs_wanted"], json!(at));
+
+    assert_eq!(call(&app, "POST", "/api/v1/hubs/nope/logs-request", Some(&asker), None).await.0, 404);
+}

@@ -4,7 +4,7 @@
 
 /// Name, what it allows (as the key page says it), whether assistants get
 /// it by default.
-pub const SCOPES: [(&str, &str, bool); 13] = [
+pub const SCOPES: [(&str, &str, bool); 14] = [
     ("beans:read", "Read bags, roasters and photos", true),
     ("beans:write", "Add, change and delete bags, roasters and photos", true),
     ("shots:read", "Read shots and their weight curves", true),
@@ -15,6 +15,7 @@ pub const SCOPES: [(&str, &str, bool); 13] = [
     ("machine:write", "Switches the machine: power, steam, temperatures, pre-brewing, standby, schedule, backflush", true),
     ("stats:read", "Read the statistics", true),
     ("logs:read", "Read the logs hubs sent", true),
+    ("logs:request", "Ask a hub to send its log, like Get logs", true),
     ("firmware:read", "List uploaded firmware and what each channel serves", false),
     ("firmware:upload", "Upload signed firmware releases", false),
     ("firmware:serve", "Choose which release a channel serves (hubs install it)", false),
@@ -65,6 +66,7 @@ mod tests {
         assert!(has(&d, "machine:write") && !has(&d, "firmware:upload"));
         assert!(has("pull", "beans:read") && !has("pull", "firmware:read"));
         assert!(!is_scope("devices:all") && !is_scope("") && is_scope("logs:read"));
-        assert_eq!(all().count(), 13);
+        assert_eq!(all().count(), 14);
+        assert!(is_scope("logs:request") && has("pull", "logs:request"));
     }
 }

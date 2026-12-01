@@ -39,6 +39,7 @@ pub fn router() -> Router<Pull> {
         .route("/hubs/{id}/token", post(hub_token))
         .route("/hubs/{id}/pick", delete(clear_pick))
         .route("/hubs/{id}/logs", get(hub_logs))
+        .route("/hubs/{id}/logs-request", post(request_hub_logs))
         .route("/hubs/{id}/shots", delete(delete_hub_shots))
         .route("/hubs/{id}/logs/{log}", get(hub_log))
         .route("/devices", get(devices).post(create_device))
@@ -707,6 +708,22 @@ async fn hub_logs(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String
     pull.store().hub(&id).await.map_err(pull_service::Error::from)?;
     let logs = pull.store().hub_logs(&id).await.map_err(pull_service::Error::from)?;
     Ok(Json(json!({ "logs": logs.iter().map(log_json).collect::<Vec<_>>() })))
+}
+
+/// "Get logs" from a script (`logs:request`): the hub uploads its current
+/// log at its next `/hub/state` (at once over SSE when awake, else at its
+/// next wake). An open request stays the one open request: asking again
+/// keeps its time. `202 {"hub_id", "requested_at", "already_open"}`.
+async fn request_hub_logs(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Response, ApiError> {
+    let hub = pull.store().hub(&id).await.map_err(pull_service::Error::from)?;
+    let (at, open) = match hub.logs_wanted {
+        Some(at) => (at, true),
+        None => {
+            pull.want_hub_logs(&id).await?;
+            (pull.store().hub(&id).await.map_err(pull_service::Error::from)?.logs_wanted.unwrap_or_else(pull_service::now), false)
+        }
+    };
+    Ok((StatusCode::ACCEPTED, Json(json!({ "hub_id": id, "requested_at": at, "already_open": open }))).into_response())
 }
 
 /// One upload with its text (reading it doesn't mark a crash seen: that's

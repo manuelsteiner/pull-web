@@ -241,6 +241,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["hubs", _, "pick"], false) => Access::Scopes(&["hubs:write"]),
         (["hubs", _], false) if *method == Method::PATCH => Access::Scopes(&["hubs:write"]),
         (["hubs", _, "logs"] | ["hubs", _, "logs", _], true) => Access::Scopes(&["logs:read"]),
+        (["hubs", _, "logs-request"], false) => Access::Scopes(&["logs:request"]),
         (["hubs", _, "shots"], false) => Access::Scopes(&["shots:write"]),
         (["stats"] | ["stats", "beans", _], true) => Access::Scopes(&["stats:read"]),
         (["machines"] | ["machines", _, "settings"] | ["machines", _, "pre-extraction"], true) => Access::Scopes(&["machine:read"]),
@@ -495,7 +496,7 @@ async fn hubs(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, Ap
         };
         out.push(json!({
             "id": h.id, "name": h.name, "online": pull.hub_online(&h.id) || h.last_seen_at.is_some_and(|t| now() - t < 60),
-            "last_seen_at": h.last_seen_at, "version": h.version, "tz": h.tz,
+            "last_seen_at": h.last_seen_at, "version": h.version, "tz": h.tz, "logs_wanted": h.logs_wanted,
             "pick": h.pick_bean_id.as_ref().map(|b| json!({ "bean_id": b, "target_g": target, "at": h.pick_at, "by": h.pick_by, "seen_at": h.pick_seen_at })),
         }));
     }
