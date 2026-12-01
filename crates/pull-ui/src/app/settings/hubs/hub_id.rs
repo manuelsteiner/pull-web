@@ -75,7 +75,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="hub-hero-body">
                     <div class="hub-status">
                         if !seen_dot.is_empty() { <span class=(seen_dot)></span> }
-                        <span>(if online { "Online, listening".to_owned() } else { capitalize(&seen_text) })</span>
+                        <span>(if online { "Online".to_owned() } else { capitalize(&seen_text) })</span>
                     </div>
                     <div class="rows">
                         <div class="r"><span class="l">"Next bean"</span>
@@ -178,9 +178,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <p class="help">"A log covers the hub's current session: each sleep starts a new one. After a crash the hub sends its last lines by itself."</p>
                 if let Some(at) = h.logs_wanted {
                     if online {
-                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". It's awake, so this session's log arrives within seconds."</p>
+                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is online, so its log arrives within seconds."</p>
                     } else {
-                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is asleep: it answers when it next wakes, with the log of that new session. What it logged before sleeping is gone, so ask while it's awake."</p>
+                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is offline: it sends its log when it next wakes, the log of that new session. What it logged before sleeping is gone, so ask while it's online."</p>
                     }
                 } else if logs.is_empty() {
                     <p class="secondary">"No logs yet."</p>

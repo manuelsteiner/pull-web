@@ -149,8 +149,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span class="what"><span>(&h.name)</span>
                                     <span class="secondary">
                                         if !seen(h.last_seen_at).1.is_empty() { <span class=(seen(h.last_seen_at).1)></span> }
-                                        (seen(h.last_seen_at).0)
-                                        if *on { " · listening" }
+                                        // Online: the hub has its live connection open.
+                                        if *on { "Online" } else { (seen(h.last_seen_at).0) }
                                         if !h.tz_name.is_empty() { " · " (pull_domain::zone::city(&h.tz_name)) }
                                         if let Some(t) = crash { " · " <span class="badge amber">"Crashed " (crate::ui::hm(&tz, *t))</span> }
                                     </span>
