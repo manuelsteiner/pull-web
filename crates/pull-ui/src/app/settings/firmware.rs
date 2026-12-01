@@ -55,7 +55,7 @@ fn fetch_line(c: &pull_service::FirmwareChannel) -> (String, &'static str) {
             if let Some(d) = c.image_fetched_at {
                 s.push_str(&format!(" · downloaded {}", ago(d)));
             }
-            (s, if pull_service::now() - t < 86400 { "dot green" } else { "dot" })
+            (s, if pull_service::now() - t < 86400 { "dot green" } else { "dot grey" })
         }
     }
 }

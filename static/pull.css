@@ -234,6 +234,8 @@ ul.list .icon:first-child { color: var(--muted); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 99px; margin-right: 8px; vertical-align: 1px; }
 .dot.green { background: var(--green); }
 .dot.amber { background: var(--amber); }
+/* Past or inactive: a quiet grey, never an empty gap. */
+.dot.grey { background: var(--dim); }
 .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875rem; word-break: break-all; background: var(--input);
          border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
 .token-card { margin-bottom: 16px; }

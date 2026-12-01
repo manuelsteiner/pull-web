@@ -74,7 +74,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="hub-hero-body">
                     <div class="hub-status">
-                        if !seen_dot.is_empty() { <span class=(seen_dot)></span> }
+                        <span class=(if online { "dot green" } else { seen_dot })></span>
                         <span>(if online { "Online".to_owned() } else { capitalize(&seen_text) })</span>
                     </div>
                     <div class="rows">

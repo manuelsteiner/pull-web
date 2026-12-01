@@ -148,7 +148,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <a href=(format!("/settings/hubs/{}", h.id))>
                                 <span class="what"><span>(&h.name)</span>
                                     <span class="secondary">
-                                        if !seen(h.last_seen_at).1.is_empty() { <span class=(seen(h.last_seen_at).1)></span> }
+                                        <span class=(if *on { "dot green" } else { seen(h.last_seen_at).1 })></span>
                                         // Online: the hub has its live connection open.
                                         if *on { "Online" } else { (seen(h.last_seen_at).0) }
                                         if !h.tz_name.is_empty() { " · " (pull_domain::zone::city(&h.tz_name)) }

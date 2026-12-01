@@ -276,7 +276,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let rest_state: Option<(String, &'static str)> = b.rest_window.and_then(|w| {
         let d = r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
         let st = pull_domain::roast::rest(w, d);
-        let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot" };
+        let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot grey" };
         Some((st.label(), dot))
     });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();

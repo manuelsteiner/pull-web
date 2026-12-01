@@ -383,9 +383,10 @@ pub fn take_token(key: &str) -> Option<(String, String)> {
     Some((label, token))
 }
 
-/// "seen 3 min ago" and the dot class for it.
+/// "seen 3 min ago" and the dot class for it, the same meaning everywhere:
+/// green within the hour, grey within the day, amber after that or never.
 pub fn seen(t: Option<i64>) -> (String, &'static str) {
-    let Some(t) = t else { return ("never seen".into(), "") };
+    let Some(t) = t else { return ("never seen".into(), "dot amber") };
     let ago = pull_service::now() - t;
     let text = match ago {
         a if a < 90 => "seen just now".to_owned(),
@@ -394,7 +395,7 @@ pub fn seen(t: Option<i64>) -> (String, &'static str) {
         a if a < 2 * 86400 => "seen 1 day ago".to_owned(),
         a => format!("seen {} days ago", a / 86400),
     };
-    (text, if ago < 3600 { "dot green" } else if ago > 86400 { "dot amber" } else { "" })
+    (text, if ago < 3600 { "dot green" } else if ago > 86400 { "dot amber" } else { "dot grey" })
 }
 
 /// A one-time token card.
