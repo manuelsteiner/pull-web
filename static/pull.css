@@ -7,7 +7,7 @@
 :root {
   color-scheme: dark;
   --background: #000000; --text: #F2EEE7; --muted: #8C877F; --dim: #5F5C57;
-  --track: #1F1E1D; --hairline: #2E2D2B; --crema: #C9A97A; --green: #A9C9A4; --amber: #E3A65B;
+  --track: #1F1E1D; --hairline: #2E2D2B; --crema: #C9A97A; --green: #A9C9A4; --amber: #E3A65B; --dot-green: #4FA846;
   --dot-inactive: #3A3936; --card: #141413; --card-border: #2A2927; --sheet-edge: #211F1D;
   --divider: #1A1918; --toast-border: #2E3A2C; --amber-line: #4A3A26;
   --hover: color-mix(in srgb, var(--text) 5%, var(--card));
@@ -33,7 +33,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --background: #F4F1EA; --text: #1C1A17; --muted: #6B665E; --dim: #8F897F;
-  --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16;
+  --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
   --dot-inactive: #D2CCC1; --card: #FFFDF8; --card-border: #E3DDD2; --sheet-edge: #E3DDD2;
   --divider: #ECE7DE; --toast-border: #C9D8C5; --amber-line: #E8CFB3; --scrim: rgb(28 26 23 / 0.35);
   --shadow: 0 1px 2px rgb(28 26 23 / 0.06); --float-shadow: 0 10px 30px rgb(28 26 23 / 0.16);
@@ -42,7 +42,7 @@
   :root:not([data-theme="dark"]):not([data-theme="light"]) {
     color-scheme: light;
     --background: #F4F1EA; --text: #1C1A17; --muted: #6B665E; --dim: #8F897F;
-    --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16;
+    --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
     --dot-inactive: #D2CCC1; --card: #FFFDF8; --card-border: #E3DDD2; --sheet-edge: #E3DDD2;
     --divider: #ECE7DE; --toast-border: #C9D8C5; --amber-line: #E8CFB3; --scrim: rgb(28 26 23 / 0.35);
     --shadow: 0 1px 2px rgb(28 26 23 / 0.06); --float-shadow: 0 10px 30px rgb(28 26 23 / 0.16);
@@ -231,8 +231,11 @@ ul.list .icon:first-child { color: var(--muted); }
 .rows .r .l { color: var(--muted); flex: none; }
 .card.rows { padding-top: 6px; padding-bottom: 6px; }
 .note { white-space: pre-wrap; margin-top: 12px; line-height: 1.5; }
-.dot { display: inline-block; width: 7px; height: 7px; border-radius: 99px; margin-right: 8px; vertical-align: 1px; }
-.dot.green { background: var(--green); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 8px; vertical-align: 1px; }
+/* Status dots only: a stronger green than the text one, and darker (light
+   theme) or lighter-than-grey (dark) than amber, so the three differ in
+   lightness too, for colour-blind eyes. */
+.dot.green { background: var(--dot-green); }
 .dot.amber { background: var(--amber); }
 /* Past or inactive: a quiet grey, never an empty gap. */
 .dot.grey { background: var(--dim); }
