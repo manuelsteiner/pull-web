@@ -128,8 +128,8 @@ struct Inner {
     log_uploads: std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>,
 }
 
-/// A shot typed in on the web.
-#[derive(Debug, Clone, Default)]
+/// A shot entered by hand.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct HandShot {
     pub bean_id: Option<String>,
     pub started_at: i64,
@@ -138,6 +138,7 @@ pub struct HandShot {
     pub dose_dg: Option<i64>,
     pub grind: Option<String>,
     pub rating: Option<i64>,
+    #[serde(default)]
     pub note: String,
 }
 
@@ -603,6 +604,31 @@ impl Pull {
 
     /// A shot typed in by hand (no hub, no phone): when, how long, how much.
     pub async fn add_shot_by_hand(&self, s: HandShot) -> Result<Brew> {
+        let (_, shot) = self.save_hand_shot(s, pull_domain::new_id(), None).await?;
+        Ok(shot)
+    }
+
+    /// The app retries a manual entry with the same ID and paired device.
+    pub async fn add_app_shot_by_hand(&self, s: HandShot, id: String, device: String) -> Result<(bool, Brew)> {
+        if !pull_domain::is_id(&id) {
+            return Err(Error::Invalid("id must be 15 characters [a-z0-9].".into()));
+        }
+        if s.note.chars().count() > 2000 || s.grind.as_ref().is_some_and(|g| g.chars().count() > 40) {
+            return Err(Error::Invalid("Use up to 2000 characters for the note and 40 for the grind.".into()));
+        }
+        match self.shot(&id).await {
+            Ok(shot) if shot.source.is_none() && shot.device_id.as_deref() == Some(device.as_str()) => return Ok((false, shot)),
+            Ok(_) => return Err(Error::Conflict("Shot id already in use.".into())),
+            Err(Error::NotFound) => {}
+            Err(e) => return Err(e),
+        }
+        if let Some(bean) = &s.bean_id {
+            self.bean(bean).await?;
+        }
+        self.save_hand_shot(s, id, Some(device)).await
+    }
+
+    async fn save_hand_shot(&self, s: HandShot, id: String, device: Option<String>) -> Result<(bool, Brew)> {
         if s.duration_ds <= 0 || s.duration_ds > 6000 {
             return Err(Error::Invalid("The time is between 0.1 and 600 seconds.".into()));
         }
@@ -615,10 +641,9 @@ impl Pull {
         if s.started_at > now() + 300 {
             return Err(Error::Invalid("That's in the future.".into()));
         }
-        let id = pull_domain::new_id();
         let new = pull_store::NewBrew {
             id: id.clone(),
-            device_id: None,
+            device_id: device,
             started_at: Some(s.started_at),
             duration_ds: s.duration_ds,
             yield_dg: s.yield_dg,
@@ -633,9 +658,15 @@ impl Pull {
             pre_brew: None,
             boiler: None,
         };
-        self.0.store.create_brew(&new).await?;
-        self.emit(Event::ShotCreated(id.clone()));
-        self.shot(&id).await
+        let created = matches!(self.0.store.create_brew(&new).await?, pull_store::Created::New { .. });
+        if created {
+            self.emit(Event::ShotCreated(id.clone()));
+        }
+        let shot = self.shot(&id).await?;
+        if shot.source.is_some() {
+            return Err(Error::Conflict("Shot id already used for a recorded shot.".into()));
+        }
+        Ok((created, shot))
     }
 
     pub async fn edit_shot(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {

@@ -458,6 +458,15 @@ POST /api/v1/shots
 The phone may include `rating`, `grind`, `dose_dg` and `note` in the first
 upload, since it is the only writer. Later corrections go through `PATCH`.
 
+Paired apps can enter a shot by hand with `POST /api/v1/shots/manual`.
+Send a stable 15-character lowercase alphanumeric `id`, Unix `started_at`,
+and `duration_ds`. The `bean_id`, `yield_dg`, `dose_dg`, `grind`, `rating`,
+and `note` fields may be omitted. An omitted or null `bean_id` leaves the
+shot unassigned. Omitted dose and grind use the usual shot defaults. The response has the same fields as the shot detail, with
+`source: null` and `ended: "manual"`. It returns 201 on creation, 200
+for an ID already stored as a manual shot by the same device, and 409
+if a different device or a recorded shot already uses the ID.
+
 ### Puck prep (built 29 Nov)
 
 The owner's prep tools (a distributor with its setting, WDT, a tamper, a
@@ -510,9 +519,13 @@ Only espresso shots, not deleted, saved by a hub. Then the phone
 
 Edit (any subset; `null` clears; last write wins per field):
 
+`yield_dg` accepts an integer from 1 through 10000 decigrams or `null` to
+clear it. Omitting it leaves the saved yield alone. Shot edits require a
+paired app token or the `shots:write` API scope.
+
 ```json
 PATCH /api/v1/shots/k3v9q2m7x1a8b4c
-{"bean_id": "h7a2kq9x0m3b5c1", "dose_dg": 185, "grind": "2.4", "rating": 4, "note": "a bit sour"}
+{"bean_id": "h7a2kq9x0m3b5c1", "dose_dg": 185, "yield_dg": 365, "grind": "2.4", "rating": 4, "note": "a bit sour"}
 → 200 shot
 ```
 

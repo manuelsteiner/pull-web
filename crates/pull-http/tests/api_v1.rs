@@ -292,6 +292,70 @@ async fn stats_over_every_bag() {
 }
 
 #[tokio::test]
+async fn app_can_add_a_manual_shot_without_claiming_a_recorded_start() {
+    let (app, pull) = setup().await;
+    let (device, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let (_, other) = pull.create_device(pull_service::DeviceKind::Phone, "iPad").await.unwrap();
+    let (_, agent) = pull.store().create_api_key("Assistant", "pull", None).await.unwrap();
+    let (_, reader) = pull.store().create_api_key("Shot reader", "shots:read", None).await.unwrap();
+    let (_, writer) = pull.store().create_api_key("Shot writer", "shots:write", None).await.unwrap();
+    let (_, hub) = pull.create_hub_in("Kitchen", "Europe/Vienna").await.unwrap();
+    let id = pull_domain::new_id();
+    let path = "/api/v1/shots/manual";
+    let draft = json!({
+        "id": id, "bean_id": null, "started_at": pull_service::now() - 180,
+        "duration_ds": 283, "yield_dg": 364, "dose_dg": 180, "rating": 4,
+        "grind": "2.5", "note": "Try finer",
+    });
+    assert_eq!(call(&app, "POST", path, Some(&agent), Some(draft.clone())).await.0, 403);
+    assert_eq!(call(&app, "POST", path, Some(&writer), Some(draft.clone())).await.0, 403);
+    assert_eq!(call(&app, "POST", path, Some(&hub), Some(draft.clone())).await.0, 401);
+    assert_eq!(call(&app, "POST", path, None, Some(draft.clone())).await.0, 401);
+    let mut invalid = draft.clone();
+    invalid["duration_ds"] = json!(0);
+    assert_eq!(call(&app, "POST", path, Some(&phone), Some(invalid)).await.0, 400);
+
+    let (first, retry) = tokio::join!(
+        call(&app, "POST", path, Some(&phone), Some(draft.clone())),
+        call(&app, "POST", path, Some(&phone), Some(draft.clone())),
+    );
+    let mut statuses = [first.0, retry.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 201], "{first:?} {retry:?}");
+    assert_eq!(first.1, retry.1);
+    assert_eq!(first.1["id"], id);
+    assert_eq!(first.1["device"]["id"], device.id);
+    assert_eq!(first.1["source"], Value::Null);
+    assert_eq!(first.1["ended"], "manual");
+    assert_eq!(first.1["note"], "Try finer");
+    assert_eq!(call(&app, "POST", path, Some(&other), Some(draft)).await.0, 409);
+    assert_eq!(call(&app, "GET", &format!("/api/v1/shots/{id}/curve"), Some(&phone), None).await.0, 404);
+    let recorded = |id| json!({"id": id, "source": "phone", "ended": "auto", "duration_ds": 283});
+    assert_eq!(call(&app, "POST", "/api/v1/shots", Some(&phone), Some(recorded(id.clone()))).await.0, 409);
+    let recorded_id = pull_domain::new_id();
+    assert_eq!(call(&app, "POST", "/api/v1/shots", Some(&phone), Some(recorded(recorded_id.clone()))).await.0, 201);
+    let minimal = |id| json!({"id": id, "started_at": pull_service::now() - 180, "duration_ds": 283});
+    assert_eq!(call(&app, "POST", path, Some(&phone), Some(minimal(recorded_id))).await.0, 409);
+    let (status, minimal) = call(&app, "POST", path, Some(&phone), Some(minimal(pull_domain::new_id()))).await;
+    assert_eq!(status, 201, "{minimal}");
+    assert_eq!(minimal.get("bean"), Some(&Value::Null));
+    assert_eq!(minimal["note"], "");
+    let detail = format!("/api/v1/shots/{id}");
+    assert_eq!(call(&app, "PATCH", &detail, Some(&reader), Some(json!({"yield_dg": 365}))).await.0, 403);
+    assert_eq!(call(&app, "PATCH", &detail, Some(&writer), Some(json!({"yield_dg": 0}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &detail, Some(&writer), Some(json!({"yield_dg": "365"}))).await.0, 400);
+    let (status, edited) = call(&app, "PATCH", &detail, Some(&writer), Some(json!({"note": "Still the same yield"}))).await;
+    assert_eq!(status, 200);
+    assert_eq!(edited["yield_dg"], 364);
+    for yield_dg in [json!(365), Value::Null] {
+        let (status, shot) = call(&app, "PATCH", &detail, Some(&phone), Some(json!({"yield_dg": yield_dg}))).await;
+        assert_eq!(status, 200);
+        assert_eq!(shot["yield_dg"], yield_dg);
+        assert_eq!(shot["dose_dg"], 180);
+    }
+}
+
+#[tokio::test]
 async fn machines_and_their_token() {
     let (app, pull) = setup().await;
     let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();

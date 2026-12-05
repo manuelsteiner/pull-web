@@ -160,11 +160,24 @@ impl Store {
         Ok((dose, rules::default_grind(same_bag, same_coffee)))
     }
 
-    /// A device upload, idempotent per device: the same id again from the
-    /// same device is `Again`; from another device a `Conflict`.
+    async fn existing_brew_upload(&self, b: &NewBrew) -> Result<Option<Created>> {
+        let row: Option<(Option<String>, bool)> =
+            sqlx::query_as("SELECT device_id, source IS NULL FROM brews WHERE id = ?")
+                .bind(&b.id)
+                .fetch_optional(&self.pool)
+                .await?;
+        match row {
+            None => Ok(None),
+            Some((device, _)) if device != b.device_id => Err(Error::Conflict("Shot id already used by another device.".into())),
+            Some((_, manual)) if manual != b.source.is_none() => Err(Error::Conflict("Shot id already used for a different entry type.".into())),
+            Some(_) => Ok(Some(Created::Again)),
+        }
+    }
+
+    /// A retry must match the original device and entry type.
     pub async fn create_brew(&self, b: &NewBrew) -> Result<Created> {
-        if let Some((device,)) = sqlx::query_as::<_, (Option<String>,)>("SELECT device_id FROM brews WHERE id = ?").bind(&b.id).fetch_optional(&self.pool).await? {
-            return if device == b.device_id { Ok(Created::Again) } else { Err(Error::Conflict("Shot id already used by another device.".into())) };
+        if let Some(existing) = self.existing_brew_upload(b).await? {
+            return Ok(existing);
         }
         let mut bean_missing = false;
         let bean = match &b.bean_id {
@@ -185,10 +198,11 @@ impl Store {
         };
         let prep = self.default_prep(&b.id).await?;
         let t = now();
-        sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
                device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep, grinder_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
         )
         .bind(&b.id)
         .bind(&bean)
@@ -215,6 +229,10 @@ impl Store {
         .bind(&grinder)
         .execute(&self.pool)
         .await?;
+        if inserted.rows_affected() == 0 {
+            return self.existing_brew_upload(b).await?
+                .ok_or_else(|| Error::Conflict("Shot id already in use.".into()));
+        }
         self.change("brew", &b.id, "upsert", b.device_id.as_deref()).await?;
         Ok(Created::New { bean_missing })
     }

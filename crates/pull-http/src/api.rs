@@ -23,6 +23,7 @@ pub fn router() -> Router<Pull> {
         .route("/beans", get(beans))
         .route("/beans/{id}", get(bean))
         .route("/shots", get(shots).post(create_shot))
+        .route("/shots/manual", axum::routing::post(create_manual_shot))
         .route("/shots/match", get(match_shots))
         .route("/runs/match", get(match_runs))
         .route("/shots/{id}", get(shot).patch(edit_shot))
@@ -232,6 +233,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["beans"] | ["beans", _] | ["beans", _, "photos"] | ["roasters"], true) => Access::Scopes(&["beans:read"]),
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
         (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"] | ["runs", "match"], true) => Access::Scopes(&["shots:read"]),
+        (["shots", "manual"], false) if *method == Method::POST => Access::Phone,
         (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
         (["prep-tools"] | ["grinders"], true) => Access::Scopes(&["shots:read"]),
         (["grinders", ..], false) => Access::Scopes(&["shots:write"]),
@@ -399,13 +401,17 @@ fn patch_field<T: serde::de::DeserializeOwned>(b: &serde_json::Map<String, Value
 async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let v: Value = serde_json::from_slice(&body).map_err(|_| ApiError::bad("Body must be JSON."))?;
     let b = v.as_object().ok_or_else(|| ApiError::bad("Body must be an object."))?;
+    let yield_dg = patch_field::<i64>(b, "yield_dg")?;
+    if yield_dg.flatten().is_some_and(|y| !(1..=10000).contains(&y)) {
+        return Err(ApiError::bad("That weight doesn't look right."));
+    }
     let edit = BrewEdit {
         bean_id: patch_field(b, "bean_id")?,
         dose_dg: patch_field(b, "dose_dg")?,
         grind: patch_field::<String>(b, "grind")?.map(Option::unwrap_or_default),
         rating: patch_field(b, "rating")?,
         note: patch_field::<String>(b, "note")?.map(Option::unwrap_or_default),
-        yield_dg: None,
+        yield_dg,
         prep: prep_field(b)?,
         grinder_id: patch_field(b, "grinder_id")?,
     };
@@ -420,6 +426,22 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         out["samples_ignored"] = json!(ignored);
     }
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct ManualShotBody {
+    id: String,
+    #[serde(flatten)]
+    shot: pull_service::HandShot,
+}
+
+async fn create_manual_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<ManualShotBody>) -> Result<Response, ApiError> {
+    if d.kind() != DeviceKind::Phone {
+        return Err(ApiError(StatusCode::FORBIDDEN, "Only the app can do this.".into()));
+    }
+    let (created, shot) = pull.add_app_shot_by_hand(b.shot, b.id, d.id).await?;
+    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(shot_json(&shot))).into_response())
 }
 
 /// The phone saves the shots it started (whoever starts a shot saves it).
