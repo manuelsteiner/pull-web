@@ -229,8 +229,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if s.source.is_none() && s.device_id.is_none() {
                         <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
                     } else {
-                        // Only the phone knows who started a shot.
-                        if s.source.as_deref() == Some("phone") { <div class="r"><span class="l">"Started on"</span><span>"Phone"</span></div> }
+                        if s.source.as_deref() == Some("phone") {
+                            <div class="r"><span class="l">"Started on"</span><span>(crate::ui::apple_platform_label(s.device_platform.as_deref()).unwrap_or("PULL app"))</span></div>
+                        }
                         <div class="r"><span class="l">"Ended"</span><span>(ended_label(s.source.as_deref(), s.ended.as_deref()))</span></div>
                         <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
                     }

@@ -383,6 +383,15 @@ pub fn take_token(key: &str) -> Option<(String, String)> {
     Some((label, token))
 }
 
+pub fn apple_platform_label(platform: Option<&str>) -> Option<&'static str> {
+    match platform {
+        Some("watch") => Some("Apple Watch"),
+        Some("iphone") => Some("iPhone"),
+        Some("ipad") => Some("iPad"),
+        _ => None,
+    }
+}
+
 /// "seen 3 min ago" and the dot class for it, the same meaning everywhere:
 /// green within the hour, grey within the day, amber after that or never.
 pub fn seen(t: Option<i64>) -> (String, &'static str) {

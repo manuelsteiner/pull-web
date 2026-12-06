@@ -408,7 +408,7 @@ async fn device_row(cx: &Cx, d: pull_service::Device) -> Result<impl View> {
     Ok(view! {
         <li class="row">
             <span class="what"><span>(&d.name)</span><span class="secondary">
-                match d.platform.as_deref() { Some("watch") => "Apple Watch · ", Some("ipad") => "iPad · ", Some("iphone") => "iPhone · ", _ => "" }
+                if let Some(platform) = crate::ui::apple_platform_label(d.platform.as_deref()) { (platform) " · " }
                 (seen(d.last_seen_at).0)
             </span></span>
             <form method="post" action="/settings/revoke">
