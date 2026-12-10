@@ -308,6 +308,8 @@ pub fn bean_json(b: &Bean) -> Value {
         "last_pulled_at": b.last_pulled_at, "shots": b.shots,
         "shots_left": pull_domain::rules::shots_left(r.bag_g, r.dose_dg, b.used_dg),
         "last_grind": b.last_grind,
+        // Same as `last_shot_ds` in /hub/state (one query: BEAN_SELECT).
+        "last_shot_ds": b.last_shot_ds,
         "cover": img(&b.cover_id, &b.cover_sha), "cutout": img(&b.cutout_id, &b.cutout_sha),
     })
 }

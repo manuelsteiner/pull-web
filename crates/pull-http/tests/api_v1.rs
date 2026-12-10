@@ -687,3 +687,40 @@ async fn a_key_can_ask_a_hub_for_its_log() {
 
     assert_eq!(call(&app, "POST", "/api/v1/hubs/nope/logs-request", Some(&asker), None).await.0, 404);
 }
+
+/// `last_shot_ds` on every bean, as in `/hub/state`: the latest shot's
+/// duration, deleted ones skipped; a rebuy starts without one.
+#[tokio::test]
+async fn beans_carry_their_last_shot_duration() {
+    let (app, pull) = setup().await;
+    let (_, t) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let t = t.as_str();
+    let (s, b) = call(&app, "POST", "/api/v1/beans", Some(t), Some(json!({"name": "Kigeyo"}))).await;
+    assert_eq!(s, 201, "{b}");
+    assert_eq!(b["last_shot_ds"], Value::Null);
+    let id = b["id"].as_str().unwrap().to_owned();
+    let get = || async { call(&app, "GET", &format!("/api/v1/beans/{id}"), Some(t), None).await.1["last_shot_ds"].clone() };
+    let listed = || async {
+        let (_, l) = call(&app, "GET", "/api/v1/beans", Some(t), None).await;
+        l["beans"].as_array().unwrap().iter().find(|b| b["id"] == id.as_str()).unwrap()["last_shot_ds"].clone()
+    };
+    assert_eq!(get().await, Value::Null);
+
+    let (first, second) = (pull_domain::new_id(), pull_domain::new_id());
+    for (sid, ds, at) in [(&first, 280, 1795150000), (&second, 312, 1795153600)] {
+        let (s, r) = call(&app, "POST", "/api/v1/shots", Some(t), Some(json!({"id": sid, "bean_id": id, "source": "phone", "ended": "auto", "duration_ds": ds, "started_at": at}))).await;
+        assert_eq!(s, 201, "{r}");
+    }
+    assert_eq!(get().await, 312);
+    assert_eq!(listed().await, 312);
+    let (_, p) = call(&app, "PATCH", &format!("/api/v1/beans/{id}"), Some(t), Some(json!({"target_g": 38}))).await;
+    assert_eq!(p["last_shot_ds"], 312);
+
+    assert_eq!(call(&app, "POST", &format!("/api/v1/shots/{second}/delete"), Some(t), None).await.0, 204);
+    assert_eq!(get().await, 280);
+    assert_eq!(listed().await, 280);
+
+    let (s, r) = call(&app, "POST", &format!("/api/v1/beans/{id}/rebuy"), Some(t), Some(json!({"roast_date": null}))).await;
+    assert_eq!(s, 201, "{r}");
+    assert_eq!(r["last_shot_ds"], Value::Null);
+}

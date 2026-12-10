@@ -334,6 +334,7 @@ A bean as the phone sees it (made-up data):
   "shots": 7,
   "shots_left": 6,
   "last_grind": "2.5",
+  "last_shot_ds": 286,
   "cover": {"id": "i9…", "url": "/files/i9…?v=3f2a…", "width": 3024, "height": 4032},
   "photos": [{"id": "i9…", "url": "…", "width": 3024, "height": 4032}],
   "cutout": {"id": "c4…", "url": "/files/c4…?v=…", "width": 600, "height": 900}
@@ -341,6 +342,14 @@ A bean as the phone sees it (made-up data):
 ```
 
 `shots_left` and `last_grind` are derived (null when unknown).
+**Added 10 Dec:** `last_shot_ds` is the same as `last_shot_ds` in
+`/hub/state` (one query for both): the duration (0.1 s) of the bag's latest
+shot from any source (hub, phone, typed in), deleted ones skipped; null
+without one, so a rebuy's new bag starts at null. The iPhone and watch done
+screens compare a shot with it, read from the cached bean list when the shot
+starts. A shot doesn't send `bean.changed`: refetch beans on `shot.created`,
+`shot.changed` (an edited duration or bag, a restore) and `shot.deleted`
+(see Events).
 `roast_level` is `light`, `medium`, `dark` or null; PATCH it like the other
 fields. `rest_window` is the bag's own resting window `[from, to]` (days off
 roast, whole days, `0 <= from <= to <= 365`) or null; PATCH `[from, to]` to
@@ -750,7 +759,10 @@ As built (26 Nov): `bean.changed` (also for images), `shot.created` and
 and `resync` when the stream fell behind. `id` is the latest change seq; after
 a reconnect, `GET /changes?since=<id>` fills the gap (no replay). Pings every 15 s. The phone uses
 `shot.created` to find the hub's record of a shot it watched but didn't
-start.
+start. Shots change their bag's derived fields (`shots`, `shots_left`,
+`last_pulled_at`, `last_grind`, `last_shot_ds`) without a `bean.changed`:
+`shot.created`, `shot.changed` and `shot.deleted` are the signal to refetch
+beans.
 
 ### As built: the whole web, through the API (26 Nov)
 
