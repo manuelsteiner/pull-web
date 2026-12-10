@@ -43,7 +43,7 @@ grams in, in tenths: 18.5 g is 185").
 | `find_roaster` / `create_roaster` | Look up by name (case-insensitive, fuzzy), create with name and URL | prevents "SQR" vs "SQR Coffee" duplicates: the description says to search first |
 | `create_bean` | name, origin line, roaster, target, dose, roast date, bag size, URL, note | the description carries the rules: the name is what's on the bag, without the roaster; the origin line is short (fits the hub, ~26 characters, e.g. "Ethiopia, natural"); target and dose default to the last bag of the same coffee, else 36 g / 18 g |
 | `update_bean` | any of the above | |
-| `rebuy_bean` | copy a bag as a new one with a new roast date | Beanconqueror's "Repeat" |
+| `rebuy_bean` | copy a bag (photos and cutout too) as a new one with a new roast date | Beanconqueror's "Repeat" |
 | `archive_bean` | mark a bag finished | not destructive, reversible |
 | `add_bean_photo` | from an `image_url` (the server downloads it) or base64 bytes | server-side fetch: http(s) only, no private or loopback addresses, 10 MB, JPEG/PNG/WebP only |
 | `set_bean_cutout` | the hub cutout, from a URL or bytes | must be PNG/WebP; the result says whether it has transparency, and gives the hub-fitted size |

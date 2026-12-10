@@ -155,6 +155,65 @@ async fn firmware_header_is_stored() {
     assert!(d.last_seen_at.is_some());
 }
 
+/// A pick lasts until the next shot, as on the hub (`Carousel::build`): a
+/// shot pulled at or after it clears it; one from before (a late upload)
+/// doesn't, nor does one without a bag.
+#[tokio::test]
+async fn the_next_shot_uses_up_the_pick() {
+    let t = setup().await;
+    let gatomboya = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let santa = t.bean("Santa Bárbara", "Colombia, washed", 34).await;
+    let pick_at = 1795158000;
+    t.pull.store().set_pick(&t.kitchen_id, Some(&gatomboya), pick_at, None).await.unwrap();
+    let mut events = t.pull.subscribe();
+    let (_, op) = shot(Some(&santa), Some(pick_at - 60), StoppedBy::Stopper);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    let (_, op) = shot(None, Some(pick_at + 60), StoppedBy::Stopper);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    assert_eq!(t.pull.store().hub(&t.kitchen_id).await.unwrap().pick_bean_id.as_deref(), Some(gatomboya.as_str()));
+    assert!(t.state(&t.kitchen).await.pick().is_some());
+    let (_, op) = shot(Some(&santa), Some(pick_at + 120), StoppedBy::Stopper);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    let h = t.pull.store().hub(&t.kitchen_id).await.unwrap();
+    assert_eq!((h.pick_bean_id, h.pick_at), (None, Some(pick_at)));
+    assert!(t.state(&t.kitchen).await.pick().is_none());
+    let mut told = false;
+    while let Ok(e) = events.try_recv() {
+        told |= matches!(e, pull_service::Event::PickChanged(ref h) if *h == t.kitchen_id);
+    }
+    assert!(told, "the hub is told");
+    // A hub's late swipe from before that shot doesn't come back either.
+    let body = json!({ "bean_id": gatomboya, "at": pick_at + 90 });
+    assert_eq!(t.req("PUT", "/hub/pick", Some(&t.kitchen), Some(body.to_string())).await.0, 200);
+    assert!(t.pull.store().hub(&t.kitchen_id).await.unwrap().pick_bean_id.is_none());
+}
+
+#[tokio::test]
+async fn battery_headers_are_stored() {
+    let t = setup().await;
+    let get = |headers: &[(&str, &str)]| {
+        let mut b = Request::builder().uri("/hub/state").header("Authorization", format!("Bearer {}", t.kitchen));
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    // Older firmware: nothing reported.
+    assert_eq!(t.app.clone().oneshot(get(&[])).await.unwrap().status(), 200);
+    let h = t.pull.store().hub(&t.kitchen_id).await.unwrap();
+    assert_eq!((h.battery_percent, h.power.as_deref(), h.battery_at), (None, None, None));
+    assert_eq!(t.app.clone().oneshot(get(&[("X-Battery", "73"), ("X-Power", "charging")])).await.unwrap().status(), 200);
+    let h = t.pull.store().hub(&t.kitchen_id).await.unwrap();
+    assert_eq!((h.battery_percent, h.power.as_deref()), (Some(73), Some("charging")));
+    assert!(h.battery_at.is_some());
+    // No headers keep the last report; odd values are dropped, never the request.
+    assert_eq!(t.app.clone().oneshot(get(&[])).await.unwrap().status(), 200);
+    assert_eq!(t.pull.store().hub(&t.kitchen_id).await.unwrap().battery_percent, Some(73));
+    assert_eq!(t.app.clone().oneshot(get(&[("X-Battery", "140"), ("X-Power", "battery")])).await.unwrap().status(), 200);
+    let h = t.pull.store().hub(&t.kitchen_id).await.unwrap();
+    assert_eq!((h.battery_percent, h.power.as_deref()), (None, Some("battery")));
+}
+
 #[tokio::test]
 async fn version_changes_with_the_content_only() {
     let t = setup().await;
@@ -296,12 +355,12 @@ async fn dose_from_the_bean_grind_from_the_last_shot() {
     let (second, op) = shot(Some(&bean), Some(1790003600), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     assert_eq!(t.pull.shot(second.as_str()).await.unwrap().grind, "2.5");
-    // Another bean has its own grind history; a bean without dose gives its default.
+    // Switching beans keeps the latest grind; dose still comes from the bean.
     let (late, op) = shot(None, None, StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     t.op(&t.kitchen, &Op::SetBean { id: late.clone(), bean_id: Some(other.clone()) }).await;
-    assert_eq!(t.pull.shot(late.as_str()).await.unwrap().grind, "");
-    // The hub's correction takes the new bean's defaults.
+    assert_eq!(t.pull.shot(late.as_str()).await.unwrap().grind, "2.5");
+    // The hub's correction updates dose but keeps the shot's grind.
     t.op(&t.kitchen, &Op::SetBean { id: late.clone(), bean_id: Some(bean.clone()) }).await;
     let rec = t.pull.shot(late.as_str()).await.unwrap();
     assert_eq!((rec.dose_dg, rec.grind.as_str()), (Some(185), "2.5"));
@@ -320,21 +379,31 @@ async fn a_hand_typed_grind_survives_a_hub_correction() {
 }
 
 #[tokio::test]
-async fn a_new_bag_starts_from_the_last_grind_of_the_same_coffee() {
+async fn a_new_shot_takes_the_latest_setting_across_bags() {
     let t = setup().await;
     let mk = |roaster: &str| BeanInput { name: Some("Zarza Bloom".into()), origin: Some("Colombia".into()), roaster: Some(roaster.into()), target_g: Some(36), ..Default::default() };
     let old_bag = t.pull.create_bean(&mk("Example Roasters"), None).await.unwrap().row.id;
-    let (s, op) = shot(Some(&old_bag), None, StoppedBy::Stopper);
+    let (s, op) = shot(Some(&old_bag), Some(1790000000), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     t.pull.edit_shot(s.as_str(), &BrewEdit { grind: Some("1.8".into()), ..Default::default() }, None).await.unwrap();
     let new_bag = t.pull.create_bean(&mk("Example Roasters"), None).await.unwrap().row.id;
     let stranger_bag = t.pull.create_bean(&mk("Little Drum"), None).await.unwrap().row.id;
-    let (first, op) = shot(Some(&new_bag), None, StoppedBy::Stopper);
+    let (first, op) = shot(Some(&new_bag), Some(1790003600), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
-    let (stranger, op) = shot(Some(&stranger_bag), None, StoppedBy::Stopper);
+    let (stranger, op) = shot(Some(&stranger_bag), Some(1790007200), StoppedBy::Stopper);
     t.op(&t.kitchen, &op).await;
     assert_eq!(t.pull.shot(first.as_str()).await.unwrap().grind, "1.8");
-    assert_eq!(t.pull.shot(stranger.as_str()).await.unwrap().grind, "");
+    assert_eq!(t.pull.shot(stranger.as_str()).await.unwrap().grind, "1.8");
+    t.pull.edit_shot(stranger.as_str(), &BrewEdit { grind: Some("2.2".into()), ..Default::default() }, None).await.unwrap();
+
+    let (returning, op) = shot(Some(&old_bag), Some(1790010800), StoppedBy::Stopper);
+    t.op(&t.kitchen, &op).await;
+    assert_eq!(t.pull.shot(returning.as_str()).await.unwrap().grind, "2.2");
+
+    t.op(&t.kitchen, &Op::SetBean { id: first.clone(), bean_id: Some(stranger_bag.clone()) }).await;
+    assert_eq!(t.pull.shot(first.as_str()).await.unwrap().grind, "1.8");
+    let corrected = t.pull.edit_shot(returning.as_str(), &BrewEdit { bean_id: Some(Some(stranger_bag)), ..Default::default() }, None).await.unwrap();
+    assert_eq!(corrected.grind, "2.2");
 }
 
 #[tokio::test]

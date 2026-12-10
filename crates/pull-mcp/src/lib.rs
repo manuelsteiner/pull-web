@@ -432,7 +432,7 @@ impl PullMcp {
         ok(bean_json(&b, &self.pull.local_tz().await))
     }
 
-    #[tool(description = "Bought the same coffee again: copies the bag (roaster, origin, target, dose, link, note) as a new bag with a new roast date. Photos and cutout are not copied.", annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false))]
+    #[tool(description = "Bought the same coffee again: copies the bag (roaster, origin, target, dose, link, note) as a new bag with a new roast date, with its photos and hub cutout.", annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false))]
     async fn rebuy_bean(&self, parts: Parts, Parameters(p): Parameters<RebuyBean>) -> CallToolResult {
         let b = tri!(self.pull.rebuy_bean(&p.id, p.roast_date, caller(&parts).as_deref()).await);
         ok(bean_json(&b, &self.pull.local_tz().await))

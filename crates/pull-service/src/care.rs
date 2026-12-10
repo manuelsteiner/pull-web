@@ -36,7 +36,49 @@ pub struct CareState {
     pub detergent: Option<CareDue>,
 }
 
+pub struct CareRun {
+    pub id: String,
+    pub kind: String,
+    pub at: Option<i64>,
+    pub cycles: Option<i64>,
+    pub duration_s: Option<i64>,
+}
+
 impl Pull {
+    pub async fn hub_care_machine(&self, hub_id: &str) -> Result<String> {
+        let hub = self.store().hub(hub_id).await?;
+        self.hub_machine(hub.machine_id.as_deref()).await?
+            .map(|m| m.id)
+            .ok_or_else(|| Error::Conflict("This hub has no machine on the server.".into()))
+    }
+
+    /// Record a completed run with its controller's identity and retry ID.
+    pub async fn record_care_run(&self, device: &pull_store::Device, machine_id: String, run: CareRun) -> Result<CareAdded> {
+        if !pull_domain::care::HUB_KINDS.contains(&run.kind.as_str()) {
+            return Err(Error::Invalid("kind must be flush, backflush or detergent.".into()));
+        }
+        let now = crate::now();
+        let (source, at) = match device.kind() {
+            pull_store::DeviceKind::Hub => {
+                // Older hubs can send a clock that is unset or slightly ahead.
+                ("hub", run.at.filter(|at| *at > 1_600_000_000).map(|at| at.min(now + 600)).unwrap_or(now))
+            }
+            pull_store::DeviceKind::Phone => ("app", run.at.unwrap_or(now).min(now)),
+            _ => return Err(Error::Unauthorized),
+        };
+        self.log_care(&NewCare {
+            id: Some(run.id),
+            machine_id,
+            kind: run.kind,
+            at,
+            source: source.into(),
+            device_id: Some(device.id.clone()),
+            cycles: run.cycles,
+            duration_s: run.duration_s,
+            note: String::new(),
+        }).await
+    }
+
     pub async fn care_state(&self, m: &Machine) -> Result<CareState> {
         let only = self.store().machines().await?.len() == 1;
         let start = m.care_from.unwrap_or(m.created_at);
@@ -104,24 +146,14 @@ impl Pull {
                 Some(v) => v.as_i64().map(Some).ok_or_else(|| Error::Invalid(format!("{k} must be a whole number."))),
             }
         };
-        let now = crate::now();
-        // The hub's clock may be unset (then now) or a little ahead, as for
-        // shots; never more than ten minutes.
-        let at = int("at")?.filter(|t| *t > 1_600_000_000).map(|t| t.min(now + 600)).unwrap_or(now);
-        let hub_row = self.store().hub(&hub.id).await?;
-        let m = self.hub_machine(hub_row.machine_id.as_deref()).await?.ok_or_else(|| Error::Conflict("This hub has no machine on the server.".into()))?;
-        self.log_care(&NewCare {
-            id: Some(id.to_owned()),
-            machine_id: m.id,
+        let run = CareRun {
+            id: id.to_owned(),
             kind: kind.to_owned(),
-            at,
-            source: "hub".into(),
-            device_id: Some(hub.id.clone()),
+            at: int("at")?,
             cycles: int("cycles")?,
             duration_s: int("duration_s")?,
-            note: String::new(),
-        })
-        .await
+        };
+        self.record_care_run(hub, self.hub_care_machine(&hub.id).await?, run).await
     }
 
     /// The machine's own backflush program as La Marzocco reports it, once

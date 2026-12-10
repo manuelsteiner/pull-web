@@ -13,12 +13,6 @@ pub fn state_version(body_without_time: &Value) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))[..16].to_owned()
 }
 
-/// The grind a new shot starts from: the same bag's last grind, else the last
-/// grind of an earlier bag of the same coffee (same name and roaster).
-pub fn default_grind(same_bag: Option<String>, same_coffee: Option<String>) -> String {
-    same_bag.filter(|g| !g.is_empty()).or(same_coffee.filter(|g| !g.is_empty())).unwrap_or_default()
-}
-
 /// Matching a hub-saved shot for a phone rating (decided: identical
 /// duration, start within 5 s).
 pub const MATCH_WINDOW_S: i64 = 5;
@@ -70,13 +64,6 @@ pub fn civil_from_days(z: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn grind_carries_over() {
-        assert_eq!(default_grind(Some("2.5".into()), Some("1.8".into())), "2.5");
-        assert_eq!(default_grind(None, Some("1.8".into())), "1.8");
-        assert_eq!(default_grind(Some(String::new()), None), "");
-    }
 
     #[test]
     fn matching() {

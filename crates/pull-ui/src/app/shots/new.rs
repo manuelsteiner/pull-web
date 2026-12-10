@@ -27,7 +27,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let q = query_params::<NewQuery>(cx)?.clone();
     let tz = p.local_tz().await;
     let beans = p.beans_in_order(Some(false), &tz).await?;
-    // The bag asked for, else the one of the last shot, else the newest bag.
+    // The requested active bag, then the last shot's active bag, then the first active bag.
     let last = p.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 1 }).await?.into_iter().next();
     // Grinder and puck prep as a new shot gets them: the last shot's grinder
     // (else the default), the last shot's prep.
@@ -35,71 +35,85 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none()).collect();
     let tools = p.prep_tools().await?;
     let steps = last.as_ref().map(|s| s.prep()).unwrap_or_default();
-    let pick = q.bean.or_else(|| last.and_then(|s| s.bean_id)).or_else(|| beans.first().map(|b| b.row.id.clone()));
+    let active = |id: &String| beans.iter().any(|b| &b.row.id == id);
+    let pick = q.bean.filter(active)
+        .or_else(|| last.and_then(|s| s.bean_id).filter(active))
+        .or_else(|| beans.first().map(|b| b.row.id.clone()));
     let now = pull_service::now();
     let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(now));
     let (h, min) = tz.hm(now);
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head"><h1>"Add a shot"</h1></div>
             notices(saved: None, error: msg.error.clone())
-            <form class="card form" method="post" action=(href!(create))>
-                <div class="field">
-                    <label for="bean_id">"Bean"</label>
-                    <select class="pick" id="bean_id" name="bean_id" data-search="Search beans">
-                        <option value="">"No bean"</option>
-                        for b in &beans {
-                            <option value=(&b.row.id) selected=(pick.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
-                        }
-                    </select>
-                </div>
-                <div class="field-row two">
-                    <div class="field">
-                        <label for="dose_g">"Dose"</label>
-                        <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
-                    </div>
-                    <div class="field">
-                        <label for="yield_g">"Yield"</label>
-                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" placeholder="36.0" autofocus=""><span class="u">"g"</span></div>
-                    </div>
-                    <div class="field">
-                        <label for="time_s">"Time"</label>
-                        <div class="with-unit"><input id="time_s" name="time_s" inputmode="decimal" required="" placeholder="28"><span class="u">"s"</span></div>
-                    </div>
-                    <div class="field">
-                        <label for="grind">"Grind"</label>
-                        <input id="grind" name="grind" maxlength="40" placeholder="2.5" autocomplete="off">
-                    </div>
-                </div>
-                <p class="help">"Empty dose and grind: the bag's dose and its last grind on this grinder."</p>
-                crate::app::shots::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
-                crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
-                <div class="field-row two">
-                    <div class="field">
-                        <label for="day">"Day"</label>
-                        <input id="day" name="day" type="date" required="" value=(format!("{y:04}-{m:02}-{d:02}"))>
-                    </div>
-                    <div class="field">
-                        <label for="at">"Time of day"</label>
-                        <input id="at" name="at" type="time" required="" value=(format!("{h:02}:{min:02}"))>
-                    </div>
-                </div>
-                <div class="field">
-                    <span class="label" id="rating-label">"Rating"</span>
-                    <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating="0">
-                        <input type="radio" name="rating" value="0" id="r0" checked="" class="visually-hidden">
-                        for i in 1..=5i64 {
-                            <label for=(format!("r{i}"))>
-                                <input type="radio" name="rating" value=(i) id=(format!("r{i}")) aria-label=(format!("{i} of 5"))>
-                                <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
-                            </label>
-                        }
-                    </fieldset>
-                </div>
-                <div class="field">
-                    <label for="note">"Note"</label>
-                    <textarea id="note" name="note" maxlength="2000" placeholder="Sour, a touch finer next time"></textarea>
+            <form class="form" method="post" action=(href!(create))>
+                <div class="editor">
+                    <section class="card form">
+                        <div class="field">
+                            <label for="bean_id">"Bean"</label>
+                            <select class="pick" id="bean_id" name="bean_id" data-search="Search beans">
+                                if beans.is_empty() {
+                                    <option value="" selected=(true) disabled="">"No active beans"</option>
+                                }
+                                for b in &beans {
+                                    <option value=(&b.row.id) selected=(pick.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
+                                }
+                            </select>
+                            if beans.is_empty() {
+                                <a href="/beans/new">"Add a bag"</a>
+                            }
+                        </div>
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="dose_g">"Dose"</label>
+                                <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" placeholder="18.0"><span class="u">"g in"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="yield_g">"Yield"</label>
+                                <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" placeholder="36.0" autofocus=""><span class="u">"g"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="time_s">"Time"</label>
+                                <div class="with-unit"><input id="time_s" name="time_s" inputmode="decimal" required="" placeholder="28"><span class="u">"s"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="grind">"Grind"</label>
+                                <input id="grind" name="grind" maxlength="40" placeholder="2.5" autocomplete="off">
+                            </div>
+                        </div>
+                        <p class="help">"Leave dose blank to use the bag’s dose. Leave grind blank to use the last setting on this grinder."</p>
+                        crate::app::shots::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="day">"Day"</label>
+                                <input id="day" name="day" type="date" required="" value=(format!("{y:04}-{m:02}-{d:02}"))>
+                            </div>
+                            <div class="field">
+                                <label for="at">"Time of day"</label>
+                                <input id="at" name="at" type="time" required="" value=(format!("{h:02}:{min:02}"))>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="card form">
+                        crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
+                        <div class="field">
+                            <span class="label" id="rating-label">"Rating"</span>
+                            <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating="0">
+                                <input type="radio" name="rating" value="0" id="r0" checked="" class="visually-hidden">
+                                for i in 1..=5i64 {
+                                    <label for=(format!("r{i}"))>
+                                        <input type="radio" name="rating" value=(i) id=(format!("r{i}")) aria-label=(format!("{i} of 5"))>
+                                        <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
+                                    </label>
+                                }
+                            </fieldset>
+                        </div>
+                        <div class="field">
+                            <label for="note">"Note"</label>
+                            <textarea id="note" name="note" rows="5" maxlength="2000" placeholder="Sour, a touch finer next time"></textarea>
+                        </div>
+                    </section>
                 </div>
                 <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add shot"</button><a class="pill" href="/shots">icon(name: "close") "Cancel"</a></div>
             </form>
@@ -153,6 +167,9 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let p = pull(cx);
     let here = "/shots/new";
+    if f.bean_id.is_empty() {
+        return Ok(back(here, "error", "Choose a bean."));
+    }
     let tz = p.local_tz().await;
     let parse = |v: &str| parse_tenths(v);
     let (yield_dg, time_ds, dose_dg) = match (parse(&f.yield_g), parse(&f.time_s), parse(&f.dose_g)) {
@@ -162,7 +179,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     let Some(duration_ds) = time_ds else { return Ok(back(here, "error", "The time is missing.")) };
     let Some(started_at) = local_to_unix(&tz, &f.day, &f.at) else { return Ok(back(here, "error", "That day or time isn't valid.")) };
     let shot = pull_service::HandShot {
-        bean_id: (!f.bean_id.is_empty()).then(|| f.bean_id.clone()),
+        bean_id: Some(f.bean_id),
         started_at,
         duration_ds,
         yield_dg,

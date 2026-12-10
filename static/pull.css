@@ -194,6 +194,10 @@ h2.group + section { margin-top: 0; }
 .pill.small .icon { width: 16px; height: 16px; }
 .pill[disabled] { opacity: 0.4; cursor: default; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.compare-search input { flex: 1 1 12rem; min-width: 0; }
+.compare-results { display: grid; gap: 14px; align-content: start; block-size: min(28rem, 50dvh);
+                   overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.compare-results section + section { margin-top: 0; }
 form.inline { display: contents; }
 details.add { margin-top: 14px; }
 details.add > summary { list-style: none; width: fit-content; }
@@ -396,7 +400,7 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 .pick-scrim { position: fixed; inset: 0; z-index: 49; background: transparent; }
 @media (max-width: 599px) {
   .pick-scrim { background: var(--scrim); animation: fade 200ms var(--ease-css); }
-  .pick-pop { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; max-height: 72vh !important;
+  .pick-pop { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; max-height: var(--pick-max-height, 72vh) !important;
               border-radius: 20px 20px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); animation: sheet-in 300ms var(--ease-standard); }
   .pick-pop::before { content: ""; width: 36px; height: 5px; border-radius: 3px; background: var(--hairline); margin: 8px auto 2px; flex: none; }
   .pick-pop li { min-height: 50px; }
@@ -778,6 +782,7 @@ fieldset.scopes .scope code { line-height: 1.3; }
 .seg.align { margin-bottom: 14px; }
 .compare-table td, .compare-table th { font-variant-numeric: tabular-nums; }
 .compare-table td.diff { color: var(--muted); }
+.compare-table td.wrap { overflow-wrap: anywhere; }
 .compare-table thead th { font-weight: 500; white-space: nowrap; }
 .compare-table { margin-top: 0; }
 .card > .compare-table:first-child { margin-top: -4px; }
@@ -799,7 +804,7 @@ fieldset.scopes .scope code { line-height: 1.3; }
 @media (max-width: 599px) {
   .prep-step { grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-areas: "n tool rm" ". set set"; row-gap: 6px; padding-bottom: 6px; }
   .prep-step .n { grid-area: n; }
-  .prep-step select { grid-area: tool; }
+  .prep-step select, .prep-step .pick-btn { grid-area: tool; }
   .prep-step input { grid-area: set; }
   .prep-step .rm { grid-area: rm; }
 }
@@ -883,6 +888,22 @@ details.fold[open] > summary { margin-bottom: 10px; }
 .menu-item:hover { background: var(--hover); }
 .menu-item .icon { width: 18px; height: 18px; color: var(--muted); }
 .menu-item .lbl { display: inline !important; }
+/* New bag: a popover under its button on desktop, the sheet on the phone. */
+.rebuy-pop { position: relative; }
+.rebuy-pop > summary { list-style: none; cursor: pointer; }
+.rebuy-pop > summary::-webkit-details-marker { display: none; }
+.rebuy-pop[open] > summary { background: var(--selected); color: var(--text); }
+.menu-pop.rebuy-card { width: 412px; padding: 16px; gap: 12px; }
+.rebuy-title { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.rebuy-form, .menu-pop form.rebuy-form { display: grid; gap: 12px; }
+.rebuy-form .field { margin: 0; }
+.rebuy-form .help { margin: 0; }
+.rebuy-form .pill.main { justify-self: end; }
+.quick-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-days button { border: 1px solid var(--hairline); background: none; color: var(--muted); border-radius: 999px; padding: 6px 11px; font: inherit; font-size: var(--fs-label); cursor: pointer; }
+.quick-days button:hover { color: var(--text); }
+.quick-days button[aria-pressed="true"] { background: var(--selected); color: var(--text); border-color: transparent; }
+.sheet-body .rebuy-form .pill.main { justify-self: stretch; height: 48px; }
 @media (max-width: 599px) {
   .head-extra { display: none; }
   .head-more { display: block; }
@@ -1039,8 +1060,15 @@ dialog.sheet::backdrop { background: var(--scrim); }
 .sheet-body .head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .sheet-body pre.log { max-height: none; }
 .sheet-body .token-card .actions { display: flex; gap: 8px; justify-content: flex-end; }
-dialog.sheet.photo .sheet-body { padding: 0 12px 12px; }
-.lightbox-img { display: block; max-width: 100%; max-height: calc(85vh - 80px); margin: 0 auto; border-radius: 12px; object-fit: contain; }
+/* A photo fits the sheet (its cap less the head and padding), never scrolls. */
+dialog.sheet.photo { --photo-max: calc(min(85vh, 900px) - 78px); }
+dialog.sheet.photo .sheet-body { padding: 0 12px 12px; overflow: hidden; }
+.sheet-body > .lightbox { position: relative; display: flex; justify-content: center; align-items: center; min-height: min(240px, var(--photo-max)); }
+.lightbox-img { display: block; max-width: 100%; max-height: var(--photo-max); margin: 0 auto; border-radius: 12px; object-fit: contain; }
+.lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); background: var(--card); color: var(--text); border-color: var(--card-border); box-shadow: var(--float-shadow); opacity: 0.92; }
+.lightbox-nav:hover { opacity: 1; }
+.lightbox-nav.prev { left: 10px; }
+.lightbox-nav.next { right: 10px; }
 details.new-item { margin-top: 16px; }
 details.new-item[open] { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 20px; }
 @media (max-width: 599px) {
@@ -1050,6 +1078,7 @@ details.new-item[open] { background: var(--card); border: 1px solid var(--card-b
   .sheet-grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--hairline); margin: 8px auto 0; flex: none; }
   .sheet-head { padding: 8px 12px 6px 18px; }
   .sheet-body { padding: 4px 18px 20px; }
+  dialog.sheet.photo { --photo-max: calc(88vh - 78px - env(safe-area-inset-bottom)); }
   /* The bean page's "…" menu as an action sheet. */
   details.head-more[open] > .menu-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 70;
                                         border-radius: 22px; padding: 8px; animation: sheet-in 260ms var(--ease-standard); }

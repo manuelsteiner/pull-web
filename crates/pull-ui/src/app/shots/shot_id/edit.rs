@@ -23,7 +23,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Ok(s) if s.deleted_at.is_none() => s,
         _ => return Err(topcoat::router::error::not_found().into()),
     };
-    let beans = p.beans_in_order(None, &p.local_tz().await).await?;
+    let beans = p.beans_in_order(Some(false), &p.local_tz().await).await?;
+    let current_archived_bean = s.bean_id.clone().filter(|id| !beans.iter().any(|b| b.row.id == *id));
     let msg = query_params::<Msg>(cx)?.clone();
     let rating = s.rating.unwrap_or(0);
     let tools = p.prep_tools().await?;
@@ -31,53 +32,66 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // Grinders offered: those in use, and an archived one this shot still has.
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none() || s.grinder_id.as_deref() == Some(g.id.as_str())).collect();
     Ok(view! {
-        <main id="main" class="narrow">
+        <main id="main">
             <a class="back" href=(format!("/shots/{id}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Edit shot"</h1></div>
             notices(saved: None, error: msg.error.clone())
-            <form class="card form" method="post" action=(format!("/shots/{id}/edit"))>
-                <div class="field">
-                    <label for="bean_id">"Bean"</label>
-                    <select class="pick" id="bean_id" name="bean_id" data-search="Search beans">
-                        <option value="">"No bean"</option>
-                        for b in &beans {
-                            <option value=(&b.row.id) selected=(s.bean_id.as_deref() == Some(b.row.id.as_str()))
-                                data-secondary=(format!("{}{}", b.roaster_name.clone().unwrap_or_default(), if b.row.archived_at.is_some() { " · finished" } else { "" }))>(&b.row.name)</option>
-                        }
-                    </select>
-                    <span class="help">"Changing the bean keeps a grind or dose you typed, and the prep."</span>
-                </div>
-                <div class="field-row">
-                    <div class="field">
-                        <label for="dose_g">"Dose"</label>
-                        <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(s.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
-                    </div>
-                    <div class="field">
-                        <label for="yield_g">"Yield"</label>
-                        <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
-                    </div>
-                </div>
-                <div class="field">
-                    <label for="grind">"Grind"</label>
-                    <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
-                </div>
-                crate::app::shots::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
-                crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
-                <div class="field">
-                    <span class="label" id="rating-label">"Rating"</span>
-                    <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating=(rating)>
-                        <input type="radio" name="rating" value="0" id="r0" checked=(rating == 0) class="visually-hidden">
-                        for i in 1..=5i64 {
-                            <label class=(if i <= rating { "on" } else { "" }) for=(format!("r{i}"))>
-                                <input type="radio" name="rating" value=(i) id=(format!("r{i}")) checked=(rating == i) aria-label=(format!("{i} of 5"))>
-                                <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
-                            </label>
-                        }
-                    </fieldset>
-                </div>
-                <div class="field">
-                    <label for="note">"Note"</label>
-                    <textarea id="note" name="note" maxlength="2000">(&s.note)</textarea>
+            <form class="form" method="post" action=(format!("/shots/{id}/edit"))>
+                <div class="editor">
+                    <section class="card form">
+                        <div class="field">
+                            <label for="bean_id">"Bean"</label>
+                            <select class="pick" id="bean_id" name="bean_id" data-search="Search beans">
+                                if s.bean_id.is_none() {
+                                    <option value="" selected=(true) disabled="">"Choose a bean"</option>
+                                }
+                                if let Some(id) = &current_archived_bean {
+                                    <option value=(id) selected=(true) data-secondary=(s.roaster_name.as_deref().unwrap_or_default())>
+                                        (s.bean_name.as_deref().unwrap_or("Bean")) " (finished)"
+                                    </option>
+                                }
+                                for b in &beans {
+                                    <option value=(&b.row.id) selected=(s.bean_id.as_deref() == Some(b.row.id.as_str()))
+                                        data-secondary=(b.roaster_name.as_deref().unwrap_or_default())>(&b.row.name)</option>
+                                }
+                            </select>
+                            <span class="help">"Changing the bean keeps the grind, prep, and any dose you entered."</span>
+                        </div>
+                        <div class="field-row">
+                            <div class="field">
+                                <label for="dose_g">"Dose"</label>
+                                <div class="with-unit"><input id="dose_g" name="dose_g" inputmode="decimal" value=(s.dose_dg.map(tenths).unwrap_or_default())><span class="u">"g in"</span></div>
+                            </div>
+                            <div class="field">
+                                <label for="yield_g">"Yield"</label>
+                                <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(s.yield_dg.map(tenths).unwrap_or_default())><span class="u">"g"</span></div>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="grind">"Grind"</label>
+                            <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
+                        </div>
+                        crate::app::shots::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
+                    </section>
+                    <section class="card form">
+                        crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
+                        <div class="field">
+                            <span class="label" id="rating-label">"Rating"</span>
+                            <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating=(rating)>
+                                <input type="radio" name="rating" value="0" id="r0" checked=(rating == 0) class="visually-hidden">
+                                for i in 1..=5i64 {
+                                    <label class=(if i <= rating { "on" } else { "" }) for=(format!("r{i}"))>
+                                        <input type="radio" name="rating" value=(i) id=(format!("r{i}")) checked=(rating == i) aria-label=(format!("{i} of 5"))>
+                                        <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
+                                    </label>
+                                }
+                            </fieldset>
+                        </div>
+                        <div class="field">
+                            <label for="note">"Note"</label>
+                            <textarea id="note" name="note" rows="5" maxlength="2000">(&s.note)</textarea>
+                        </div>
+                    </section>
                 </div>
                 <div class="actions">
                     <button class="pill main" type="submit">icon(name: "check") "Save"</button>
@@ -125,14 +139,15 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         Ok(y) => y,
         Err(e) => return Ok(back(&edit_here, "error", &e)),
     };
-    let bean = (!f.bean_id.is_empty()).then(|| f.bean_id.clone());
+    let bean = (!f.bean_id.is_empty() && cur.bean_id.as_deref() != Some(f.bean_id.as_str()))
+        .then_some(Some(f.bean_id));
     let rating = f.rating.parse::<i64>().ok().filter(|r| *r > 0);
     let tools = p.prep_tools().await?;
     let prep = crate::app::shots::parse_prep(&f.rest, &tools);
     let cur_prep: Vec<pull_store::PrepEntry> = cur.prep().into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting }).collect();
     // Only what changed, so an untouched dose doesn't count as typed by hand.
     let edit = pull_store::BrewEdit {
-        bean_id: (bean != cur.bean_id).then_some(bean),
+        bean_id: bean,
         dose_dg: (dose != cur.dose_dg).then_some(dose),
         grind: (f.grind.trim() != cur.grind).then(|| f.grind.trim().to_owned()),
         rating: (rating != cur.rating).then_some(rating),

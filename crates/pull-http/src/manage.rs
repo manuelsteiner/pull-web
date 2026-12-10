@@ -58,6 +58,7 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/wake-ups", post(add_wake_up))
         .route("/machines/{id}/wake-ups/{schedule}", delete(delete_wake_up))
         .route("/machines/{id}/care", get(get_care).post(post_care).put(put_care_settings))
+        .route("/machines/{id}/care/runs", post(post_care_run))
         .route("/machines/{id}/care/{entry}", axum::routing::patch(patch_care).delete(delete_care))
         .route("/grinders", get(grinders).post(create_grinder))
         .route("/grinders/{id}", axum::routing::patch(update_grinder).delete(delete_grinder))
@@ -522,6 +523,37 @@ async fn post_care(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
     let r = pull.log_care(&pull_service::NewCare { id: None, machine_id: id, kind: kind.to_owned(), at, source: source.into(), device_id: phone.then(|| d.id.clone()), cycles: None, duration_s: None, note }).await?;
     let (pull_service::CareAdded::New(cid) | pull_service::CareAdded::Again(cid)) = r;
     Ok((StatusCode::CREATED, Json(json!({ "id": cid }))).into_response())
+}
+
+#[derive(Deserialize)]
+struct CareRunBody {
+    id: String,
+    kind: String,
+    at: Option<i64>,
+    cycles: i64,
+    duration_s: i64,
+}
+
+/// Save a completed ShotStopper cleaning run from the controller that started it.
+async fn post_care_run(State(pull): State<Pull>, crate::api::CareRunAuth(d): crate::api::CareRunAuth, Path(machine_id): Path<String>, Json(run): Json<CareRunBody>) -> Result<Response, ApiError> {
+    if d.kind() == pull_service::DeviceKind::Hub && pull.hub_care_machine(&d.id).await? != machine_id {
+        return Err(ApiError(StatusCode::FORBIDDEN, "This hub does not control that machine.".into()));
+    }
+    if !(1..=10).contains(&run.cycles) || !(1..=3600).contains(&run.duration_s) {
+        return Err(ApiError::bad("cycles must be 1 to 10 and duration_s 1 to 3600"));
+    }
+    let result = pull.record_care_run(&d, machine_id, pull_service::CareRun {
+        id: run.id,
+        kind: run.kind,
+        at: run.at,
+        cycles: Some(run.cycles),
+        duration_s: Some(run.duration_s),
+    }).await?;
+    let (status, id) = match result {
+        pull_service::CareAdded::New(id) => (StatusCode::CREATED, id),
+        pull_service::CareAdded::Again(id) => (StatusCode::OK, id),
+    };
+    Ok((status, Json(json!({ "id": id }))).into_response())
 }
 
 /// `{"unit": "shots"|"days", "backflush_every": n|null, "detergent_every": n|null}`

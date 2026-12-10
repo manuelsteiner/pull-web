@@ -153,6 +153,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         // Online: the hub has its live connection open.
                                         if *on { "Online" } else { (seen(h.last_seen_at).0) }
                                         if !h.tz_name.is_empty() { " · " (pull_domain::zone::city(&h.tz_name)) }
+                                        if let Some(b) = crate::ui::battery_text(h.battery_percent, h.power.as_deref()) {
+                                            " · "
+                                            if crate::ui::battery_low(h.battery_percent, h.power.as_deref()) { <span class="badge amber">"Battery " (b)</span> } else { (b) }
+                                        }
                                         if let Some(t) = crash { " · " <span class="badge amber">"Crashed " (crate::ui::hm(&tz, *t))</span> }
                                     </span>
                                 </span>

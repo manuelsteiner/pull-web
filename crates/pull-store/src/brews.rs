@@ -1,4 +1,4 @@
-use pull_domain::{Ended, Source, rules};
+use pull_domain::{Ended, Source};
 use sqlx::FromRow;
 
 use crate::{Error, Result, Store, now};
@@ -130,36 +130,26 @@ impl Store {
         sqlx::query_as::<_, Brew>(q!("{SELECT} WHERE s.id = ?")).bind(id).fetch_optional(&self.pool).await?.ok_or(Error::NotFound)
     }
 
-    /// Dose from the bean; grind from the last shot of this bag on the same
-    /// grinder, else of the same coffee (name + roaster) on it. A grind from
-    /// another grinder means nothing here.
-    pub async fn defaults_for(&self, bean_id: &str, grinder: Option<&str>, except: &str) -> Result<(Option<i64>, String)> {
-        let row = sqlx::query_as::<_, (Option<i64>, String, Option<String>)>("SELECT dose_dg, name, roaster_id FROM beans WHERE id = ?")
-            .bind(bean_id)
+    async fn default_dose(&self, bean: Option<&str>) -> Result<Option<i64>> {
+        Ok(sqlx::query_scalar("SELECT dose_dg FROM beans WHERE id = ?")
+            .bind(bean)
             .fetch_optional(&self.pool)
-            .await?;
-        let Some((dose, name, roaster)) = row else { return Ok((None, String::new())) };
-        let same_bag: Option<String> = sqlx::query_scalar(
-            "SELECT grind FROM brews WHERE bean_id = ? AND grinder_id IS ? AND grind != '' AND id != ? AND deleted_at IS NULL
-             ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
+            .await?
+            .flatten())
+    }
+
+    /// The last recorded setting on this grinder, regardless of the bag.
+    async fn last_grind(&self, grinder: Option<&str>, except: &str) -> Result<String> {
+        Ok(sqlx::query_scalar(
+            "SELECT grind FROM brews WHERE grinder_id IS ? AND grind != '' AND id != ?
+               AND deleted_at IS NULL AND method = 'espresso'
+             ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC, id DESC LIMIT 1",
         )
-        .bind(bean_id)
         .bind(grinder)
         .bind(except)
         .fetch_optional(&self.pool)
-        .await?;
-        let same_coffee: Option<String> = sqlx::query_scalar(
-            "SELECT s.grind FROM brews s JOIN beans b ON b.id = s.bean_id
-             WHERE b.name = ? AND b.roaster_id IS ? AND s.grinder_id IS ? AND s.grind != '' AND s.id != ? AND s.deleted_at IS NULL
-             ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1",
-        )
-        .bind(&name)
-        .bind(&roaster)
-        .bind(grinder)
-        .bind(except)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok((dose, rules::default_grind(same_bag, same_coffee)))
+        .await?
+        .unwrap_or_default())
     }
 
     async fn existing_brew_upload(&self, b: &NewBrew) -> Result<Option<Created>> {
@@ -194,10 +184,8 @@ impl Store {
             _ => None,
         };
         let grinder = self.grinder_for_new(&b.id).await?;
-        let (dose, grind) = match &bean {
-            Some(id) => self.defaults_for(id, grinder.as_deref(), &b.id).await?,
-            None => (None, String::new()),
-        };
+        let dose = self.default_dose(bean.as_deref()).await?;
+        let grind = self.last_grind(grinder.as_deref(), &b.id).await?;
         let prep = self.default_prep(&b.id).await?;
         let t = now();
         let inserted = sqlx::query(
@@ -240,14 +228,13 @@ impl Store {
     }
 
     /// The hub's own correction: bean (its done-screen swipe) and/or the late
-    /// yield. A bean change takes the new bean's dose and grind for fields
-    /// nobody typed. Only shots this device saved. Returns `bean_missing`.
+    /// yield. A bean change takes the new bean's dose unless typed by hand. Only shots this device saved. Returns `bean_missing`.
     pub async fn hub_patch(&self, device: &str, id: &str, bean: Option<Option<String>>, yield_dg: Option<i64>) -> Result<bool> {
-        let row = sqlx::query_as::<_, (Option<String>, i64, i64, Option<String>)>("SELECT device_id, grind_set_by_hand, dose_set_by_hand, grinder_id FROM brews WHERE id = ?")
+        let row = sqlx::query_as::<_, (Option<String>, i64)>("SELECT device_id, dose_set_by_hand FROM brews WHERE id = ?")
             .bind(id)
             .fetch_optional(&self.pool)
             .await?;
-        let Some((Some(owner), grind_hand, dose_hand, grinder)) = row else { return Err(Error::NotFound) };
+        let Some((Some(owner), dose_hand)) = row else { return Err(Error::NotFound) };
         if owner != device {
             return Err(Error::NotFound);
         }
@@ -264,21 +251,15 @@ impl Store {
                 }
                 _ => None,
             };
-            let (dose, grind) = match &bean {
-                Some(b) => self.defaults_for(b, grinder.as_deref(), id).await?,
-                None => (None, String::new()),
-            };
+            let dose = self.default_dose(bean.as_deref()).await?;
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
                    dose_dg = CASE WHEN ? THEN dose_dg ELSE ? END,
-                   grind = CASE WHEN ? THEN grind ELSE ? END,
                    updated_at = ? WHERE id = ?",
             )
             .bind(&bean)
             .bind(dose_hand != 0)
             .bind(dose)
-            .bind(grind_hand != 0)
-            .bind(grind)
             .bind(now())
             .bind(id)
             .execute(&self.pool)
@@ -299,21 +280,17 @@ impl Store {
         if let Some(Some(g)) = &e.grinder_id {
             self.grinder(g).await.map_err(|_| pull_domain::Invalid::new("unknown grinder"))?;
         }
-        // The grinder after this edit; a new bean or grinder refills what nobody typed.
-        let grinder: Option<String> = e.grinder_id.clone().unwrap_or(cur.grinder_id.clone());
-        let bean_after: Option<String> = e.bean_id.clone().unwrap_or(cur.bean_id.clone());
-        let defaults = if e.bean_id.is_some() || e.grinder_id.is_some() {
-            match &bean_after {
-                Some(b) => {
-                    if !self.bean_exists(b).await? {
-                        return Err(pull_domain::Invalid::new("unknown bean").into());
-                    }
-                    Some(self.defaults_for(b, grinder.as_deref(), id).await?)
-                }
-                None => Some((None, String::new())),
+        let dose = if let Some(bean) = &e.bean_id {
+            if let Some(id) = bean && !self.bean_exists(id).await? {
+                return Err(pull_domain::Invalid::new("unknown bean").into());
             }
+            self.default_dose(bean.as_deref()).await?
         } else {
             None
+        };
+        let grind = match &e.grinder_id {
+            Some(grinder) => Some(self.last_grind(grinder.as_deref(), id).await?),
+            None => None,
         };
         let prep = match &e.prep {
             Some(p) => Some(self.clean_prep(p).await?),
@@ -323,20 +300,16 @@ impl Store {
         if let Some(g) = &e.grinder_id {
             sqlx::query("UPDATE brews SET grinder_id = ? WHERE id = ?").bind(g).bind(id).execute(&mut *tx).await?;
         }
-        if e.grinder_id.is_some() && e.bean_id.is_none() {
-            // Only the grinder changed: the grind follows it unless typed.
-            let grind = defaults.as_ref().map(|d| d.1.clone()).unwrap_or_default();
+        if let Some(grind) = grind {
             sqlx::query("UPDATE brews SET grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?").bind(grind).bind(id).execute(&mut *tx).await?;
         }
-        if let (Some(bean), Some((dose, grind))) = (&e.bean_id, defaults) {
+        if let Some(bean) = &e.bean_id {
             sqlx::query(
                 "UPDATE brews SET bean_id = ?,
-                   dose_dg = CASE WHEN dose_set_by_hand = 1 THEN dose_dg ELSE ? END,
-                   grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?",
+                   dose_dg = CASE WHEN dose_set_by_hand = 1 THEN dose_dg ELSE ? END WHERE id = ?",
             )
             .bind(bean)
             .bind(dose)
-            .bind(grind)
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -435,6 +408,21 @@ impl Store {
             query = query.bind(*w).bind(id);
         }
         Ok(query.bind(if q.limit > 0 { q.limit } else { 50 }).fetch_all(&self.pool).await?)
+    }
+
+    /// Find comparison candidates across shot history, including finished bags.
+    pub async fn search_comparison_shots(&self, exclude_id: &str, term: &str, day: Option<std::ops::Range<i64>>) -> Result<Vec<Brew>> {
+        Ok(sqlx::query_as::<_, Brew>(q!("{SELECT}
+            WHERE s.deleted_at IS NULL AND s.method = 'espresso' AND s.id != ?
+              AND (instr(lower(COALESCE(b.name, '') || ' ' || COALESCE(r.name, '') || ' ' || COALESCE(s.note, '')), lower(?)) > 0
+                   OR (COALESCE(s.started_at, s.created_at) >= ? AND COALESCE(s.started_at, s.created_at) < ?))
+            ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.id DESC LIMIT 50"))
+            .bind(exclude_id)
+            .bind(day.is_none().then_some(term))
+            .bind(day.as_ref().map(|day| day.start))
+            .bind(day.map(|day| day.end))
+            .fetch_all(&self.pool)
+            .await?)
     }
 
     /// A hub-saved shot matching a phone's view of it: identical duration,

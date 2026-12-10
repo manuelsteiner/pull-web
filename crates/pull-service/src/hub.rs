@@ -143,10 +143,28 @@ impl HubShot {
     }
 }
 
+/// What a hub says about its power on `GET /hub/state` (`X-Battery`,
+/// `X-Power`). Odd values are dropped here, never the request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HubBattery<'a> {
+    pub percent: Option<u8>,
+    pub power: Option<&'a str>,
+}
+
+impl<'a> HubBattery<'a> {
+    pub fn parse(battery: Option<&str>, power: Option<&'a str>) -> Self {
+        let percent = battery.and_then(|b| b.trim().parse::<u8>().ok()).filter(|p| *p <= 100);
+        let power = power.map(str::trim).filter(|p| matches!(*p, "battery" | "charging" | "charged"));
+        HubBattery { percent, power }
+    }
+}
+
 impl Pull {
-    /// `GET /hub/state`: also stores the firmware version and marks the pick seen.
-    pub async fn hub_state(&self, hub: &Device, firmware: Option<&str>) -> Result<HubState> {
+    /// `GET /hub/state`: also stores the firmware version and the battery
+    /// report, and marks the pick seen.
+    pub async fn hub_state(&self, hub: &Device, firmware: Option<&str>, battery: HubBattery<'_>) -> Result<HubState> {
         self.store().touch_device(&hub.id, firmware.map(|f| &f[..f.len().min(40)])).await?;
+        self.store().set_hub_battery(&hub.id, battery.percent, battery.power).await?;
         let mut st = self.hub_state_body(&hub.id).await?;
         if st.pick.is_some() && self.store().mark_pick_seen(&hub.id).await? {
             self.emit(Event::PickSeen(hub.id.clone()));
@@ -205,6 +223,7 @@ impl Pull {
         match self.store().create_brew(&shot.0).await? {
             Created::New { bean_missing } => {
                 self.emit(Event::ShotCreated(id.clone()));
+                self.expire_picks().await;
                 Ok(ShotOutcome::Created { id, bean_missing })
             }
             Created::Again => Ok(ShotOutcome::Again { id }),
@@ -223,6 +242,8 @@ impl Pull {
         let yield_dg = if b.contains_key("yield_dg") { int(b, "yield_dg", false)? } else { None };
         let missing = self.store().hub_patch(&hub.id, id, bean, yield_dg).await?;
         self.emit(Event::ShotChanged(id.to_owned()));
+        // The done screen's bean swipe can give a beanless shot its bag.
+        self.expire_picks().await;
         Ok(missing)
     }
 
@@ -243,6 +264,8 @@ impl Pull {
         let applied = self.store().set_pick(&hub.id, bean, at, Some(&hub.id)).await?;
         if applied {
             self.emit(Event::PickChanged(hub.id.clone()));
+            // A swipe from its queue can be older than a shot since.
+            self.expire_picks().await;
         }
         let h = self.store().hub(&hub.id).await?;
         Ok(json!({ "applied": applied, "pick": h.pick_bean_id.map(|id| json!({ "bean_id": id, "at": h.pick_at })) }))

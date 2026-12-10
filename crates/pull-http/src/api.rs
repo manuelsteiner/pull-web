@@ -184,6 +184,12 @@ impl FromRequestParts<Pull> for ClientAuth {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, pull: &Pull) -> Result<Self, ApiError> {
+        Self::authenticate(parts, pull, false).await
+    }
+}
+
+impl ClientAuth {
+    async fn authenticate(parts: &mut Parts, pull: &Pull, allow_care_hub: bool) -> Result<Self, ApiError> {
         let token = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -191,11 +197,20 @@ impl FromRequestParts<Pull> for ClientAuth {
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(str::trim)
             .ok_or_else(|| ApiError::unauthorized("unauthorized"))?;
-        // Phones: the app's full rights (they're devices, not keys).
-        if let Some(d) = pull.device_by_token(token).await?
-            && d.kind() == DeviceKind::Phone
-        {
-            return Ok(ClientAuth(d));
+        if let Some(d) = pull.device_by_token(token).await? {
+            if d.kind() == DeviceKind::Phone {
+                // A sync can make several requests in quick succession.
+                if d.last_seen_at.is_none_or(|seen| now().saturating_sub(seen) >= 30)
+                    && let Err(error) = pull.store().touch_device(&d.id, None).await
+                {
+                    tracing::warn!(device_id = %d.id, %error, "could not record app activity");
+                }
+                return Ok(ClientAuth(d));
+            }
+            // Only the controller extractor enables hub tokens on this API.
+            if allow_care_hub && d.kind() == DeviceKind::Hub {
+                return Ok(ClientAuth(d));
+            }
         }
         // API keys: exactly the route's scopes.
         let Some(key) = pull.store().api_key_by_token(token).await.map_err(pull_service::Error::from)? else {
@@ -205,7 +220,14 @@ impl FromRequestParts<Pull> for ClientAuth {
         let path = path.strip_prefix("/api/v1").unwrap_or(&path).to_owned();
         match access(&parts.method, &path) {
             Access::Any => {}
-            Access::Phone => return Err(ApiError(StatusCode::FORBIDDEN, "Only the PULL app can do this; API keys can't.".into())),
+            Access::Phone => {
+                let message = if allow_care_hub {
+                    "Only paired apps and hubs can record care runs."
+                } else {
+                    "Only the PULL app can do this; API keys can't."
+                };
+                return Err(ApiError(StatusCode::FORBIDDEN, message.into()));
+            }
             Access::Scopes(needed) => {
                 if let Some(missing) = needed.iter().find(|s| !key.has(s)) {
                     return Err(ApiError(StatusCode::FORBIDDEN, format!("This key lacks the scope {missing}.")));
@@ -214,6 +236,16 @@ impl FromRequestParts<Pull> for ClientAuth {
         }
         // Edits are attributed to the key (its id, like a device's).
         Ok(ClientAuth(Device { id: key.id, kind: "agent".into(), name: key.name, version: None, platform: None, created_at: key.created_at, last_seen_at: key.last_used_at, revoked_at: None }))
+    }
+}
+
+pub(crate) struct CareRunAuth(pub Device);
+
+impl FromRequestParts<Pull> for CareRunAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, pull: &Pull) -> Result<Self, ApiError> {
+        Ok(Self(ClientAuth::authenticate(parts, pull, true).await?.0))
     }
 }
 
@@ -249,6 +281,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["machines"] | ["machines", _, "settings"] | ["machines", _, "pre-extraction"], true) => Access::Scopes(&["machine:read"]),
         (["machines", _, "settings" | "pre-extraction" | "backflush" | "wake-ups"] | ["machines", _, "wake-ups", _], false) => Access::Scopes(&["machine:write"]),
         (["machines", _, "care"], true) => Access::Scopes(&["machine:read"]),
+        (["machines", _, "care", "runs"], false) if *method == Method::POST => Access::Phone,
         (["machines", _, "care"] | ["machines", _, "care", _], false) => Access::Scopes(&["machine:write"]),
         // Devices, pairing, hub tokens, settings, the BLE token, the La
         // Marzocco login, adding or removing machines: the app only.
@@ -479,6 +512,9 @@ async fn create_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         boiler: pull_domain::shot::boiler(b.get("boiler")).unwrap_or(None),
     };
     let created = pull.store().create_brew(&new).await.map_err(pull_service::Error::from)?;
+    if matches!(created, pull_store::Created::New { .. }) {
+        pull.expire_picks().await;
+    }
     // A repeat with another device's id never gets here (409 from the store).
     let ignored = pull.attach_curve(id, b).await?;
     pull.attach_pending_runs(id).await?;
@@ -519,6 +555,8 @@ async fn hubs(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, Ap
         out.push(json!({
             "id": h.id, "name": h.name, "online": pull.hub_online(&h.id) || h.last_seen_at.is_some_and(|t| now() - t < 60),
             "last_seen_at": h.last_seen_at, "version": h.version, "tz": h.tz, "logs_wanted": h.logs_wanted,
+            "machine_id": h.machine_id,
+            "battery": h.battery_at.map(|at| json!({ "percent": h.battery_percent, "power": h.power, "at": at })),
             "pick": h.pick_bean_id.as_ref().map(|b| json!({ "bean_id": b, "target_g": target, "at": h.pick_at, "by": h.pick_by, "seen_at": h.pick_seen_at })),
         }));
     }

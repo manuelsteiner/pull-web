@@ -16,8 +16,8 @@ Decided in the hub thread (22 Nov) and in today's PocketBase migrations:
   the bean name (the name is the big line on the hub).
 - **Dose and grind belong to the shot**, not the bean. The bean's `dose_g` is
   the default a shot starts from; each shot keeps its own copy. Grind is
-  text ("2.5", "1 turn + 3"), carried over from the last shot with the same
-  bag, or for a new bag from the last shot of the same coffee.
+  text ("2.5", "1 turn + 3"), carried over from the most recent recorded setting on the same grinder,
+  regardless of the bag.
 - **Rating**: whole drops 1–5 (decided 26 Nov, Q14; PocketBase allowed half steps), null = not rated; note on the shot.
 - **Later: filter brews** (AeroPress, pour-over, a hand grinder) as rows of
   one table with a `method`, plus a **grinder**, because grind settings only
@@ -115,7 +115,7 @@ CREATE TABLE beans (
   created_at   INTEGER NOT NULL,                                        -- the hub's added_at
   updated_at   INTEGER NOT NULL
 ) STRICT;
-CREATE INDEX beans_coffee ON beans (name, roaster_id);                  -- "same coffee" for grind carry-over
+CREATE INDEX beans_coffee ON beans (name, roaster_id);                  -- "same coffee" for bag history
 
 -- Photos and the hub cutout. Files live on disk by sha256.
 CREATE TABLE images (
@@ -280,6 +280,11 @@ CREATE TABLE machines (
   updated_at    INTEGER NOT NULL
 ) STRICT;
 ALTER TABLE hubs ADD COLUMN machine_id TEXT REFERENCES machines(id) ON DELETE SET NULL;
+-- 0027: the hub's last battery report (X-Battery, X-Power on /hub/state).
+ALTER TABLE hubs ADD COLUMN battery_percent INTEGER;  -- 0..100
+ALTER TABLE hubs ADD COLUMN power TEXT;               -- battery | charging | charged
+ALTER TABLE hubs ADD COLUMN battery_at INTEGER;
+-- 0028: a shot at or after pick_at clears pick_bean_id (pick_at stays); see api.md.
 -- 0011: La Marzocco cloud, for pre-brewing (api.md → Pre-brewing)
 ALTER TABLE machines ADD COLUMN lm_username TEXT;
 ALTER TABLE machines ADD COLUMN lm_password TEXT;  -- write-only, redacted in Debug

@@ -51,6 +51,18 @@ async fn pairing_works_once() {
 }
 
 #[tokio::test]
+async fn fetching_shots_records_app_activity() {
+    let (app, pull) = setup().await;
+    let (device, token) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    assert_eq!(device.last_seen_at, None);
+
+    let before = pull_service::now();
+    assert_eq!(call(&app, "GET", "/api/v1/shots", Some(&token), None).await.0, 200);
+    let seen = pull.store().device(&device.id).await.unwrap().last_seen_at.unwrap();
+    assert!((before..=pull_service::now()).contains(&seen));
+}
+
+#[tokio::test]
 async fn guessing_pairing_codes_is_cut_off() {
     let (app, pull) = setup().await;
     let (code, _) = pull.new_pairing_code().await.unwrap();
@@ -174,6 +186,14 @@ async fn the_app_can_do_what_the_web_does() {
     assert_eq!(c["warning"], "no_transparency");
     let (_, full) = call(&app, "GET", &format!("/api/v1/beans/{id}"), Some(t), None).await;
     assert!(full["cutout"].is_object());
+    // A new bag of it brings the photos (in order) and the cutout along.
+    let (s, again) = call(&app, "POST", &format!("/api/v1/beans/{id}/rebuy"), Some(t), Some(json!({"roast_date": null}))).await;
+    assert_eq!(s, 201, "{again}");
+    assert_eq!(again["roast_date"], Value::Null);
+    assert_eq!(again["photos"].as_array().map(Vec::len), Some(2));
+    assert_eq!(again["photos"][0]["width"], 40);
+    assert!(again["cutout"].is_object());
+    assert_ne!(again["cutout"]["id"], full["cutout"]["id"]);
     assert_eq!(call(&app, "DELETE", &format!("/api/v1/beans/{id}/cutout"), Some(t), None).await.0, 204);
     assert_eq!(call(&app, "DELETE", &format!("/api/v1/images/{}", p1["id"].as_str().unwrap()), Some(t), None).await.0, 204);
 
@@ -292,6 +312,29 @@ async fn stats_over_every_bag() {
 }
 
 #[tokio::test]
+async fn hub_list_reports_the_saved_machine_assignment() {
+    let (app, pull) = setup().await;
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let (hub, _) = pull.create_hub_in("Kitchen", "Europe/Vienna").await.unwrap();
+    let (status, machine) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(json!({"name": "Micra"}))).await;
+    assert_eq!(status, 201, "{machine}");
+    let machine_id = machine["id"].as_str().unwrap();
+    let path = format!("/api/v1/hubs/{}", hub.id);
+
+    for saved in [Some(machine_id), None] {
+        let expected = json!(saved);
+        let (status, updated) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"machine_id": saved}))).await;
+        assert_eq!(status, 200, "{updated}");
+        assert_eq!(updated.get("machine_id"), Some(&expected));
+
+        let (status, list) = call(&app, "GET", "/api/v1/hubs", Some(&phone), None).await;
+        assert_eq!(status, 200, "{list}");
+        assert_eq!(list["hubs"][0]["id"], hub.id.as_str());
+        assert_eq!(list["hubs"][0].get("machine_id"), Some(&expected));
+    }
+}
+
+#[tokio::test]
 async fn app_can_add_a_manual_shot_without_claiming_a_recorded_start() {
     let (app, pull) = setup().await;
     let (device, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
@@ -353,6 +396,112 @@ async fn app_can_add_a_manual_shot_without_claiming_a_recorded_start() {
         assert_eq!(shot["yield_dg"], yield_dg);
         assert_eq!(shot["dose_dg"], 180);
     }
+}
+
+#[tokio::test]
+async fn completed_care_runs_are_idempotent_for_the_originating_device_and_machine() {
+    let (app, pull) = setup().await;
+    let (_, watch) = pull.create_device(pull_service::DeviceKind::Phone, "Apple Watch").await.unwrap();
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let (_, agent) = pull.store().create_api_key("Assistant", "pull", None).await.unwrap();
+    let mut paths = Vec::new();
+    for name in ["Micra", "Other machine"] {
+        let (status, machine) = call(&app, "POST", "/api/v1/machines", Some(&watch), Some(json!({"name": name}))).await;
+        assert_eq!(status, 201, "{machine}");
+        paths.push(format!("/api/v1/machines/{}/care", machine["id"].as_str().unwrap()));
+    }
+
+    let id = pull_domain::new_id();
+    let at = pull_service::now() - 150;
+    let run = json!({"id": id, "kind": "detergent", "at": at, "cycles": 8, "duration_s": 150});
+    let path = format!("{}/runs", paths[0]);
+    assert_eq!(call(&app, "POST", &path, Some(&agent), Some(run.clone())).await.0, 403);
+    let (first, retry) = tokio::join!(
+        call(&app, "POST", &path, Some(&watch), Some(run.clone())),
+        call(&app, "POST", &path, Some(&watch), Some(run.clone())),
+    );
+    let mut statuses = [first.0, retry.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 201]);
+    assert_eq!(first.1, json!({"id": id}));
+    assert_eq!(retry.1, first.1);
+    assert_eq!(call(&app, "POST", &path, Some(&phone), Some(run.clone())).await.0, 409);
+    assert_eq!(call(&app, "POST", &format!("{}/runs", paths[1]), Some(&watch), Some(run)).await.0, 409);
+
+    let (status, care) = call(&app, "GET", &paths[0], Some(&phone), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(care["log"], json!([{
+        "id": id, "kind": "detergent", "at": at, "source": "app", "device": "Apple Watch",
+        "cycles": 8, "duration_s": 150, "note": "",
+    }]));
+}
+
+#[tokio::test]
+async fn hub_care_is_scoped_and_retries_across_both_routes() {
+    let (app, pull) = setup().await;
+    let (hub, hub_token) = pull.create_hub_in("Kitchen", "Europe/Vienna").await.unwrap();
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let (_, agent) = pull.store().create_api_key("Care writer", "machine:read machine:write", None).await.unwrap();
+    let new_machine = |name| json!({"name": name});
+    let (_, kitchen) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(new_machine("Kitchen Micra"))).await;
+    let machine_id = kitchen["id"].as_str().unwrap();
+    let care = format!("/api/v1/machines/{machine_id}/care");
+    let path = format!("{care}/runs");
+    let at = pull_service::now() - 150;
+    let run = |id| json!({"id": id, "kind": "backflush", "at": at, "cycles": 5, "duration_s": 50});
+    let fallback_id = pull_domain::new_id();
+
+    // Unassigned hubs may address the sole configured machine.
+    let mut unset_clock = run(fallback_id.clone());
+    unset_clock["at"] = Value::Null;
+    let before = pull_service::now();
+    let response = call(&app, "POST", &path, Some(&hub_token), Some(unset_clock)).await;
+    assert_eq!(response, (201, json!({"id": fallback_id})));
+    let (_, other) = call(&app, "POST", "/api/v1/machines", Some(&phone), Some(new_machine("Office Micra"))).await;
+    let other_path = format!("/api/v1/machines/{}/care/runs", other["id"].as_str().unwrap());
+    assert_eq!(call(&app, "POST", &path, Some(&hub_token), Some(run(pull_domain::new_id()))).await.0, 409);
+    pull.set_hub_machine(&hub.id, Some(machine_id)).await.unwrap();
+    assert_eq!(call(&app, "POST", &other_path, Some(&hub_token), Some(run(pull_domain::new_id()))).await.0, 403);
+
+    // The hub token is usable only on its legacy API and this controller route.
+    assert_eq!(call(&app, "GET", "/api/v1/hubs", Some(&hub_token), None).await.0, 401);
+    assert_eq!(call(&app, "GET", &care, Some(&hub_token), None).await.0, 401);
+    assert_eq!(call(&app, "POST", &care, Some(&hub_token), Some(json!({"kind": "water_filter"}))).await.0, 401);
+    assert_eq!(call(&app, "POST", &path, Some(&agent), Some(run(pull_domain::new_id()))).await.0, 403);
+    assert_eq!(call(&app, "POST", &path, None, Some(run(pull_domain::new_id()))).await.0, 401);
+    assert_eq!(call(&app, "POST", "/hub/care", Some(&phone), Some(run(pull_domain::new_id()))).await.0, 401);
+
+    // Either concurrent request may win. Both response formats still match
+    // their respective contracts, and both refer to the same attributed row.
+    let id = pull_domain::new_id();
+    let (canonical, legacy) = tokio::join!(
+        call(&app, "POST", &path, Some(&hub_token), Some(run(id.clone()))),
+        call(&app, "POST", "/hub/care", Some(&hub_token), Some(run(id.clone()))),
+    );
+    let mut statuses = [canonical.0, legacy.0];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 201]);
+    assert_eq!(canonical.1, json!({"id": id}));
+    assert_eq!(legacy.1, json!({"id": id, "created": legacy.0 == 201}));
+    assert_eq!(call(&app, "POST", "/hub/care", Some(&hub_token), Some(run(id.clone()))).await, (200, json!({"id": id, "created": false})));
+    assert_eq!(call(&app, "POST", &path, Some(&phone), Some(run(id.clone()))).await.0, 409);
+
+    let (_, log) = call(&app, "GET", &care, Some(&phone), None).await;
+    let entries = log["log"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let fallback = entries.iter().find(|row| row["id"] == fallback_id.as_str()).unwrap();
+    assert!((before..=pull_service::now()).contains(&fallback["at"].as_i64().unwrap()));
+    assert!(entries.contains(&json!({
+        "id": id, "kind": "backflush", "at": at, "source": "hub", "device": "Kitchen",
+        "cycles": 5, "duration_s": 50, "note": "",
+    })));
+
+    // Human entries still accept machine:write and carry a note.
+    let (status, manual) = call(&app, "POST", &care, Some(&agent), Some(json!({"kind": "water_filter", "note": "Replaced it"}))).await;
+    assert_eq!(status, 201, "{manual}");
+    let (_, log) = call(&app, "GET", &care, Some(&phone), None).await;
+    let entry = log["log"].as_array().unwrap().iter().find(|row| row["id"] == manual["id"]).unwrap();
+    assert_eq!((entry["source"].as_str(), entry["note"].as_str()), (Some("web"), Some("Replaced it")));
 }
 
 #[tokio::test]

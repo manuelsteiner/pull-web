@@ -387,7 +387,35 @@ impl Store {
             roast_level: Some(b.row.roast_level),
             rest_window: Some(b.row.rest_from.zip(b.row.rest_to)),
         };
-        self.create_bean(&input, device).await
+        let nb = self.create_bean(&input, device).await?;
+        // The same coffee looks the same: its photos and hub cutout come
+        // along. Files are stored once by sha256, so these are new rows on
+        // the same files (a file goes only when no row uses it).
+        let mut tx = self.pool.begin().await?;
+        let rows: Vec<(String, i64, String, String, i64, i64, i64, i64)> =
+            sqlx::query_as("SELECT role, position, sha256, mime, width, height, bytes, transparent FROM images WHERE bean_id = ? ORDER BY role, position, created_at")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+        let at = now();
+        for (role, position, sha, mime, w, h, bytes, transparent) in rows {
+            sqlx::query("INSERT INTO images (id, bean_id, role, position, sha256, mime, width, height, bytes, transparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .bind(new_id())
+                .bind(&nb.row.id)
+                .bind(role)
+                .bind(position)
+                .bind(sha)
+                .bind(mime)
+                .bind(w)
+                .bind(h)
+                .bind(bytes)
+                .bind(transparent)
+                .bind(at)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(nb)
     }
 
     /// Delete a bag without shots; with shots it must be archived instead.

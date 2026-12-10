@@ -53,6 +53,12 @@ pub async fn begin_session(cx: &Cx, method: &str) -> Result<()> {
     Ok(())
 }
 
+/// A day (days since the epoch) as "16 Dec".
+pub fn short_day(day: i64) -> String {
+    let (_, m, d) = pull_domain::rules::civil_from_days(day);
+    format!("{d} {}", MONTHS[(m - 1) as usize])
+}
+
 /// "26 Nov", with the year when it isn't this year.
 pub fn date_label(tz: &Tz, t: i64) -> String {
     let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(t));
@@ -405,6 +411,25 @@ pub fn seen(t: Option<i64>) -> (String, &'static str) {
         a => format!("seen {} days ago", a / 86400),
     };
     (text, if ago < 3600 { "dot green" } else if ago > 86400 { "dot amber" } else { "dot grey" })
+}
+
+/// A hub's last battery report as the hub words it: "73%", "73%, charging",
+/// "100%, on USB". `None` before the first report (older firmware).
+pub fn battery_text(percent: Option<i64>, power: Option<&str>) -> Option<String> {
+    match (percent, power) {
+        (Some(p), Some("charging")) => Some(format!("{p}%, charging")),
+        (Some(p), Some("charged")) => Some(format!("{p}%, on USB")),
+        (Some(p), _) => Some(format!("{p}%")),
+        (None, Some("charging")) => Some("Charging".into()),
+        (None, Some("charged")) => Some("On USB".into()),
+        (None, _) => None,
+    }
+}
+
+/// Low as the hub's own warning has it (its default threshold): on battery
+/// at 15% or less.
+pub fn battery_low(percent: Option<i64>, power: Option<&str>) -> bool {
+    percent.is_some_and(|p| p <= 15) && power.is_none_or(|p| p == "battery")
 }
 
 /// A one-time token card.

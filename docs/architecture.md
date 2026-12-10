@@ -40,7 +40,7 @@ A Cargo workspace in `pull-web/`, edition 2024.
 
 | Crate | What | Depends on | Must not depend on |
 |---|---|---|---|
-| `pull-domain` | Ids (`ShotId`, `BeanId`, 15 chars `[a-z0-9]`), units (`Decigrams`, `Deciseconds`, `Rating` 1–5), `Source`, `Ended` (and the mapping from the old `stopped_by`), bag, roaster, shot, the rules: dose default, grind carry-over (same bag, then same name + roaster), "last pulled", state version, matching a hub-saved shot for a phone rating, rating steps, POSIX TZ validation. | `serde`, `thiserror` | IO, async, sqlx, axum, topcoat |
+| `pull-domain` | Ids (`ShotId`, `BeanId`, 15 chars `[a-z0-9]`), units (`Decigrams`, `Deciseconds`, `Rating` 1–5), `Source`, `Ended` (and the mapping from the old `stopped_by`), bag, roaster, shot, the rules: "last pulled", state version, matching a hub-saved shot for a phone rating, rating steps, POSIX TZ validation. | `serde`, `thiserror` | IO, async, sqlx, axum, topcoat |
 | `pull-store` | SQLite schema (`migrations/NNNN_name.sql`), typed queries, one `Store` with read/write transactions, optionally a PocketBase import (below). | `pull-domain`, `sqlx` (sqlite, migrate) | axum, topcoat |
 | `pull-media` | Decode JPEG/PNG/WebP, apply EXIF orientation, fit into a box (the hub's 132 × 112), thumbnails, encode PNG (hub) and WebP/JPEG (web, phone), content-addressed files on disk. | `image`, `sha2` | sqlx, axum, topcoat |
 | `pull-service` | Use cases: `HubService` (state, create/patch shot), `BeanService`, `ShotService`, `PickService`, `DeviceService` (tokens, pairing), `MediaService`. Authorization lives here. Emits `DomainEvent`s on a `tokio::sync::broadcast` bus after commit. | domain, store, media, push | axum, topcoat |

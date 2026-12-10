@@ -78,7 +78,7 @@
   }
 
   // ---- Custom select: button + list (popover; a sheet on phones) ----
-  document.querySelectorAll("select.pick").forEach(function (sel) {
+  function enhancePick(sel) {
     var label = document.querySelector('label[for="' + sel.id + '"]');
     var btn = document.createElement("button");
     btn.type = "button";
@@ -101,8 +101,20 @@
     sel.addEventListener("change", show);
 
     var pop, list, search, scrim, active = -1, shown = [];
+    var viewport = window.visualViewport;
+    function fitKeyboard() {
+      if (!pop || !phone.matches || !viewport) return;
+      var bottom = Math.max(0, document.documentElement.clientHeight - viewport.height - viewport.offsetTop);
+      pop.style.bottom = bottom + "px";
+      pop.style.setProperty("--pick-max-height", Math.min(viewport.height * 0.9, document.documentElement.clientHeight * 0.72) + "px");
+    }
     function close(focusBtn) {
       if (!pop) return;
+      window.removeEventListener("resize", closeOnResize);
+      if (viewport) {
+        viewport.removeEventListener("resize", fitKeyboard);
+        viewport.removeEventListener("scroll", fitKeyboard);
+      }
       pop.remove(); scrim.remove(); pop = null;
       lockPage(false);
       btn.setAttribute("aria-expanded", "false");
@@ -121,12 +133,19 @@
     function setActive(i) {
       var items = list.children;
       if (active >= 0 && items[active]) items[active].classList.remove("active");
+      if (!shown.length) {
+        active = -1;
+        list.removeAttribute("aria-activedescendant");
+        return;
+      }
       active = Math.max(0, Math.min(i, shown.length - 1));
       if (items[active]) { items[active].classList.add("active"); items[active].scrollIntoView({ block: "nearest" }); list.setAttribute("aria-activedescendant", items[active].id); }
     }
     function render(q) {
       q = (q || "").trim().toLowerCase();
-      shown = opts().filter(function (o) { return !q || o.text.toLowerCase().indexOf(q) >= 0 || (o.dataset.secondary || "").toLowerCase().indexOf(q) >= 0 || o.value.toLowerCase().indexOf(q) >= 0; });
+      shown = opts().filter(function (o) {
+        return !o.disabled && !o.hasAttribute("data-native-only") && (!q || o.text.toLowerCase().indexOf(q) >= 0 || (o.dataset.secondary || "").toLowerCase().indexOf(q) >= 0 || o.value.toLowerCase().indexOf(q) >= 0);
+      });
       list.innerHTML = "";
       shown.forEach(function (o, i) {
         var li = document.createElement("li");
@@ -143,19 +162,20 @@
       active = -1;
       setActive(q ? 0 : Math.max(cur, 0));
     }
-    function open() {
+    function open(initialQuery) {
+      if (pop) return;
       scrim = document.createElement("div");
       scrim.className = "pick-scrim";
       scrim.addEventListener("click", function () { close(true); });
       pop = document.createElement("div");
       pop.className = "pick-pop";
-      var many = sel.hasAttribute("data-search") && sel.options.length > 8;
-      if (many) {
+      if (sel.hasAttribute("data-search")) {
         var wrap = document.createElement("div");
         wrap.className = "search";
         search = document.createElement("input");
         search.type = "search";
         search.placeholder = sel.dataset.search || "Search";
+        search.value = initialQuery || "";
         search.setAttribute("aria-label", search.placeholder);
         search.setAttribute("autocomplete", "off");
         wrap.appendChild(search);
@@ -171,7 +191,7 @@
       document.body.appendChild(pop);
       lockPage(true);
       sheetDrag(pop, scrim, list, function () { close(false); });
-      render("");
+      render(search ? search.value : "");
       var r = btn.getBoundingClientRect();
       if (!phone.matches) {
         var below = window.innerHeight - r.bottom - 16, above = r.top - 16;
@@ -183,11 +203,18 @@
         else pop.style.top = r.top - 6 - Math.min(h, pop.offsetHeight) + "px";
       }
       openW = window.innerWidth;
+      window.addEventListener("resize", closeOnResize);
       btn.setAttribute("aria-expanded", "true");
-      (search && !phone.matches ? search : list).focus();
+      if (search && phone.matches && viewport) {
+        fitKeyboard();
+        viewport.addEventListener("resize", fitKeyboard);
+        viewport.addEventListener("scroll", fitKeyboard);
+      }
+      (search || list).focus({ preventScroll: true });
       pop.addEventListener("keydown", key);
     }
     function key(e) {
+      if (e.isComposing) return;
       if (e.key === "ArrowDown") { e.preventDefault(); setActive(active + 1); }
       else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
       else if (e.key === "Home" && e.target !== search) { e.preventDefault(); setActive(0); }
@@ -203,10 +230,20 @@
       }
     }
     btn.addEventListener("click", function () { if (pop) close(true); else open(); });
-    btn.addEventListener("keydown", function (e) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } });
+    btn.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); }
+      else if (sel.hasAttribute("data-search") && e.key.length === 1 && e.key !== " " && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        open(e.key);
+      }
+    });
     // Close on a width change only: a phone keyboard changes the height.
     var openW = 0;
-    window.addEventListener("resize", function () { if (pop && window.innerWidth !== openW) close(false); });
+    function closeOnResize() { if (window.innerWidth !== openW) close(false); }
+    return btn;
+  }
+  document.querySelectorAll("select.pick").forEach(function (sel) {
+    if (!sel.closest(".prep-step")) enhancePick(sel);
   });
 
   // ---- Password fields: show/hide ----
@@ -309,6 +346,7 @@
     try {
       var u = new URL(location.href);
       u.searchParams.delete("undo");
+      u.searchParams.delete("added");
       history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     } catch (e) {}
     var hide = function () { undo.classList.add("out"); setTimeout(function () { undo.remove(); }, 250); };
@@ -672,19 +710,16 @@
     var es = new EventSource("/events");
     es.addEventListener("shot", function () { location.reload(); });
   }
-})();
 
-// Puck prep: only the steps there are; "Add step" adds an empty one (focused)
-// and × removes one. Without JS the form keeps one empty row to add with.
-(function () {
+  // Puck prep: add and remove whole rows. Without JS the server's spare row
+  // lets you add a step, and each existing row's native menu can clear it.
   document.querySelectorAll("[data-add-step]").forEach(function (btn) {
     var box = btn.parentNode;
     var rows = function () { return Array.prototype.slice.call(box.querySelectorAll(".prep-step")); };
-    var filled = function (r) { return r.querySelector("select").value !== "" || r.querySelector("input").value !== ""; };
     function renumber() {
       rows().forEach(function (r, i) {
         r.querySelector(".n").textContent = (i + 1) + ".";
-        r.querySelector("select").setAttribute("aria-label", "Step " + (i + 1));
+        r.querySelector("label").textContent = "Step " + (i + 1) + " tool";
         r.querySelector("input").setAttribute("aria-label", "Step " + (i + 1) + " setting");
         var x = r.querySelector("[data-rm-step]");
         if (x) x.setAttribute("aria-label", "Remove step " + (i + 1));
@@ -695,16 +730,15 @@
       if (!x) return;
       x.hidden = false;
       x.addEventListener("click", function () {
-        if (rows().length > 1) r.remove();
-        else { r.querySelector("select").value = ""; r.querySelector("input").value = ""; }
+        r.remove();
         renumber();
         btn.focus();
       });
+      return enhancePick(r.querySelector("select"));
     }
-    var template = rows()[0] && rows()[0].cloneNode(true);
-    // The empty row the server adds goes when there are steps already.
-    var all = rows();
-    if (all.length > 1 && !filled(all[all.length - 1])) all[all.length - 1].remove();
+    var spare = rows().pop();
+    var template = spare.cloneNode(true);
+    spare.remove();
     rows().forEach(wire);
     btn.hidden = false;
     var next = 1000;
@@ -713,14 +747,15 @@
       var row = template.cloneNode(true);
       var n = next++;
       var sel = row.querySelector("select"), inp = row.querySelector("input");
-      sel.name = "prep_tool_" + n; sel.value = "";
-      Array.prototype.forEach.call(sel.options, function (o) { o.selected = o.value === ""; });
-      inp.name = "prep_setting_" + n; inp.value = ""; inp.removeAttribute("value");
+      sel.id = "prep-tool-" + n;
+      sel.name = "prep_tool_" + n;
+      row.querySelector("label").htmlFor = sel.id;
+      inp.name = "prep_setting_" + n;
       var last = rows().pop();
       if (last) last.after(row); else box.insertBefore(row, btn);
-      wire(row);
+      var picker = wire(row);
       renumber();
-      sel.focus();
+      picker.focus();
     });
     renumber();
   });
@@ -766,12 +801,72 @@
   list.addEventListener("change", function () { show(picked()); });
 })();
 
-// "…" menus close on a click elsewhere or Escape.
+// New bag: the roast date, today unless picked otherwise. Quick days set the
+// date picker, the picker lights the matching one, and a line says what the
+// date means for resting (as bean_id.rs `rest_preview` does). On the phone
+// the "…" menu's New bag opens the same form in the sheet.
 (function () {
-  function closeAll(except) {
-    document.querySelectorAll("details.head-more[open]").forEach(function (d) { if (d !== except) d.open = false; });
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dayNum(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null;
   }
-  document.addEventListener("click", function (e) { closeAll(e.target.closest && e.target.closest("details.head-more")); });
+  function iso(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
+  function label(n) { var d = new Date(n * 864e5); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()]; }
+  document.querySelectorAll("form.rebuy-form").forEach(function (form) {
+    var input = form.querySelector("input[type=date]");
+    var chips = form.querySelector(".quick-days");
+    var rest = form.querySelector(".rebuy-rest");
+    var today = dayNum(form.dataset.today);
+    var from = form.dataset.restFrom, to = form.dataset.restTo;
+    function update() {
+      var r = dayNum(input.value);
+      chips.querySelectorAll("button").forEach(function (b) {
+        var on = b.dataset.days === "" ? !input.value : r != null && today - r === +b.dataset.days;
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+      if (!rest || from == null || to == null) return;
+      if (r == null) { rest.textContent = "No roast date yet: the resting count starts once you add it."; return; }
+      var ready = r + +from, until = r + +to;
+      rest.textContent = today < ready ? "Resting, ready from " + label(ready) + " · best until " + label(until)
+        : today <= until ? "In its window, best until " + label(until)
+        : "Past its best since " + label(until + 1);
+    }
+    chips.hidden = false;
+    chips.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-days]");
+      if (!b) return;
+      input.value = b.dataset.days === "" ? "" : iso(today - +b.dataset.days);
+      update();
+    });
+    input.addEventListener("input", update);
+    input.addEventListener("change", update);
+    update();
+
+    // Desktop popover: the Add button is ready for Enter.
+    var pop = form.closest("details.rebuy-pop");
+    if (pop) pop.addEventListener("toggle", function () { if (pop.open) form.querySelector("button[type=submit]").focus(); });
+
+    // Phone: the "…" menu's New bag opens this form in the sheet.
+    document.querySelectorAll("[data-rebuy-open]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        var menu = btn.closest("details");
+        if (menu) menu.open = false;
+        var home = form.parentNode, next = form.nextSibling;
+        Sheet.open(btn.dataset.rebuyOpen, form, { onClose: function () { home.insertBefore(form, next); } });
+      });
+    });
+  });
+})();
+
+// "…" menus (and the New bag popover) close on a click elsewhere or Escape.
+(function () {
+  var MENUS = "details.head-more, details.rebuy-pop";
+  function closeAll(except) {
+    document.querySelectorAll("details.head-more[open], details.rebuy-pop[open]").forEach(function (d) { if (d !== except) d.open = false; });
+  }
+  document.addEventListener("click", function (e) { closeAll(e.target.closest && e.target.closest(MENUS)); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(null); });
 })();
 
@@ -890,7 +985,8 @@ var Sheet = (function () {
     if (pushed) { pushed = false; history.back(); } else dlg.close();
   }
   window.addEventListener("popstate", function () { if (dlg && dlg.open) { pushed = false; dlg.close(); } });
-  return { open: open, close: close };
+  function setTitle(t) { if (title) title.textContent = t || ""; }
+  return { open: open, close: close, setTitle: setTitle };
 })();
 
 (function () {
@@ -928,6 +1024,56 @@ var Sheet = (function () {
     }
   } catch (e) {}
 
+  function bindComparisonSearch(root) {
+    var form = root.querySelector("[data-compare-search]");
+    var results = root.querySelector("[data-compare-results]");
+    if (!form || !results) return;
+    var input = form.elements.q;
+    var timer, request;
+    function refresh() {
+      if (!form.isConnected) return;
+      var controller = new AbortController();
+      request = controller;
+      var url = new URL(form.action);
+      if (input.value.trim()) url.searchParams.set("q", input.value.trim());
+      results.setAttribute("aria-busy", "true");
+      fetch(url, { signal: controller.signal }).then(function (response) {
+        if (!response.ok) throw new Error(response.status);
+        return response.text();
+      }).then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var matches = doc.querySelector("[data-compare-results]");
+        if (!matches) throw new Error("Missing comparison results");
+        if (!controller.signal.aborted) {
+          results.replaceChildren(...matches.children);
+          results.scrollTop = 0;
+        }
+      }).catch(function () {
+        if (!controller.signal.aborted && form.isConnected) {
+          var error = document.createElement("p");
+          error.className = "secondary";
+          error.textContent = "Couldn’t search shots. Try again.";
+          results.replaceChildren(error);
+        }
+      }).finally(function () {
+        if (request === controller) results.removeAttribute("aria-busy");
+      });
+    }
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      clearTimeout(timer);
+      if (request) request.abort();
+      refresh();
+    });
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      if (request) request.abort();
+      timer = setTimeout(refresh, 180);
+    });
+    if (window.matchMedia("(min-width: 600px)").matches) input.focus({ preventScroll: true });
+  }
+  bindComparisonSearch(document);
+
   // Links with data-sheet-url show that page's main content in a sheet
   // (Compare with, a hub log); the href stays for no JS and new tabs.
   document.addEventListener("click", function (e) {
@@ -953,20 +1099,73 @@ var Sheet = (function () {
         box.appendChild(document.importNode(c, true));
       });
       Sheet.open(h1 ? h1.textContent.trim() : "", box, { wide: a.hasAttribute("data-sheet-wide"), noFocus: true });
+      bindComparisonSearch(box);
     }).catch(function () { location.href = a.href; });
   });
 
-  // Bean photos: full size in a sheet.
+  // Bean photos: full size in a sheet, fitted to it; with more than one,
+  // previous and next (buttons, arrow keys, a swipe on the phone), wrapping.
   var photos = Array.prototype.slice.call(document.querySelectorAll("a[data-lightbox]"));
+  var PREV = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>';
+  var NEXT = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg>';
+  function openPhoto(start) {
+    var n = photos.length, at = start;
+    var stage = document.createElement("div");
+    stage.className = "lightbox";
+    var img = document.createElement("img");
+    img.className = "lightbox-img";
+    stage.appendChild(img);
+    function label(i) { return n > 1 ? "Photo " + (i + 1) + " of " + n : "Photo"; }
+    function show(i) {
+      at = (i + n) % n;
+      img.src = photos[at].href;
+      img.alt = label(at);
+      Sheet.setTitle(label(at));
+      // The next one is likely wanted: fetch it ahead.
+      if (n > 1) { var pre = new Image(); pre.src = photos[(at + 1) % n].href; }
+    }
+    function button(cls, html, name, step) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "icon-btn lightbox-nav " + cls;
+      b.setAttribute("aria-label", name);
+      b.innerHTML = html;
+      b.addEventListener("click", function () { show(at + step); });
+      stage.appendChild(b);
+    }
+    var onKey = null;
+    if (n > 1) {
+      button("prev", PREV, "Previous photo", -1);
+      button("next", NEXT, "Next photo", 1);
+      onKey = function (e) {
+        if (e.altKey || e.metaKey || e.ctrlKey) return;
+        if (e.key === "ArrowLeft") { e.preventDefault(); show(at - 1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); show(at + 1); }
+      };
+      document.addEventListener("keydown", onKey);
+      var x0 = null, y0 = null;
+      stage.addEventListener("touchstart", function (e) {
+        if (e.touches.length !== 1) { x0 = null; return; }
+        x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      }, { passive: true });
+      stage.addEventListener("touchend", function (e) {
+        if (x0 == null) return;
+        var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+        x0 = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(at + (dx < 0 ? 1 : -1));
+      });
+    }
+    Sheet.open(label(at), stage, {
+      wide: true, photo: true,
+      onClose: function () { if (onKey) document.removeEventListener("keydown", onKey); }
+    });
+    show(at);
+  }
   photos.forEach(function (a, i) {
     a.addEventListener("click", function (e) {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
-      var img = document.createElement("img");
-      img.src = a.href;
-      img.alt = "Photo " + (i + 1) + " of " + photos.length;
-      img.className = "lightbox-img";
-      Sheet.open(photos.length > 1 ? "Photo " + (i + 1) + " of " + photos.length : "Photo", img, { wide: true, photo: true });
+      openPhoto(i);
     });
   });
 

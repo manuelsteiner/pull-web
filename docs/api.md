@@ -17,7 +17,7 @@ ids 15 characters `[a-z0-9]`.
 
 | Route | pull-web notes |
 |---|---|
-| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive: the bag's own window, else its degree's from Settings; null with neither). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. Also `last_shot_ds`: the duration (0.1 s, as in `POST /hub/shots`) of the bag's latest shot from any source (hub, phone, typed in), deleted ones skipped; null without one. The done screen compares against it. **Added 29 Nov:** `machine.care`, when a backflush is due: `{"backflush": {"due", "unit", "since", "left", "every", "last_at"}, "detergent": {…}}`. `unit` is `shots` or `days` (one per machine); `since` is the shots or local days since the last one, `left` what remains (0 when due), `every` the interval, `last_at` the last one (unix s, null if none was logged: counted from when tracking began). Backflush counts from the last backflush or detergent backflush, detergent from the last detergent backflush; a flush resets neither. A kind without an interval is left out. Shots change it, so `version` changes after each shot. |
+| `GET /hub/state` | Same body. `X-Firmware-Version` stored on `devices.version`, `last_seen_at` set. **Added 9 Dec:** `X-Battery` (`0`–`100`) and `X-Power` (`battery`, `charging` or `charged`), sent by firmware 0.1.62 on, are stored as the hub's last battery report (`hubs.battery_percent`, `power`, `battery_at`). A request with neither keeps the last report; one with either replaces both. Values that don't parse count as absent, and the request never fails because of them. `beans` = not archived, ordered by `created_at` (as today). `image` = `/hub/beans/{id}/image?v=<sha256 prefix>` or `null`. New fields may be added later (e.g. `settings`); today's firmware ignores unknown fields (`core::api::HubState` has no `deny_unknown_fields`, and its test already feeds it an extra `firmware` field). **Added 26 Nov:** `machine` = `{id, name, model, serial, ble_token}` or `null`: the machine this hub controls (its own pick, else the only one) with the Micra BLE token (64 characters, or `null` while unset). The hub keeps a copy (NVS) and never sends it back; a new token changes `version`. **Added 28 Nov:** `machine.pre_extraction`, see below. **Added 29 Nov:** each bean has `roast_date` (`YYYY-MM-DD` or null), `roast_level` (`light`, `medium`, `dark` or null) and `rest_days` (`[from, to]` days after roasting, inclusive: the bag's own window, else its degree's from Settings; null with neither). The hub counts days off roast in its own zone: before `from` "Resting, ready in N days", up to `to` "In its window", after it "Past its best". These change only when the bag is edited, not daily. Also `last_shot_ds`: the duration (0.1 s, as in `POST /hub/shots`) of the bag's latest shot from any source (hub, phone, typed in), deleted ones skipped; null without one. The done screen compares against it. **Added 29 Nov:** `machine.care`, when a backflush is due: `{"backflush": {"due", "unit", "since", "left", "every", "last_at"}, "detergent": {…}}`. `unit` is `shots` or `days` (one per machine); `since` is the shots or local days since the last one, `left` what remains (0 when due), `every` the interval, `last_at` the last one (unix s, null if none was logged: counted from when tracking began). Backflush counts from the last backflush or detergent backflush, detergent from the last detergent backflush; a flush resets neither. A kind without an interval is left out. Shots change it, so `version` changes after each shot. |
 | `GET /hub/beans/{id}/image` | The cutout fitted into 132 × 112, never upscaled, always PNG; `404` without one. `Cache-Control: public, max-age=31536000, immutable` (the `v` changes on upload). |
 | `POST /hub/shots` | Same statuses: `201 {"id", "created": true, "bean_missing"}`, `200 {"id", "created": false}` for this hub's id again, `400`, `409` for an id another device used, `401`. Dose and grind defaults filled in by the server. **One additive change:** besides `stopped_by` it accepts `source` (`paddle`, `hub`) + `ended` (`auto`, `manual`); old firmware keeps sending `stopped_by` and is mapped (see [data-model.md](data-model.md#moving-the-hub-api-from-stopped_by-to-source--ended)). **Added 28 Nov:** optional `pre_brew` `{"in": 1.5, "out": 3.0}` (seconds: pump on, then the pause, as the server last read the machine's pre-brewing; left out when off). Stored on the shot (`pre_brew` in the phone API, `pre_brew_s` in MCP). Each part 0–60 s; a malformed one is logged and dropped, never a 400 (the queue would lose the shot). `duration_ds` is unchanged (pre-brewing included). **Added 29 Nov:** optional `boiler` `{"current": 92.5, "target": 93.0}` (°C, the Micra's coffee boiler at the pull: its last reading from at most 30 s before, machine on; either part may be null), stored on the shot (`boiler` in the phone API, `boiler_c` in MCP, "Boiler 92.5 °C (target 93.0)" on the shot page); a malformed one is logged and dropped, never a 400. Unknown fields in the body are ignored (never a 400). |
 | `POST /hub/runs` | **Added 30 Nov (watch and iPad).** A run the hub saw but didn't start (an app started it and saves the record): `{"run_id": "<1–40 chars, unique per hub, e.g. r-<build>-<boot>-<seq>>", "started_at": unix\|null, "duration_ds": n, "yield_dg": n\|null, "ended": "auto"\|"manual"\|null, "samples": [[t_ds, w_dg], …], "samples_total": n}`, samples as in `PATCH /hub/shots`. `201 {"id", "attached_to": shot id\|null, "samples_ignored": false}`; the same `run_id` again: `200` with the stored run. A curve that doesn't parse (or none): `200 {"id": null, "attached_to": null, "samples_ignored": true}`, nothing kept, never a 400. `400` only for a missing `run_id` or `duration_ds`; `429` above 120 runs an hour. Other `ended` values are dropped (logged). See [Curves from a hub that only watched](#curves-from-a-hub-that-only-watched). |
@@ -304,7 +304,7 @@ GET    /api/v1/beans?archived=false            list (bags), newest first
 GET    /api/v1/beans/{id}
 POST   /api/v1/beans                           create
 PATCH  /api/v1/beans/{id}                      partial update
-POST   /api/v1/beans/{id}/rebuy                copy as a new bag {"roast_date": "2026-11-24"} → 201 new bean
+POST   /api/v1/beans/{id}/rebuy                copy as a new bag, photos and cutout too {"roast_date": "2026-11-24"} (null: not known yet) → 201 new bean
 POST   /api/v1/beans/{id}/archive              / DELETE …/archive to bring back
 DELETE /api/v1/beans/{id}                      only without shots, else 409 (archive instead)
 ```
@@ -389,8 +389,9 @@ A shot's grind is plain text, read as "this setting on this grinder": shots
 carry `"grinder": {"id", "name"} | null`, and `PATCH /shots/{id}` takes
 `"grinder_id": "…" | null`. A new shot (hub, phone, by hand) takes the
 grinder of the last shot, else the default grinder; its grind is filled only
-from earlier shots on that grinder (the bag's last, else the same coffee's).
-Changing a shot's grinder refills a grind nobody typed. The hub is unchanged.
+from the most recent recorded setting on that grinder, regardless of the bag.
+Changing a shot's bean keeps its grind. Changing its grinder refills an
+untouched grind. The hub is unchanged.
 
 ### Shots
 
@@ -569,7 +570,7 @@ Only runs not yet attached; API keys need `shots:read`.
 
 ### Machine care (built 29 Nov)
 
-One log per machine: the hub's cleaning runs (`POST /hub/care`), the
+One log per machine: controller cleaning runs, the
 machine's own backflush program as La Marzocco reports it
 (`lastCleaningStartTime`, logged once per start as water; the cloud doesn't
 say whether detergent was used), and entries made by hand (backflush,
@@ -580,10 +581,28 @@ counters.
 ```
 GET    /api/v1/machines/{id}/care?limit=50      {"unit", "backflush_every", "detergent_every", "due": {…as machine.care}, "log": [{"id", "kind", "at", "source", "device", "cycles", "duration_s", "note"}]}   machine:read
 POST   /api/v1/machines/{id}/care               {"kind", "at"?, "note"?} → 201 {"id"}      machine:write
+POST   /api/v1/machines/{id}/care/runs          {"id", "kind", "at"?, "cycles", "duration_s"} → 201 new or 200 retry {"id"} (paired app or hub token)
 PUT    /api/v1/machines/{id}/care               {"unit": "shots"|"days", "backflush_every": n|null, "detergent_every": n|null}
 PATCH  /api/v1/machines/{id}/care/{entry}       {"kind"?, "note"?}   (e.g. the machine's program was a detergent run)
 DELETE /api/v1/machines/{id}/care/{entry}
 ```
+
+The controller that started a completed ShotStopper run submits it with a
+stable 15-character lowercase alphanumeric ID, kind (`flush`, `backflush`,
+or `detergent`), cycle count (1–10), and duration in seconds (1–3600).
+`at` is Unix time in seconds. Omission or JSON `null` uses server time.
+Paired apps select the machine in the path. A hub token
+can post only for its server-assigned machine, or the sole configured
+machine when unassigned. A different machine returns 403. A hub with no
+resolvable machine returns 409. API keys cannot post completed runs, even
+with `machine:write`.
+
+The first submission returns 201 with `{"id": "..."}`. A retry from the
+same device for the same machine returns 200 with the same body. Reusing the
+ID for a different device or machine returns 409. The server records the
+token's device as the origin and uses `source: "app"` or `source: "hub"`.
+Installed firmware can still use `POST /hub/care`. It shares the same log and
+retry IDs and keeps its `{"id", "created"}` response and optional timing fields.
 
 Intervals are 1–1000 or null (not tracked). New machines count in shots:
 backflush every 20, detergent every 60; in days the defaults are 7 and 21
@@ -600,8 +619,9 @@ from its bean. With one pick, the hub's bean and the target in FF11 always
 belong to the bean a phone start will save.
 
 ```
-GET  /api/v1/hubs              [{"id", "name", "online", "last_seen_at", "version", "tz", "logs_wanted",
-                                 "pick": {"bean_id", "target_g", "at", "by", "seen_at"}}]
+GET  /api/v1/hubs              {"hubs": [{"id", "name", "online", "last_seen_at", "version", "tz", "logs_wanted",
+                                          "machine_id", "battery": {"percent", "power", "at"},
+                                          "pick": {"bean_id", "target_g", "at", "by", "seen_at"}}]}
 PUT  /api/v1/hubs/{id}/pick    {"bean_id": "h7a2…"}  → 200 {"pick": {…, "seen_at": null}}
 DELETE /api/v1/hubs/{id}/pick
 PATCH /api/v1/hubs/{id}        {"name", "tz", "tz_offset_s"}   (web)
@@ -610,10 +630,21 @@ POST /api/v1/hubs              {"name", "tz"} → 201 {"id", "token"}   (web; to
 
 - `online`: the hub has an open `/hub/events` stream (tracked in memory),
   or was seen in the last 60 s.
+- `machine_id`: the saved machine ID as a string, or explicit JSON `null`
+  when the hub has no saved assignment. Matches the hub PATCH response,
+  even when the hub can use the only configured machine as a fallback.
+- `battery`: the hub's last report on `/hub/state`, `null` before the first one (firmware before 0.1.62). `percent` 0–100 or null, `power` `battery`, `charging`, `charged` or null, `at` when it was reported (unix s).
 - `seen_at`: set when the hub fetches a `/hub/state` whose version contains
   this pick. The event `pick.seen` tells the phone.
 - `pick.changed` fires for every change, including the hub's own swipes, so
   the phone and web follow the hub.
+- **Added 9 Dec:** a pick lasts until the next shot, as on the hub (it ignores
+  a pick older than the latest shot of a bag in use). A shot of a bag in use
+  pulled at or after `pick.at` (`started_at`, else when it was saved), from
+  any source, clears it: `pick` turns `null` and `pick.changed` fires. `at`
+  is kept, so a hub's late swipe from before that shot still loses. Without a
+  pick the hub starts on the last pulled bag (else the newest); the web's
+  hub page shows that bag as "last pulled".
 
 #### When a phone start can use the new target
 

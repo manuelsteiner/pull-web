@@ -22,7 +22,7 @@ pub struct CareEntry {
 
 #[derive(Debug, Clone)]
 pub struct NewCare {
-    /// The hub's own id (idempotent per device), else a new one.
+    /// The originating device's id, else a new one.
     pub id: Option<String>,
     pub machine_id: String,
     pub kind: String,
@@ -64,16 +64,11 @@ impl Store {
         if c.cycles.is_some_and(|n| !(0..=100).contains(&n)) || c.duration_s.is_some_and(|n| !(0..=3600).contains(&n)) {
             return Err(pull_domain::Invalid::new("cycles must be 0 to 100 and duration_s 0 to 3600").into());
         }
-        if let Some(id) = &c.id {
-            if !pull_domain::is_id(id) {
-                return Err(pull_domain::Invalid::new("id must be 15 characters [a-z0-9]").into());
-            }
-            let prev: Option<(Option<String>,)> = sqlx::query_as("SELECT device_id FROM machine_care WHERE id = ?").bind(id).fetch_optional(&self.pool).await?;
-            if let Some((dev,)) = prev {
-                return if dev == c.device_id { Ok(CareAdded::Again(id.clone())) } else { Err(Error::Conflict("Care id already used by another device.".into())) };
-            }
+        if c.id.as_ref().is_some_and(|id| !pull_domain::is_id(id)) {
+            return Err(pull_domain::Invalid::new("id must be 15 characters [a-z0-9]").into());
         }
         let id = c.id.clone().unwrap_or_else(pull_domain::new_id);
+        let mut tx = self.pool.begin().await?;
         let r = sqlx::query(
             "INSERT INTO machine_care (id, machine_id, kind, at, source, device_id, cycles, duration_s, note, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
@@ -88,10 +83,24 @@ impl Store {
         .bind(c.duration_s)
         .bind(c.note.trim())
         .bind(now())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
-        // Only the machine's own entries can collide (same start time read again).
-        Ok(if r.rows_affected() == 0 { CareAdded::Again(id) } else { CareAdded::New(id) })
+        if r.rows_affected() != 0 {
+            tx.commit().await?;
+            return Ok(CareAdded::New(id));
+        }
+        if c.id.is_some() {
+            // Check the winning row after insert so concurrent writers cannot both claim it.
+            let previous: Option<(String, Option<String>)> = sqlx::query_as("SELECT machine_id, device_id FROM machine_care WHERE id = ?")
+                .bind(&id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if previous != Some((c.machine_id.clone(), c.device_id.clone())) {
+                return Err(Error::Conflict("Care id already used by another device or machine.".into()));
+            }
+        }
+        tx.commit().await?;
+        Ok(CareAdded::Again(id))
     }
 
     /// Change an entry's kind or note (e.g. the machine's program was a detergent run).

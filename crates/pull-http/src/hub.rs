@@ -143,7 +143,9 @@ async fn json_body(body: Bytes) -> Result<Value, ApiError> {
 
 async fn state(State(pull): State<Pull>, HubAuth(hub): HubAuth, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     let fw = headers.get("X-Firmware-Version").and_then(|v| v.to_str().ok());
-    let st = pull.hub_state(&hub, fw).await?;
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let battery = pull_service::HubBattery::parse(header("X-Battery"), header("X-Power"));
+    let st = pull.hub_state(&hub, fw, battery).await?;
     Ok(Json(serde_json::to_value(st).map_err(|_| ApiError::bad("state"))?))
 }
 

@@ -163,6 +163,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     num("Flow at the end", ca.as_ref().and_then(|c| c.end_flow), cb.as_ref().and_then(|c| c.end_flow), &gs, "g/s", 2);
     num("Boiler", a.boiler_current_c, b.boiler_current_c, &deg, "°C", 1);
     num("Boiler target", a.boiler_target_c, b.boiler_target_c, &deg, "°C", 1);
+    // The grind is a setting like dose, so it reads with the numbers, after
+    // dose and yield; the setup below lists only things.
+    if let Some((ga, gb, d)) = grind_row(&a.grind, &b.grind, a.grinder_id == b.grinder_id) {
+        let at = rows.iter().rposition(|r| r.0 == "Yield" || r.0 == "Dose").map_or(rows.len(), |i| i + 1);
+        rows.insert(at, ("Grind", ga, gb, d));
+    }
     // The setup in words, below the numbers: (label, this, other). A plain
     // value is one step without a setting, so prep and the rest share one
     // look; items empty on both are left out.
@@ -174,9 +180,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let setup: Vec<(&'static str, Vec<pull_store::PrepStep>, Vec<pull_store::PrepStep>)> = vec![
         ("Puck prep", a.prep(), b.prep()),
         ("Grinder", one(a.grinder_name.clone().unwrap_or_default()), one(b.grinder_name.clone().unwrap_or_default())),
-        // A grind is "same" only on the same grinder: when the grinders
-        // differ, each value carries its grinder (muted).
-        ("Grind", grind_on(&a, a.grinder_id != b.grinder_id), grind_on(&b, a.grinder_id != b.grinder_id)),
         ("Pre-brew", one(pb(&a)), one(pb(&b))),
         ("Bean", one(bean(&a)), one(bean(&b))),
     ]
@@ -216,7 +219,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <thead><tr><th scope="col"></th><th scope="col"><span class="swatch this"></span>"This"</th><th scope="col"><span class="swatch other"></span>"Other"</th><th scope="col">"Difference"</th></tr></thead>
                     <tbody>
                         for (label, va, vb, d) in &rows {
-                            <tr><th scope="row">(*label)</th><td>(va)</td><td>(vb)</td><td class="diff">(d)</td></tr>
+                            <tr><th scope="row">(*label)</th><td class=(wrap(label))>(va)</td><td class=(wrap(label))>(vb)</td><td class="diff">(d)</td></tr>
                         }
                     </tbody>
                 </table>
@@ -263,14 +266,37 @@ async fn prep_steps(cx: &Cx, steps: Vec<pull_store::PrepStep>) -> Result<impl Vi
     })
 }
 
-/// The shot's grind as one step; with `with_grinder`, its grinder as the
-/// (muted) setting so two grinders never read as the same grind.
-fn grind_on(s: &pull_store::Brew, with_grinder: bool) -> Vec<pull_store::PrepStep> {
-    if s.grind.is_empty() {
-        return Vec::new();
+/// The grind is free text ("18", "2 turns"), so its cells may wrap.
+fn wrap(label: &str) -> Option<&'static str> {
+    (label == "Grind").then_some("wrap")
+}
+
+/// The grind row as (this, other, difference); None when neither shot has a
+/// grind. A grind is "same" only on the same grinder, so on two grinders the
+/// difference stays empty (the Grinder line below shows both). On one
+/// grinder, numbers ("18", "18.5", "2,5") differ by as many decimals as the
+/// finer of the two; words are "same" or nothing.
+fn grind_row(a: &str, b: &str, one_grinder: bool) -> Option<(String, String, String)> {
+    let (a, b) = (a.trim(), b.trim());
+    if a.is_empty() && b.is_empty() {
+        return None;
     }
-    let setting = if with_grinder { s.grinder_name.clone().unwrap_or_else(|| "no grinder".into()) } else { String::new() };
-    vec![pull_store::PrepStep { tool_id: String::new(), name: s.grind.clone(), setting }]
+    let num = |g: &str| -> Option<(f64, usize)> {
+        let n = g.replace(',', ".");
+        let v: f64 = n.parse().ok().filter(|v: &f64| v.is_finite())?;
+        Some((v, n.split_once('.').map_or(0, |(_, f)| f.len())))
+    };
+    let d = if !one_grinder || a.is_empty() || b.is_empty() {
+        String::new()
+    } else if let (Some((x, dx)), Some((y, dy))) = (num(a), num(b)) {
+        signed(y - x, "", dx.max(dy)).trim_end().to_string()
+    } else if a == b {
+        "same".into()
+    } else {
+        String::new()
+    };
+    let show = |g: &str| if g.is_empty() { "–".to_string() } else { g.to_string() };
+    Some((show(a), show(b), d))
 }
 
 #[cfg(test)]
@@ -282,5 +308,19 @@ mod tests {
         assert_eq!(difference(36.0, 38.5, "g", 1), "+2.5 g");
         assert_eq!(difference(38.5, 36.0, "g", 1), "−2.5 g");
         assert_eq!(difference(29.0, 29.04, "s", 1), "same");
+    }
+
+    #[test]
+    fn the_grind_differs_only_on_one_grinder() {
+        let d = |a: &str, b: &str, one: bool| grind_row(a, b, one).map(|(_, _, d)| d);
+        assert_eq!(d("18", "18.5", true), Some("+0.5".into()));
+        assert_eq!(d("2,5", "2", true), Some("−0.5".into()));
+        assert_eq!(d("18", "18", true), Some("same".into()));
+        assert_eq!(d("2 turns", "2 turns", true), Some("same".into()));
+        assert_eq!(d("2 turns", "18", true), Some(String::new()));
+        assert_eq!(d("18", "18.5", false), Some(String::new()));
+        assert_eq!(d("18", "", true), Some(String::new()));
+        assert_eq!(d("", "", true), None);
+        assert_eq!(grind_row("", "18", true).map(|(a, b, _)| (a, b)), Some(("–".into(), "18".into())));
     }
 }

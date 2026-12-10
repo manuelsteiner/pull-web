@@ -156,7 +156,7 @@ pub async fn grinder_field(cx: &Cx, grinders: Vec<pull_store::Grinder>, selected
     Ok(view! {
         <div class="field">
             <label for="grinder_id">"Grinder"</label>
-            <select id="grinder_id" name="grinder_id">
+            <select class="pick" id="grinder_id" name="grinder_id">
                 <option value="" selected=(selected.is_none())>"No grinder"</option>
                 for g in &grinders {
                     <option value=(&g.id) selected=(selected.as_deref() == Some(g.id.as_str()))>(&g.name)</option>
@@ -183,11 +183,13 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
             if offered.is_empty() {
                 <span class="help">"No prep tools yet. " <a href="/settings/prep">"Add your distributor, WDT, tamp…"</a></span>
             } else {
+                <input type="hidden" name="prep_present" value="1">
                 for (i, st) in &prep_rows {
                     <div class="prep-step">
                         <span class="n" aria-hidden="true">(i + 1) "."</span>
-                        <select name=(format!("prep_tool_{i}")) aria-label=(format!("Step {}", i + 1))>
-                            <option value="">"–"</option>
+                        <label class="visually-hidden" for=(format!("prep-tool-{i}"))>(format!("Step {} tool", i + 1))</label>
+                        <select class="pick" id=(format!("prep-tool-{i}")) name=(format!("prep_tool_{i}"))>
+                            <option value="" data-native-only="" selected=(st.is_none())>(if st.is_some() { "Remove step" } else { "Choose a tool" })</option>
                             for t in &offered {
                                 <option value=(&t.id) selected=(st.as_ref().is_some_and(|x| x.tool_id == t.id))>(&t.name)</option>
                             }
@@ -208,7 +210,7 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
 /// `None` when the form showed no rows (no tools). Rows may be numbered with
 /// gaps (a step removed, one added): their order is the numbers' order.
 pub fn parse_prep(rest: &std::collections::HashMap<String, String>, tools: &[pull_store::PrepTool]) -> Option<Vec<pull_store::PrepEntry>> {
-    if !rest.keys().any(|k| k.starts_with("prep_tool_")) {
+    if !rest.contains_key("prep_present") && !rest.keys().any(|k| k.starts_with("prep_tool_")) {
         return None;
     }
     let mut idx: Vec<usize> = rest.keys().filter_map(|k| k.strip_prefix("prep_tool_")?.parse().ok()).collect();

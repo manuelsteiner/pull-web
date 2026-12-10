@@ -59,9 +59,15 @@ pub struct Hub {
     pub machine_id: Option<String>,
     /// "Get logs" pressed at (unix s); cleared when the hub answers.
     pub logs_wanted: Option<i64>,
+    /// The last battery report (`X-Battery`), 0 to 100.
+    pub battery_percent: Option<i64>,
+    /// The last power report (`X-Power`): "battery", "charging" or "charged".
+    pub power: Option<String>,
+    /// When the hub last reported either (unix s).
+    pub battery_at: Option<i64>,
 }
 
-const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.tz_name, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at, h.machine_id, h.logs_wanted";
+const HUB_COLS: &str = "d.id, d.name, d.version, d.last_seen_at, h.tz_offset_s, h.tz, h.tz_name, h.pick_bean_id, h.pick_at, h.pick_by, h.pick_seen_at, h.machine_id, h.logs_wanted, h.battery_percent, h.power, h.battery_at";
 
 impl Store {
     /// A new device; returns it and its token (shown once, only the hash is stored).
@@ -132,6 +138,25 @@ impl Store {
         sqlx::query("UPDATE devices SET last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
             .bind(now())
             .bind(version)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// A hub's battery report. Nothing reported leaves the last one as it was
+    /// (older firmware sends neither); a report replaces both values.
+    pub async fn set_hub_battery(&self, id: &str, percent: Option<u8>, power: Option<&str>) -> Result<()> {
+        if percent.is_none() && power.is_none() {
+            return Ok(());
+        }
+        if percent.is_some_and(|p| p > 100) || power.is_some_and(|p| !matches!(p, "battery" | "charging" | "charged")) {
+            return Err(pull_domain::Invalid::new("battery is 0 to 100, power is battery, charging or charged").into());
+        }
+        sqlx::query("UPDATE hubs SET battery_percent = ?, power = ?, battery_at = ? WHERE device_id = ?")
+            .bind(percent)
+            .bind(power)
+            .bind(now())
             .bind(id)
             .execute(&self.pool)
             .await?;
@@ -228,6 +253,26 @@ impl Store {
             self.change("hub", hub, "upsert", by).await?;
         }
         Ok(res.rows_affected() > 0)
+    }
+
+    /// Clear the picks a shot has outlived, as the hub does: a pick counts
+    /// until a shot of a bag in use (not archived, not deleted) is pulled at
+    /// or after it (`started_at`, else when it was saved). `pick_at` stays,
+    /// so a hub's late pick from before still loses. Returns the hubs cleared.
+    pub async fn expire_picks(&self) -> Result<Vec<String>> {
+        let hubs: Vec<(String,)> = sqlx::query_as(
+            "UPDATE hubs SET pick_bean_id = NULL, pick_seen_at = NULL
+             WHERE pick_bean_id IS NOT NULL
+               AND pick_at <= (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s JOIN beans b ON b.id = s.bean_id
+                               WHERE s.deleted_at IS NULL AND b.archived_at IS NULL)
+             RETURNING device_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        for (id,) in &hubs {
+            self.change("hub", id, "upsert", None).await?;
+        }
+        Ok(hubs.into_iter().map(|(id,)| id).collect())
     }
 
     pub async fn mark_pick_seen(&self, hub: &str) -> Result<bool> {

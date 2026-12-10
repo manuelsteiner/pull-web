@@ -18,6 +18,26 @@ use crate::{
 
 module_param!(pub hub_id: String else bad_request);
 
+/// The bag the hub shows without a pick (`Carousel::build` in pull-hub):
+/// the last pulled, else the newest.
+fn hub_fallback(beans: &[pull_store::Bean]) -> Option<&pull_store::Bean> {
+    beans
+        .iter()
+        .filter(|b| b.last_pulled_at.is_some())
+        .max_by_key(|b| (b.last_pulled_at, b.row.id.clone()))
+        .or_else(|| beans.iter().max_by_key(|b| (b.row.created_at, b.row.id.clone())))
+}
+
+/// The hub's tag for a bag that isn't the pick ("PULLED YESTERDAY").
+fn pulled_tag(b: &pull_store::Bean, tz: &pull_domain::tz::Tz, today: i64) -> String {
+    match b.last_pulled_at.map(|t| today - tz.day(t)) {
+        None => "New bag".into(),
+        Some(..=0) => "Pulled today".into(),
+        Some(1) => "Pulled yesterday".into(),
+        Some(n) => format!("Pulled {n} days ago"),
+    }
+}
+
 fn here(id: &str) -> String {
     format!("/settings/hubs/{id}")
 }
@@ -40,9 +60,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let machines = p.machines().await?;
     let machine = p.hub_machine(h.machine_id.as_deref()).await?;
     let tz = p.local_tz().await;
-    // What the hub shows now: the picked bag, as on its ready screen.
+    // What the hub shows now, as on its ready screen: the pick, else (no pick,
+    // or the next shot used it up) the bag it falls back to.
     let picked = h.pick_bean_id.as_deref().and_then(|pid| beans.iter().find(|b| b.row.id == pid)).cloned();
-    let picked_cutout = match &picked {
+    let fallback = hub_fallback(&beans).cloned();
+    let today = tz.day(pull_service::now());
+    let fallback_tag = fallback.as_ref().map(|b| pulled_tag(b, &tz, today)).unwrap_or_default();
+    let shown = picked.clone().or_else(|| fallback.clone());
+    let picked_cutout = match &shown {
         Some(b) => p.images(&b.row.id).await?.into_iter().find(|i| i.role == "cutout"),
         None => None,
     };
@@ -67,9 +92,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <section class="card hub-hero">
                 <div class="hub-hero-screen follow-theme" data-live-preview="">
                     if let Some(b) = &picked {
-                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: if b.shots == 0 { "New bag" } else { "" }, cutout: picked_cutout.clone())
+                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: "Picked".to_owned(), cutout: picked_cutout.clone())
+                    } else if let Some(b) = &fallback {
+                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: fallback_tag.clone(), cutout: picked_cutout.clone())
                     } else {
-                        hub_screen(light: false, name: "No bean picked".to_owned(), origin: String::new(), target_g: None, tag: "", cutout: None)
+                        hub_screen(light: false, name: "No beans".to_owned(), origin: String::new(), target_g: None, tag: String::new(), cutout: None)
                     }
                 </div>
                 <div class="hub-hero-body">
@@ -82,10 +109,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <span>
                                 if let Some(b) = &picked {
                                     <a href=(format!("/beans/{}", b.row.id))>(&b.row.name)</a>
-                                    <span class="secondary">(if h.pick_seen_at.is_some() { " · on the hub" } else { " · not fetched yet" })</span>
+                                    <span class="secondary">(if h.pick_seen_at.is_some() { " · picked, on the hub" } else { " · picked, not fetched yet" })</span>
+                                } else if let Some(b) = &fallback {
+                                    <a href=(format!("/beans/{}", b.row.id))>(&b.row.name)</a>
+                                    <span class="secondary">(if b.last_pulled_at.is_some() { " · last pulled" } else { " · newest bag" })</span>
                                 } else { "None" }
                             </span>
                         </div>
+                        if let Some(b) = crate::ui::battery_text(h.battery_percent, h.power.as_deref()) {
+                            <div class="r"><span class="l">"Battery"</span>
+                                <span>
+                                    if crate::ui::battery_low(h.battery_percent, h.power.as_deref()) { <span class="badge amber">(b)</span> } else { (b) }
+                                    // Offline: the reading is from its last check-in.
+                                    if !online { if let Some(at) = h.battery_at { <span class="secondary">" · " (seen(Some(at)).0.trim_start_matches("seen ").to_owned())</span> } }
+                                </span>
+                            </div>
+                        }
                         <div class="r"><span class="l">"Firmware"</span>
                             <a href="/settings/firmware">
                                 (h.version.clone().unwrap_or_else(|| "Unknown".into()))
@@ -109,13 +148,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="page-cols"><div class="col-a">
             <section class="card">
                 <div class="section-head"><h2>"Next bean"</h2></div>
-                <p class="secondary">"Shared with the hub: whichever picks last wins."</p>
+                <p class="secondary">"Shared with the hub: whichever picks last wins. A pick lasts until the next shot; then the hub starts on the last pulled bag again."</p>
                 <form method="post" action=(format!("{}/pick", here(&id))) data-autosubmit-form="" class="bean-pick">
                     <fieldset>
                         <legend class="visually-hidden">"Next bean"</legend>
                         for b in &beans {
                             <label class="choice" data-name=(&b.row.name) data-origin=(&b.row.origin) data-target=(b.row.target_g)
-                                data-tag=(if b.shots == 0 { "New bag" } else { "" })
+                                data-tag="Picked"
                                 data-cutout=(b.cutout_id.as_ref().zip(b.cutout_sha.as_ref()).map(|(i, s)| file_url(i, s, "hub")).unwrap_or_default())>
                                 <input type="radio" name="bean_id" value=(&b.row.id) checked=(h.pick_bean_id.as_deref() == Some(b.row.id.as_str()))>
                                 <span class="thumb">
@@ -134,12 +173,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span class="grams"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
                             </label>
                         }
-                        <label class="choice" data-name="No bean picked" data-origin="" data-target="" data-tag="" data-cutout="">
+                        <label class="choice"
+                            data-name=(fallback.as_ref().map(|b| b.row.name.clone()).unwrap_or_else(|| "No beans".into()))
+                            data-origin=(fallback.as_ref().map(|b| b.row.origin.clone()).unwrap_or_default())
+                            data-target=(fallback.as_ref().map(|b| b.row.target_g.to_string()).unwrap_or_default())
+                            data-tag=(&fallback_tag)
+                            data-cutout=(fallback.as_ref().and_then(|b| b.cutout_id.as_ref().zip(b.cutout_sha.as_ref())).map(|(i, s)| file_url(i, s, "hub")).unwrap_or_default())>
                             <input type="radio" name="bean_id" value="" checked=(h.pick_bean_id.is_none())>
                             <span class="thumb">drop_icon(class: "drop faint")</span>
                             <span class="what">
-                                <span class="name">"No bean"</span>
-                                <span class="secondary">"The hub asks which bag at the start"</span>
+                                <span class="name">(if fallback.as_ref().is_some_and(|b| b.last_pulled_at.is_some()) { "Last pulled" } else { "Newest bag" })</span>
+                                <span class="secondary">(fallback.as_ref().map(|b| b.row.name.clone()).unwrap_or_else(|| "No beans yet".into()))</span>
                             </span>
                         </label>
                     </fieldset>

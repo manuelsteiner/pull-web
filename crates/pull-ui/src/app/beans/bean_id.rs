@@ -47,7 +47,7 @@ pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, t
         <div class="hub-previews">
             for theme in ["dark", "light"] {
                 <figure class="hub-preview">
-                    hub_screen(light: theme == "light", name: name.clone(), origin: origin.clone(), target_g: Some(target_g), tag: tag, cutout: cutout.clone())
+                    hub_screen(light: theme == "light", name: name.clone(), origin: origin.clone(), target_g: Some(target_g), tag: tag.to_owned(), cutout: cutout.clone())
                     <figcaption class="tag">(if theme == "light" { "Light" } else { "Dark" })</figcaption>
                 </figure>
             }
@@ -60,7 +60,7 @@ pub async fn hub_preview(cx: &Cx, name: String, origin: String, target_g: i64, t
 
 /// One ready screen at half size. `target_g: None`: no bean picked.
 #[topcoat::view::component]
-pub async fn hub_screen(cx: &Cx, light: bool, name: String, origin: String, target_g: Option<i64>, tag: &'static str, cutout: Option<pull_store::Image>) -> Result<impl View> {
+pub async fn hub_screen(cx: &Cx, light: bool, name: String, origin: String, target_g: Option<i64>, tag: String, cutout: Option<pull_store::Image>) -> Result<impl View> {
     Ok(view! {
         <div class=(if light { "hub-screen light" } else { "hub-screen" })>
             <div class="col">
@@ -280,6 +280,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some((st.label(), dot))
     });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
+    // A new bag: roasted today unless picked otherwise.
+    let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
+    let today_iso = format!("{ty:04}-{tm:02}-{td:02}");
+    let rebuy_title = format!("New bag of {}", r.name);
+    // Just added from another bag (see `rebuy`): offer to take it back.
+    let added_from = query_params::<AddedQuery>(cx)?.added.clone().filter(|_| b.shots == 0);
     Ok(view! {
         <main id="main">
             <a class="back" href="/">icon(name: "back") "Beans"</a>
@@ -288,9 +294,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="head-actions">
                     <a class="pill keep-label" href=(edit_path(&id))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
                     <div class="head-extra">
-                    <form class="inline" method="post" action=(format!("/beans/{id}/rebuy"))>
-                        <button class="pill" type="submit" title="A new bag of this coffee, roasted today">icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
-                    </form>
+                    <details class="rebuy-pop">
+                        <summary class="pill" title="A new bag of this coffee">icon(name: "rebuy") <span class="lbl">"New bag"</span></summary>
+                        <div class="menu-pop rebuy-card">
+                            <p class="rebuy-title">(&rebuy_title)</p>
+                            rebuy_form(id: id.clone(), today: today_iso.clone(), today_day: today, window: b.rest_window)
+                        </div>
+                    </details>
                     <form class="inline" method="post" action=(format!("/beans/{id}/archive"))>
                         if r.archived_at.is_none() {
                             <input type="hidden" name="archived" value="1">
@@ -304,8 +314,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <details class="head-more">
                         <summary class="pill" aria-label="More">icon(name: "more")</summary>
                         <div class="menu-pop">
+                    // Without JS: a new bag roasted today; with it, the roast
+                    // date sheet (pull.js).
                     <form class="inline" method="post" action=(format!("/beans/{id}/rebuy"))>
-                        <button class="menu-item" type="submit" title="A new bag of this coffee, roasted today">icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
+                        <input type="hidden" name="roast_date" value=(&today_iso)>
+                        <button class="menu-item" type="submit" data-rebuy-open=(&rebuy_title)>icon(name: "rebuy") <span class="lbl">"New bag"</span></button>
                     </form>
                     <form class="inline" method="post" action=(format!("/beans/{id}/archive"))>
                         if r.archived_at.is_none() {
@@ -321,6 +334,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
+            if let Some(from) = &added_from {
+                <div class="toast undo-toast" role="status" data-undo="">
+                    <span>"New bag added"</span>
+                    <form method="post" action=(format!("/beans/{id}/discard"))>
+                        <input type="hidden" name="from" value=(from)>
+                        <button class="undo-btn" type="submit">icon(name: "undo") "Undo"</button>
+                    </form>
+                </div>
+            }
             <div class="bean-view two-col">
               <div class="col-a">
                 <div class="card hero">
@@ -472,14 +494,96 @@ pub async fn archive(cx: &Cx, Form(f): Form<ArchiveForm>) -> Result<SeeOther> {
     Ok(back(&view_path(&id), "saved", if on { "Finished" } else { "In use again" }))
 }
 
+#[query_params(error = bad_request)]
+#[derive(Clone, Default)]
+pub struct AddedQuery {
+    /// The bag a just-added one was copied from.
+    added: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RebuyForm {
+    /// "YYYY-MM-DD"; empty: not known yet.
+    #[serde(default)]
+    roast_date: String,
+}
+
+/// A new bag of the same coffee (photos and cutout too), on its own page
+/// with "New bag added · Undo".
 #[route(POST "./rebuy")]
-pub async fn rebuy(cx: &Cx) -> Result<SeeOther> {
+pub async fn rebuy(cx: &Cx, Form(f): Form<RebuyForm>) -> Result<SeeOther> {
     guard(cx).await?;
+    let from = bean_id(cx)?.clone();
+    let date = Some(f.roast_date.trim().to_owned()).filter(|d| !d.is_empty());
+    match pull(cx).rebuy_bean(&from, date, None).await {
+        Ok(b) => Ok(see_other(format!("{}?added={from}", view_path(&b.row.id)))),
+        Err(e) => Ok(back(&view_path(&from), "error", &user_error(e)?)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DiscardForm {
+    #[serde(default)]
+    from: String,
+}
+
+/// The toast's Undo: the bag just added goes (it has no shots yet), back to
+/// the one it came from.
+#[route(POST "./discard")]
+pub async fn discard(cx: &Cx, Form(f): Form<DiscardForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = bean_id(cx)?.clone();
     let p = pull(cx);
-    let tz = p.local_tz().await;
-    let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(pull_service::now()));
-    let b = p.rebuy_bean(bean_id(cx)?, Some(format!("{y:04}-{m:02}-{d:02}")), None).await?;
-    Ok(back(&edit_path(&b.row.id), "saved", "New bag of the same coffee. Check the roast date."))
+    match p.delete_bean(&id, None).await {
+        Ok(_) => {
+            let to = if !f.from.is_empty() && p.bean(&f.from).await.is_ok() { view_path(&f.from) } else { "/".into() };
+            Ok(back(&to, "saved", "New bag removed"))
+        }
+        Err(e) => Ok(back(&view_path(&id), "error", &user_error(e)?)),
+    }
+}
+
+/// The roast date for a new bag: a date picker set to today, quick days
+/// that set it (shown by pull.js), and what the date means for resting.
+#[topcoat::view::component]
+async fn rebuy_form(cx: &Cx, id: String, today: String, today_day: i64, window: Option<pull_domain::roast::RestWindow>) -> Result<impl View> {
+    let (from, to) = window.map(|w| (w.from, w.to)).unzip();
+    Ok(view! {
+        <form class="rebuy-form" method="post" action=(format!("/beans/{id}/rebuy")) data-today=(&today) data-rest-from=(from) data-rest-to=(to)>
+            <div class="field">
+                <label for=(format!("rebuy-date-{id}"))>"Roasted"</label>
+                <input id=(format!("rebuy-date-{id}")) type="date" name="roast_date" value=(&today)>
+            </div>
+            <div class="quick-days" role="group" aria-label="Quick dates" hidden="">
+                <button type="button" data-days="0" aria-pressed="true">"Today"</button>
+                <button type="button" data-days="1" aria-pressed="false">"Yesterday"</button>
+                <button type="button" data-days="2" aria-pressed="false">"2 days ago"</button>
+                <button type="button" data-days="" aria-pressed="false">"Not known yet"</button>
+            </div>
+            if window.is_some() {
+                <p class="help rebuy-rest" aria-live="polite">(rest_preview(window, Some(today_day), today_day))</p>
+            }
+            <p class="help">"Copies the name, roaster, recipe, photos and hub image."</p>
+            <button class="pill main" type="submit">icon(name: "check") "Add bag"</button>
+        </form>
+    })
+}
+
+/// What a roast day means for a bag with this window, seen from today:
+/// "Resting, ready from 16 Dec · best until 23 Dec". pull.js says the same
+/// as the date changes.
+fn rest_preview(window: Option<pull_domain::roast::RestWindow>, roast: Option<i64>, today: i64) -> String {
+    let Some(w) = window else { return String::new() };
+    let Some(r) = roast else { return "No roast date yet: the resting count starts once you add it.".into() };
+    let (ready, until) = (r + w.from, r + w.to);
+    let day = crate::ui::short_day;
+    if today < ready {
+        format!("Resting, ready from {} · best until {}", day(ready), day(until))
+    } else if today <= until {
+        format!("In its window, best until {}", day(until))
+    } else {
+        format!("Past its best since {}", day(until + 1))
+    }
 }
 
 #[route(POST "./delete")]
@@ -557,4 +661,20 @@ pub async fn photos_upload(cx: &Cx, mp: Multipart) -> Result<SeeOther> {
 #[route(POST "./cutout")]
 pub async fn cutout_upload(cx: &Cx, mp: Multipart) -> Result<SeeOther> {
     upload(cx, mp, true).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rest_line_reads_the_roast_day_from_today() {
+        let w = Some(pull_domain::roast::RestWindow { from: 7, to: 14, own: false });
+        let today = pull_domain::rules::days_from_civil(2026, 12, 9);
+        assert_eq!(rest_preview(w, Some(today), today), "Resting, ready from 16 Dec · best until 23 Dec");
+        assert_eq!(rest_preview(w, Some(today - 10), today), "In its window, best until 13 Dec");
+        assert_eq!(rest_preview(w, Some(today - 20), today), "Past its best since 4 Dec");
+        assert_eq!(rest_preview(w, None, today), "No roast date yet: the resting count starts once you add it.");
+        assert_eq!(rest_preview(None, Some(today), today), "");
+    }
 }

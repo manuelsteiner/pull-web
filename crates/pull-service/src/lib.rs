@@ -19,7 +19,7 @@ pub mod lamarzocco;
 mod pre_extraction;
 mod machine_cloud;
 mod care;
-pub use care::{CareDue, CareState};
+pub use care::{CareDue, CareRun, CareState};
 pub use pull_store::{CareAdded, CareEntry, NewCare};
 mod firmware;
 
@@ -30,7 +30,7 @@ use pull_store::{Bean, BeanInput, Brew, BrewEdit, Image, NewImage, ShotQuery, St
 use tokio::sync::broadcast;
 
 pub use auth::{Session, hash_password};
-pub use hub::{HubShot, HubState, MAX_LOG, ShotOutcome};
+pub use hub::{HubBattery, HubShot, HubState, MAX_LOG, ShotOutcome};
 pub use oauth::{Authorize, AuthorizeError, AuthorizeRequest, OAuthError, Registered, Registration, SCOPE, TokenRequest};
 pub use oidc::{OidcConfig, OidcOutcome};
 pub use passkey::PasskeyInfo;
@@ -272,6 +272,20 @@ impl Pull {
             self.emit(Event::PickChanged(hub.to_owned()));
         }
         Ok(applied)
+    }
+
+    /// After a shot is saved or changed: picks it outlived are cleared
+    /// ([`pull_store::Store::expire_picks`]) and their hubs told. Never fails
+    /// the shot.
+    pub async fn expire_picks(&self) {
+        match self.0.store.expire_picks().await {
+            Ok(hubs) => {
+                for h in hubs {
+                    self.emit(Event::PickChanged(h));
+                }
+            }
+            Err(error) => tracing::warn!(%error, "could not clear outlived picks"),
+        }
     }
 
     // --- Beans -----------------------------------------------------------
@@ -598,6 +612,10 @@ impl Pull {
         Ok(self.0.store.shots(q).await?)
     }
 
+    pub async fn search_comparison_shots(&self, exclude_id: &str, term: &str, day: Option<std::ops::Range<i64>>) -> Result<Vec<Brew>> {
+        Ok(self.0.store.search_comparison_shots(exclude_id, term, day).await?)
+    }
+
     pub async fn shot(&self, id: &str) -> Result<Brew> {
         Ok(self.0.store.brew(id).await?)
     }
@@ -661,6 +679,7 @@ impl Pull {
         let created = matches!(self.0.store.create_brew(&new).await?, pull_store::Created::New { .. });
         if created {
             self.emit(Event::ShotCreated(id.clone()));
+            self.expire_picks().await;
         }
         let shot = self.shot(&id).await?;
         if shot.source.is_some() {
@@ -672,12 +691,15 @@ impl Pull {
     pub async fn edit_shot(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {
         let b = self.0.store.edit_brew(id, e, device).await?;
         self.emit(Event::ShotChanged(id.to_owned()));
+        self.expire_picks().await;
         Ok(b)
     }
 
     pub async fn delete_shot(&self, id: &str, undo: bool, device: Option<&str>) -> Result<()> {
         self.0.store.delete_brew(id, undo, device).await?;
         self.emit(Event::ShotChanged(id.to_owned()));
+        // An undone delete brings a shot back.
+        self.expire_picks().await;
         Ok(())
     }
 
