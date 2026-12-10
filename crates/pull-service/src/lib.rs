@@ -262,10 +262,14 @@ impl Pull {
 
     /// Set the shared pick for a hub from the phone or web (now).
     pub async fn pick(&self, hub: &str, bean: Option<&str>, by: Option<&str>) -> Result<bool> {
-        if let Some(b) = bean
-            && !self.0.store.bean_exists(b).await?
-        {
-            return Err(Error::NotFound);
+        if let Some(b) = bean {
+            if !self.0.store.bean_exists(b).await? {
+                return Err(Error::NotFound);
+            }
+            // A bag in the freezer isn't offered to the hub.
+            if self.0.store.bean(b).await?.frozen(self.local_tz().await.day(now())) {
+                return Err(pull_domain::Invalid::new("that bag is in the freezer; set its thawed date first").into());
+            }
         }
         let applied = self.0.store.set_pick(hub, bean, now(), by).await?;
         if applied {
@@ -822,12 +826,11 @@ impl Pull {
 
 /// What [`pull_domain::lineup`] needs of a bag, `today` as days since 1970.
 pub fn lineup_bag(b: &Bean, today: i64) -> pull_domain::lineup::Bag<'_> {
-    let days = b.row.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today));
     pull_domain::lineup::Bag {
         archived: b.row.archived_at.is_some(),
         shots: b.shots,
         last_pulled_at: b.last_pulled_at,
-        rest: b.rest_window.zip(days).map(|(w, d)| pull_domain::roast::rest(w, d)),
+        rest: b.rest_at(today),
         roast_date: b.row.roast_date.as_deref(),
         created_at: b.row.created_at,
         name: &b.row.name,

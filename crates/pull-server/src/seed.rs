@@ -94,6 +94,7 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
                     note: Some(String::new()),
                     roast_level: Some(Some(["light", "medium", "dark"][i % 3].into())),
                     rest_window: None,
+                    freeze: None,
                 },
                 None,
             )

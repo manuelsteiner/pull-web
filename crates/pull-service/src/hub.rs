@@ -36,8 +36,9 @@ pub struct StateBean {
     /// light, medium, dark, or null (no window).
     pub roast_level: Option<String>,
     /// The espresso window in days after roasting, `[from, to]` inclusive:
-    /// the bag's own, else its degree's from Settings; null without either.
-    /// The hub counts days in its own time zone.
+    /// the bag's own, else its degree's from Settings, moved on by the days
+    /// the bag spent in the freezer; null without either. The hub counts
+    /// days in its own time zone.
     pub rest_days: Option<[i64; 2]>,
     /// The bag's latest shot (any source, not deleted), 0.1 s; null without one.
     pub last_shot_ds: Option<i64>,
@@ -177,11 +178,22 @@ impl Pull {
     pub async fn hub_state_body(&self, hub_id: &str) -> Result<HubState> {
         let hub = self.store().hub(hub_id).await?;
         let mut beans = self.store().beans(Some(false)).await?;
+        // The hub's day: bags in the freezer stay off it, and the days a
+        // thawed bag spent there move its window on.
+        let today = match pull_domain::tz::Tz::parse(&hub.tz) {
+            Some(tz) => tz.day(now()),
+            None => self.local_tz().await.day(now()),
+        };
+        beans.retain(|b| !b.frozen(today));
         // The hub's carousel expects PocketBase's order: oldest first.
         beans.sort_by(|a, b| a.row.created_at.cmp(&b.row.created_at).then(a.row.id.cmp(&b.row.id)));
         let beans: Vec<StateBean> = beans
             .into_iter()
             .map(|b| StateBean {
+                rest_days: b.rest_window.map(|w| {
+                    let frozen = b.frozen_days(today);
+                    [w.from + frozen, w.to + frozen]
+                }),
                 image: b.cutout_sha.as_ref().map(|sha| format!("/hub/beans/{}/image?v={}", b.row.id, &sha[..12])),
                 id: b.row.id,
                 name: b.row.name,
@@ -190,7 +202,6 @@ impl Pull {
                 added_at: b.row.created_at,
                 last_pulled_at: b.last_pulled_at,
                 last_shot_ds: b.last_shot_ds,
-                rest_days: b.rest_window.map(|w| [w.from, w.to]),
                 roast_date: b.row.roast_date,
                 roast_level: b.row.roast_level,
             })

@@ -31,9 +31,14 @@ pub fn shots_left(bag_g: Option<i64>, dose_dg: Option<i64>, used_dg: i64) -> Opt
 /// Days between a roast date (`YYYY-MM-DD`) and a day number (days since the
 /// epoch, in the hub's time zone).
 pub fn days_off_roast(roast_date: &str, today: i64) -> Option<i64> {
-    let (y, rest) = roast_date.split_once('-')?;
+    Some(today - parse_day(roast_date)?)
+}
+
+/// A civil date (`YYYY-MM-DD`) as days since the epoch.
+pub fn parse_day(date: &str) -> Option<i64> {
+    let (y, rest) = date.split_once('-')?;
     let (m, d) = rest.split_once('-')?;
-    Some(today - days_from_civil(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?))
+    Some(days_from_civil(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?))
 }
 
 /// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant).

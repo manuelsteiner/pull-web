@@ -17,6 +17,11 @@
 //! Settings (the `rest_windows` setting) and give a bag its own. The window
 //! is a starting point (density, size and processing move it), so it is only
 //! shown when a bag has a degree or its own window.
+//!
+//! Frozen beans barely age, so days in the freezer don't count towards the
+//! window ([`Freeze`]): a bag frozen on day 5 and thawed on day 40 is 5 days
+//! into its rest on day 40. While it is still in the freezer it is
+//! [`Rest::Frozen`].
 
 /// Stored values and how they read.
 pub const LEVELS: [(&str, &str); 3] = [("light", "Light"), ("medium", "Medium"), ("dark", "Dark")];
@@ -116,6 +121,8 @@ pub enum Rest {
     Window { days_left: i64 },
     /// Past its window by this many days.
     Past { days: i64 },
+    /// In the freezer now; its rest is paused.
+    Frozen,
 }
 
 impl Rest {
@@ -124,6 +131,7 @@ impl Rest {
             Rest::Resting { .. } => "resting",
             Rest::Window { .. } => "window",
             Rest::Past { .. } => "past",
+            Rest::Frozen => "frozen",
         }
     }
 
@@ -135,6 +143,7 @@ impl Rest {
             Rest::Window { days_left: 0 } => "In its window, last day".to_owned(),
             Rest::Window { days_left } => format!("In its window, {} left", days(days_left)),
             Rest::Past { .. } => "Past its best".to_owned(),
+            Rest::Frozen => "Frozen".to_owned(),
         }
     }
 }
@@ -149,6 +158,48 @@ pub fn rest(w: RestWindow, days: i64) -> Rest {
     } else {
         Rest::Past { days: days - to }
     }
+}
+
+/// A bag's time in the freezer, as days since 1970 (see
+/// [`crate::rules::days_from_civil`]): frozen on `from`, thawed on `until`,
+/// or still in the freezer (`None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Freeze {
+    pub from: i64,
+    pub until: Option<i64>,
+}
+
+impl Freeze {
+    /// From the stored dates (`YYYY-MM-DD`); None without a valid freeze date.
+    pub fn parse(frozen_on: Option<&str>, thawed_on: Option<&str>) -> Option<Freeze> {
+        let from = crate::rules::parse_day(frozen_on?)?;
+        Some(Freeze { from, until: thawed_on.and_then(crate::rules::parse_day) })
+    }
+
+    /// In the freezer on `today`: frozen by then and not thawed yet.
+    pub fn frozen_on(self, today: i64) -> bool {
+        self.from <= today && self.until.is_none_or(|u| u > today)
+    }
+
+    /// The days between roasting (`roast`) and `today` the bag spent in
+    /// the freezer; a freeze before the roast date counts from it.
+    pub fn days(self, roast: i64, today: i64) -> i64 {
+        let start = self.from.max(roast);
+        let end = self.until.unwrap_or(today).min(today);
+        (end - start).max(0)
+    }
+}
+
+/// The days that count towards the window: days off roast without the
+/// days in the freezer.
+pub fn rest_age(roast: i64, freeze: Option<Freeze>, today: i64) -> i64 {
+    today - roast - freeze.map_or(0, |f| f.days(roast, today))
+}
+
+/// Where a bag is today: [`rest`] on its [`rest_age`], or [`Rest::Frozen`]
+/// while it is in the freezer.
+pub fn rest_today(w: RestWindow, roast: i64, freeze: Option<Freeze>, today: i64) -> Rest {
+    if freeze.is_some_and(|f| f.frozen_on(today)) { Rest::Frozen } else { rest(w, rest_age(roast, freeze, today)) }
 }
 
 /// A degree the roaster's words name ("light roast", "Medium-Röstung",
@@ -201,6 +252,35 @@ mod tests {
         assert_eq!((w.get("light"), w.get("medium"), w.get("dark")), (Some((12, 28)), Some((7, 14)), Some((3, 10))));
         assert_eq!(Windows::parse(&w.to_json().to_string()), w);
         assert!(check_window(0, 0).is_ok() && check_window(5, 4).is_err() && check_window(-1, 3).is_err() && check_window(1, 400).is_err());
+    }
+
+    #[test]
+    fn freezing() {
+        let medium = RestWindow { from: 7, to: 14, own: false };
+        // Roasted on day 0, frozen on day 5, thawed on day 40: on day 45 it
+        // has rested 10 days.
+        let f = Freeze { from: 5, until: Some(40) };
+        assert_eq!(f.days(0, 45), 35);
+        assert_eq!(rest_age(0, Some(f), 45), 10);
+        assert_eq!(rest_today(medium, 0, Some(f), 45), Rest::Window { days_left: 4 });
+        // Still in the freezer: paused, and Frozen.
+        let open = Freeze { from: 5, until: None };
+        assert_eq!(rest_age(0, Some(open), 30), 5);
+        assert_eq!(rest_today(medium, 0, Some(open), 30), Rest::Frozen);
+        assert_eq!(Rest::Frozen.label(), "Frozen");
+        // Thawed today: no longer frozen; the thaw day counts.
+        assert_eq!(rest_today(medium, 0, Some(f), 40), Rest::Resting { ready_in: 2 });
+        // Frozen later on: not yet.
+        let later = Freeze { from: 20, until: None };
+        assert_eq!(rest_today(medium, 0, Some(later), 10), Rest::Window { days_left: 4 });
+        assert_eq!(later.days(0, 10), 0);
+        // Frozen before the roast date counts from the roast.
+        assert_eq!(Freeze { from: -3, until: Some(4) }.days(0, 10), 4);
+        // Parsing.
+        assert_eq!(Freeze::parse(Some("1970-01-06"), Some("1970-02-10")), Some(f));
+        assert_eq!(Freeze::parse(Some("1970-01-06"), None), Some(open));
+        assert_eq!(Freeze::parse(None, Some("1970-02-10")), None);
+        assert_eq!(rest_age(0, None, 9), 9);
     }
 
     #[test]

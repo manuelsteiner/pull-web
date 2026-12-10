@@ -78,6 +78,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </div>
                         </div>
                         crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin, r.note)) } else { None }, own: r.rest_from.zip(r.rest_to), windows: windows.clone())
+                        crate::app::beans::freeze_field(frozen_on: r.frozen_on.clone(), thawed_on: r.thawed_on.clone())
                         <div class="field">
                             <label for="url">"Shop page"</label>
                             <input id="url" name="url" type="url" value=(r.url.clone().unwrap_or_default())>

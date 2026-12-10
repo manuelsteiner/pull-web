@@ -285,6 +285,9 @@ ALTER TABLE hubs ADD COLUMN battery_percent INTEGER;  -- 0..100
 ALTER TABLE hubs ADD COLUMN power TEXT;               -- battery | charging | charged
 ALTER TABLE hubs ADD COLUMN battery_at INTEGER;
 -- 0028: a shot at or after pick_at clears pick_bean_id (pick_at stays); see api.md.
+-- 0029: a bag's time in the freezer; those days don't count towards its resting window.
+ALTER TABLE beans ADD COLUMN frozen_on TEXT;  -- YYYY-MM-DD
+ALTER TABLE beans ADD COLUMN thawed_on TEXT;  -- YYYY-MM-DD >= frozen_on; null with frozen_on: still frozen
 -- 0011: La Marzocco cloud, for pre-brewing (api.md → Pre-brewing)
 ALTER TABLE machines ADD COLUMN lm_username TEXT;
 ALTER TABLE machines ADD COLUMN lm_password TEXT;  -- write-only, redacted in Debug
@@ -404,7 +407,8 @@ The stable folders get a row on first use; named channels when created
 - **State version**: first 16 hex of SHA-256 over the canonical state JSON
   without `server_time` (unchanged semantics).
 - **Derived for the UI**: days off roast (`today − roast_date` in the hub's
-  time zone), shots so far, "about N shots left" =
+  time zone; the resting window leaves out days in the freezer,
+  `pull_domain::roast::rest_age`), shots so far, "about N shots left" =
   `(bag_g − Σ dose) / dose`, ratio = `yield / dose`.
 
 ## Who saves a shot

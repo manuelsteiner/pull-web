@@ -81,6 +81,13 @@ fn field<T: serde::de::DeserializeOwned>(b: &Map<String, Value>, k: &str) -> Res
     }
 }
 
+#[derive(serde::Deserialize)]
+struct FreezeBody {
+    from: String,
+    #[serde(default)]
+    until: Option<String>,
+}
+
 fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
     Ok(BeanInput {
         name: field::<String>(b, "name")?.flatten(),
@@ -96,6 +103,9 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         roast_level: field(b, "roast_level")?,
         // The bag's own window `[from, to]`; null goes back to its level's.
         rest_window: field::<[i64; 2]>(b, "rest_window")?.map(|w| w.map(|[f, t]| (f, t))),
+        // `{"from": "YYYY-MM-DD", "until": "YYYY-MM-DD" | null}` (until null:
+        // still in the freezer); null: never frozen.
+        freeze: field::<FreezeBody>(b, "freeze")?.map(|f| f.map(|f| (f.from, f.until))),
     })
 }
 

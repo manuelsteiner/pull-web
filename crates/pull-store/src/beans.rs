@@ -30,6 +30,10 @@ pub struct BeanRow {
     /// The bag's own resting window (days off roast); None: its level's.
     pub rest_from: Option<i64>,
     pub rest_to: Option<i64>,
+    /// In the freezer from this day (`YYYY-MM-DD`); None: never frozen.
+    pub frozen_on: Option<String>,
+    /// Out of the freezer on this day; None with `frozen_on`: still in.
+    pub thawed_on: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -56,6 +60,31 @@ pub struct Bean {
     pub rest_window: Option<pull_domain::roast::RestWindow>,
 }
 
+impl Bean {
+    pub fn freeze(&self) -> Option<pull_domain::roast::Freeze> {
+        pull_domain::roast::Freeze::parse(self.row.frozen_on.as_deref(), self.row.thawed_on.as_deref())
+    }
+
+    /// In the freezer on `today` (days since 1970).
+    pub fn frozen(&self, today: i64) -> bool {
+        self.freeze().is_some_and(|f| f.frozen_on(today))
+    }
+
+    /// Days in the freezer since roasting, by `today`; 0 without a roast
+    /// date or a freeze.
+    pub fn frozen_days(&self, today: i64) -> i64 {
+        let roast = self.row.roast_date.as_deref().and_then(pull_domain::rules::parse_day);
+        roast.zip(self.freeze()).map_or(0, |(r, f)| f.days(r, today))
+    }
+
+    /// Where the bag is in its window today (freezer days left out); None
+    /// without a roast date or a window.
+    pub fn rest_at(&self, today: i64) -> Option<pull_domain::roast::Rest> {
+        let roast = self.row.roast_date.as_deref().and_then(pull_domain::rules::parse_day)?;
+        Some(pull_domain::roast::rest_today(self.rest_window?, roast, self.freeze(), today))
+    }
+}
+
 /// Fields a client may set on a bag. `None` = leave as is (on update).
 #[derive(Debug, Clone, Default)]
 pub struct BeanInput {
@@ -73,6 +102,8 @@ pub struct BeanInput {
     pub roast_level: Option<Option<String>>,
     /// The bag's own window `(from, to)`; `Some(None)` goes back to the level's.
     pub rest_window: Option<Option<(i64, i64)>>,
+    /// Frozen on, thawed on (None: still frozen); `Some(None)` clears it.
+    pub freeze: Option<Option<(String, Option<String>)>>,
 }
 
 const BEAN_SELECT: &str = "
@@ -98,6 +129,17 @@ fn check_date(d: &str) -> Result<()> {
         && d[5..7].parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
         && d[8..10].parse::<u8>().is_ok_and(|x| (1..=31).contains(&x));
     if ok { Ok(()) } else { Err(Invalid::new("roast date must be YYYY-MM-DD").into()) }
+}
+
+fn check_freeze(frozen: &str, thawed: Option<&str>) -> Result<()> {
+    check_date(frozen).map_err(|_| Invalid::new("frozen date must be YYYY-MM-DD"))?;
+    if let Some(t) = thawed {
+        check_date(t).map_err(|_| Invalid::new("thawed date must be YYYY-MM-DD"))?;
+        if t < frozen {
+            return Err(Invalid::new("a bag is thawed on or after the day it was frozen").into());
+        }
+    }
+    Ok(())
 }
 
 fn validate(i: &BeanInput) -> Result<()> {
@@ -136,6 +178,9 @@ fn validate(i: &BeanInput) -> Result<()> {
     }
     if let Some(Some((f, t))) = i.rest_window {
         pull_domain::roast::check_window(f, t)?;
+    }
+    if let Some(Some((f, t))) = &i.freeze {
+        check_freeze(f, t.as_deref())?;
     }
     if let Some(n) = &i.note
         && n.chars().count() > 2000
@@ -302,8 +347,8 @@ impl Store {
         let id = pull_domain::new_id();
         let t = now();
         sqlx::query(
-            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to, frozen_on, thawed_on)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(name)
@@ -320,6 +365,8 @@ impl Store {
         .bind(i.roast_level.clone().flatten())
         .bind(i.rest_window.flatten().map(|w| w.0))
         .bind(i.rest_window.flatten().map(|w| w.1))
+        .bind(i.freeze.clone().flatten().map(|f| f.0))
+        .bind(i.freeze.clone().flatten().and_then(|f| f.1))
         .execute(&self.pool)
         .await?;
         self.change("bean", &id, "upsert", device).await?;
@@ -335,7 +382,7 @@ impl Store {
         };
         sqlx::query(
             "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?,
-               roast_level = ?, rest_from = ?, rest_to = ? WHERE id = ?",
+               roast_level = ?, rest_from = ?, rest_to = ?, frozen_on = ?, thawed_on = ? WHERE id = ?",
         )
         .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
         .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
@@ -350,6 +397,8 @@ impl Store {
         .bind(i.roast_level.clone().unwrap_or(cur.roast_level))
         .bind(i.rest_window.map(|w| w.map(|w| w.0)).unwrap_or(cur.rest_from))
         .bind(i.rest_window.map(|w| w.map(|w| w.1)).unwrap_or(cur.rest_to))
+        .bind(match &i.freeze { Some(f) => f.as_ref().map(|f| f.0.clone()), None => cur.frozen_on })
+        .bind(match &i.freeze { Some(f) => f.as_ref().and_then(|f| f.1.clone()), None => cur.thawed_on })
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -386,6 +435,8 @@ impl Store {
             note: Some(b.row.note),
             roast_level: Some(b.row.roast_level),
             rest_window: Some(b.row.rest_from.zip(b.row.rest_to)),
+            // A new bag hasn't been in the freezer.
+            freeze: None,
         };
         let nb = self.create_bean(&input, device).await?;
         // The same coffee looks the same: its photos and hub cutout come

@@ -4,8 +4,9 @@
 //! - **Open**: bags with a shot, the one pulled last first (the bag in the
 //!   hopper on top), like the hub carousel's history.
 //! - **Up next**: bags without a shot, the readiest first: in their window
-//!   (fewest days left first), then resting (ready soonest first), then past
-//!   their best, then bags without a roast date or window (added last first).
+//!   (fewest days left first), then resting (ready soonest first), then in
+//!   the freezer, then past their best, then bags without a roast date or
+//!   window (added last first).
 //! - **Finished**: archived bags, after both, in the order they came.
 //!
 //! Ties: roast date (older first, none last), then name.
@@ -54,9 +55,10 @@ fn readiness(b: &Bag) -> (u8, i64) {
     match b.rest {
         Some(Rest::Window { days_left }) => (0, days_left),
         Some(Rest::Resting { ready_in }) => (1, ready_in),
-        Some(Rest::Past { days }) => (2, days),
+        Some(Rest::Frozen) => (2, 0),
+        Some(Rest::Past { days }) => (3, days),
         // Added last first.
-        None => (3, -b.created_at),
+        None => (4, -b.created_at),
     }
 }
 
@@ -108,11 +110,12 @@ mod tests {
             Bag { rest: Some(Rest::Resting { ready_in: 1 }), ..bag("resting1") },
             Bag { created_at: 20, ..bag("undated-new") },
             Bag { rest: Some(Rest::Window { days_left: 2 }), ..bag("window2") },
+            Bag { rest: Some(Rest::Frozen), ..bag("frozen") },
         ];
         sort(&mut v, |b| b.clone());
         assert_eq!(
             names(&v),
-            ["hopper", "open-older", "window2", "window6", "resting1", "resting5", "past", "undated-new", "undated-old"]
+            ["hopper", "open-older", "window2", "window6", "resting1", "resting5", "frozen", "past", "undated-new", "undated-old"]
         );
         assert_eq!(v[0].group(), Group::Open);
         assert_eq!(v[2].group(), Group::UpNext);

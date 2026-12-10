@@ -126,11 +126,11 @@ fn opt_date(tz: &Tz, t: Option<i64>) -> Value {
     t.map(|t| json!(date(tz, t))).unwrap_or(Value::Null)
 }
 
-/// Where the bag is in its espresso window (its own, else its degree's), or null.
-fn rest_json(w: Option<pull_domain::roast::RestWindow>, roast_date: Option<&str>, today: i64) -> Value {
-    let Some(w) = w else { return Value::Null };
-    let Some(days) = roast_date.and_then(|d| pull_domain::rules::days_off_roast(d, today)) else { return json!({ "window_days": [w.from, w.to] }) };
-    let r = pull_domain::roast::rest(w, days);
+/// Where the bag is in its espresso window (its own, else its degree's;
+/// days in the freezer left out), or null.
+fn rest_json(b: &Bean, today: i64) -> Value {
+    let Some(w) = b.rest_window else { return Value::Null };
+    let Some(r) = b.rest_at(today) else { return json!({ "window_days": [w.from, w.to] }) };
     json!({ "state": r.key(), "label": r.label(), "window_days": [w.from, w.to] })
 }
 
@@ -145,8 +145,9 @@ fn bean_json(b: &Bean, tz: &Tz) -> Value {
         "roast_date": r.roast_date,
         "days_off_roast": r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)),
         "roast_level": r.roast_level,
-        "rest": rest_json(b.rest_window, r.roast_date.as_deref(), today),
+        "rest": rest_json(b, today),
         "rest_window": r.rest_from.zip(r.rest_to).map(|(f, t)| [f, t]),
+        "freeze": r.frozen_on.as_ref().map(|f| json!({ "from": f, "until": r.thawed_on, "days": b.frozen_days(today) })),
         "bag_g": r.bag_g,
         "target_g": r.target_g,
         "dose_g": dg(r.dose_dg),
@@ -249,6 +250,10 @@ pub struct BeanFields {
     /// The bag's own resting window, [from, to] days off roast; [] goes back
     /// to its roast level's window from Settings.
     pub rest_window: Option<Vec<i64>>,
+    /// Time in the freezer, which doesn't count towards the resting window:
+    /// ["YYYY-MM-DD"] frozen on that day and still in the freezer,
+    /// ["frozen", "thawed"] both days, [] never frozen.
+    pub freeze: Option<Vec<String>>,
     /// Bag size in grams (like 250); 0 clears it.
     pub bag_g: Option<i64>,
     /// The shop page; "" clears it.
@@ -278,6 +283,13 @@ impl BeanFields {
                 Some([]) => Some(None),
                 Some([f, t]) => Some(Some((*f, *t))),
                 Some(_) => return Err("rest_window is [from, to] or []".into()),
+            },
+            freeze: match self.freeze.as_deref() {
+                None => None,
+                Some([]) => Some(None),
+                Some([f]) => Some(Some((f.clone(), None))),
+                Some([f, t]) => Some(Some((f.clone(), Some(t.clone())))),
+                Some(_) => return Err("freeze is [frozen], [frozen, thawed] or []".into()),
             },
         })
     }

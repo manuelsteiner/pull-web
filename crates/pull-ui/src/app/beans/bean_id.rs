@@ -273,11 +273,31 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // "Light" and where the bag is in its espresso window (its own, else
     // its degree's), if it has either.
     let level_label: Option<String> = r.roast_level.as_deref().and_then(pull_domain::roast::level_label).map(str::to_owned);
-    let rest_state: Option<(String, &'static str)> = b.rest_window.and_then(|w| {
-        let d = r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
-        let st = pull_domain::roast::rest(w, d);
-        let dot = match st { pull_domain::roast::Rest::Resting { .. } => "dot amber", pull_domain::roast::Rest::Window { .. } => "dot green", pull_domain::roast::Rest::Past { .. } => "dot grey" };
+    let rest_state: Option<(String, &'static str)> = (|| {
+        r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
+        let st = b.rest_at(today)?;
+        let dot = match st {
+            pull_domain::roast::Rest::Resting { .. } => "dot amber",
+            pull_domain::roast::Rest::Window { .. } => "dot green",
+            pull_domain::roast::Rest::Past { .. } => "dot grey",
+            pull_domain::roast::Rest::Frozen => "dot frozen",
+        };
         Some((st.label(), dot))
+    })();
+    // "1 Dec – 8 Dec · 7 days", or "Since 1 Dec" while still in the freezer.
+    let frozen: Option<String> = r.frozen_on.as_deref().map(|f| {
+        let from = crate::ui::roast_day_label(&tz, f);
+        let days = b.frozen_days(today);
+        let span = match &r.thawed_on {
+            Some(t) => format!("{from} – {}", crate::ui::roast_day_label(&tz, t)),
+            None if b.frozen(today) => format!("Since {from}"),
+            None => format!("From {from}"),
+        };
+        match days {
+            0 => span,
+            1 => format!("{span} · 1 day"),
+            n => format!("{span} · {n} days"),
+        }
     });
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     // A new bag: roasted today unless picked otherwise.
@@ -375,6 +395,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     if let Some((label, dot)) = &rest_state { if level_label.is_some() { " · " } <span class=(*dot) aria-hidden="true"></span>(label) }
                                 </span></div>
                             }
+                            if let Some(fz) = &frozen { <div class="r"><span class="l">"Frozen"</span><span>(fz)</span></div> }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
                             if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }

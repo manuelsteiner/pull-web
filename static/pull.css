@@ -243,6 +243,8 @@ ul.list .icon:first-child { color: var(--muted); }
 .dot.amber { background: var(--amber); }
 /* Past or inactive: a quiet grey, never an empty gap. */
 .dot.grey { background: var(--dim); }
+/* In the freezer: paused, a ring rather than a fill. */
+.dot.frozen { background: var(--dot-inactive); box-shadow: inset 0 0 0 1.5px var(--dim); }
 .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875rem; word-break: break-all; background: var(--input);
          border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
 .token-card { margin-bottom: 16px; }

@@ -166,9 +166,20 @@ async fn the_app_can_do_what_the_web_does() {
     assert_eq!(u["target_g"], 38);
     assert_eq!(u["roast_date"], Value::Null);
     assert_eq!(u["origin"], "Rwanda, washed");
+    assert_eq!(u["freeze"], Value::Null);
+    // A freeze: thawed may be null (still frozen); a rebuy doesn't copy it.
+    let (s, u) = call(&app, "PATCH", &format!("/api/v1/beans/{id}"), Some(t), Some(json!({"freeze": {"from": "2026-11-14", "until": null}}))).await;
+    assert_eq!(s, 200, "{u}");
+    assert_eq!(u["freeze"], json!({"from": "2026-11-14", "until": null}));
+    let (s, _) = call(&app, "PATCH", &format!("/api/v1/beans/{id}"), Some(t), Some(json!({"freeze": {"from": "2026-11-14", "until": "2026-11-13"}}))).await;
+    assert_eq!(s, 400);
+    // Picking a frozen bag for a hub waits until it's thawed (below).
+    let (s, u) = call(&app, "PATCH", &format!("/api/v1/beans/{id}"), Some(t), Some(json!({"freeze": {"from": "2026-11-14", "until": "2026-11-16"}}))).await;
+    assert_eq!(s, 200, "{u}");
     let (s, r) = call(&app, "POST", &format!("/api/v1/beans/{id}/rebuy"), Some(t), Some(json!({"roast_date": "2026-11-20"}))).await;
     assert_eq!(s, 201);
     assert_eq!(r["roast_date"], "2026-11-20");
+    assert_eq!(r["freeze"], Value::Null);
     let (_, a) = call(&app, "POST", &format!("/api/v1/beans/{id}/archive"), Some(t), None).await;
     assert!(a["archived_at"].is_i64());
     let (_, a) = call(&app, "DELETE", &format!("/api/v1/beans/{id}/archive"), Some(t), None).await;

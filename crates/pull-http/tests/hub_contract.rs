@@ -906,6 +906,40 @@ async fn the_state_carries_the_rest_window() {
     assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
 }
 
+/// A bag in the freezer stays off the hub and can't be picked; once thawed
+/// it comes back with its window moved on by the days it was frozen.
+#[tokio::test]
+async fn frozen_bags_stay_off_the_hub() {
+    let t = setup().await;
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    let other = t.bean("Santa Bárbara", "Colombia, washed", 34).await;
+    let frozen = |thawed: Option<&str>| BeanInput {
+        roast_date: Some(Some("2026-11-01".into())),
+        roast_level: Some(Some("light".into())),
+        freeze: Some(Some(("2026-11-05".into(), thawed.map(str::to_owned)))),
+        ..Default::default()
+    };
+    t.pull.update_bean(&bag, &frozen(None), None).await.unwrap();
+    let ids = |v: &Value| v["beans"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let (_, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    assert_eq!(ids(&serde_json::from_slice(&body).unwrap()), [other]);
+    assert!(t.pull.pick(&t.kitchen_id, Some(&bag), None).await.is_err());
+    // Thawed before it was frozen: refused.
+    assert!(t.pull.update_bean(&bag, &frozen(Some("2026-11-04")), None).await.is_err());
+    // Ten days in the freezer: the light window 10–21 becomes 20–31.
+    t.pull.update_bean(&bag, &frozen(Some("2026-11-15")), None).await.unwrap();
+    let (_, body) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let b = v["beans"].as_array().unwrap().iter().find(|b| b["id"] == bag.as_str()).unwrap().clone();
+    assert_eq!(b["rest_days"], json!([20, 31]));
+    assert!(t.pull.pick(&t.kitchen_id, Some(&bag), None).await.is_ok());
+    // Clearing it.
+    t.pull.update_bean(&bag, &BeanInput { freeze: Some(None), ..Default::default() }, None).await.unwrap();
+    let row = t.pull.bean(&bag).await.unwrap().row;
+    assert_eq!((row.frozen_on, row.thawed_on), (None, None));
+    assert_eq!(t.state(&t.kitchen).await.beans.len(), 2);
+}
+
 /// `last_shot_ds`: the bag's latest shot duration, any source, deleted ones
 /// skipped; null for a bag without shots.
 #[tokio::test]

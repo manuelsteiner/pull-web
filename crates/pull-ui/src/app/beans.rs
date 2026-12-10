@@ -34,6 +34,10 @@ pub struct BeanForm {
     /// "Use the default" pressed: drop the bag's own window.
     #[serde(default)]
     pub rest_default: String,
+    #[serde(default)]
+    pub frozen_on: String,
+    #[serde(default)]
+    pub thawed_on: String,
 }
 
 fn opt(s: &str) -> Option<String> {
@@ -75,6 +79,15 @@ impl BeanForm {
         }
     }
 
+    /// Frozen on, thawed on (empty: still in the freezer); None when not frozen.
+    fn freeze(&self) -> Result<Option<(String, Option<String>)>, String> {
+        match (opt(&self.frozen_on), opt(&self.thawed_on)) {
+            (None, None) => Ok(None),
+            (None, Some(_)) => Err("Enter the day the bag went into the freezer too.".into()),
+            (Some(f), t) => Ok(Some((f, t))),
+        }
+    }
+
     pub fn input(&self) -> Result<BeanInput, String> {
         Ok(BeanInput {
             name: Some(self.name.trim().to_owned()),
@@ -88,8 +101,28 @@ impl BeanForm {
             note: Some(self.note.trim().to_owned()),
             roast_level: Some(opt(&self.roast_level)),
             rest_window: Some(self.rest_window()?),
+            freeze: Some(self.freeze()?),
         })
     }
+}
+
+/// When the bag was in the freezer: those days don't count towards its
+/// resting window.
+#[topcoat::view::component]
+pub async fn freeze_field(cx: &topcoat::context::Cx, frozen_on: Option<String>, thawed_on: Option<String>) -> topcoat::Result<impl topcoat::view::View> {
+    Ok(topcoat::view::view! {
+        <div class="field-row">
+            <div class="field">
+                <label for="frozen_on">"Frozen"</label>
+                <input id="frozen_on" name="frozen_on" type="date" value=(frozen_on.unwrap_or_default())>
+            </div>
+            <div class="field">
+                <label for="thawed_on">"Thawed"</label>
+                <input id="thawed_on" name="thawed_on" type="date" value=(thawed_on.unwrap_or_default())>
+            </div>
+        </div>
+        <span class="help">"Days in the freezer don't count towards the resting window. Leave Thawed empty while the bag is still frozen: it stays off the hub until then."</span>
+    })
 }
 
 /// The roast degree select and the bag's own resting window next to it;

@@ -139,9 +139,11 @@ pub fn bag_left(b: &pull_store::Bean) -> String {
     }
 }
 
-/// "16 days off roast · 6 shots left".
+/// "16 days off roast · 6 shots left" ("· frozen" while in the freezer,
+/// "· 9 days frozen" after).
 pub fn bag_meta(tz: &Tz, b: &pull_store::Bean) -> String {
     let mut parts = Vec::new();
+    let today = tz.day(pull_service::now());
     if let Some(d) = days_off_roast(tz, &b.row.roast_date) {
         parts.push(match d {
             0 => "roasted today".to_owned(),
@@ -149,6 +151,15 @@ pub fn bag_meta(tz: &Tz, b: &pull_store::Bean) -> String {
             d if d < 0 => "roast date ahead".to_owned(),
             d => format!("{d} days off roast"),
         });
+    }
+    if b.frozen(today) {
+        parts.push("frozen".to_owned());
+    } else {
+        match b.frozen_days(today) {
+            0 => {}
+            1 => parts.push("1 day frozen".to_owned()),
+            n => parts.push(format!("{n} days frozen")),
+        }
     }
     if let Some(left) = pull_domain::rules::shots_left(b.row.bag_g, b.row.dose_dg, b.used_dg) {
         parts.push(if left == 1 { "1 shot left".into() } else { format!("{left} shots left") });

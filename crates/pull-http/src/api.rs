@@ -302,6 +302,7 @@ pub fn bean_json(b: &Bean) -> Value {
         "roast_level": r.roast_level,
         "rest_days": b.rest_window.map(|w| [w.from, w.to]),
         "rest_window": r.rest_from.zip(r.rest_to).map(|(f, t)| [f, t]),
+        "freeze": r.frozen_on.as_ref().map(|f| json!({ "from": f, "until": r.thawed_on })),
         "url": r.url, "note": r.note, "archived_at": r.archived_at,
         "created_at": r.created_at, "updated_at": r.updated_at,
         "last_pulled_at": b.last_pulled_at, "shots": b.shots,
