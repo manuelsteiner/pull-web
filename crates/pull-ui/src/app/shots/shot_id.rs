@@ -176,8 +176,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     Ok(view! {
         <main id="main" class="detail-page">
-            <a class="back" href="/shots">icon(name: "back") "Shots"</a>
-            <div class="page-head">
+            <div class="page-head detail-head">
+                <a class="back" href="/shots">icon(name: "back") "Shots"</a>
                 <h1 class="visually-hidden">"Shot, " (&when.text)</h1>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
@@ -214,8 +214,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </div>
                     <div class="shot-meta">
-                        if s.rating.is_some() { drops(rating: s.rating) <span class="sep" aria-hidden="true">"·"</span> }
                         <span class="secondary">crate::dates::when(d: when.clone())</span>
+                        if s.rating.is_some() { drops(rating: s.rating) }
                     </div>
                 </div>
                 if let Some(b) = &bean {
@@ -226,7 +226,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="grow">
                             <div class="name">(&b.row.name)</div>
-                            <div class="secondary">(b.roaster_name.clone().unwrap_or_default()) if b.roaster_name.is_some() && !b.row.origin.is_empty() { " · " } (&b.row.origin)</div>
+                            if let Some(r) = &b.roaster_name { <div class="secondary">(r)</div> }
                         </div>
                         icon(name: "next")
                     </a>

@@ -130,6 +130,15 @@ main.narrow { max-width: 640px; }
 .back { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); text-decoration: none; font-size: var(--fs-secondary); margin: 0 0 8px -4px; }
 .back .icon { width: 18px; height: 18px; }
 .back:hover { color: var(--text); }
+/* A detail page's back link shares the row with its actions, so the content
+   starts right below. Phones keep the link on its own line above. */
+.page-head.detail-head { justify-content: space-between; margin-bottom: 16px; }
+.page-head.detail-head .back { margin: 0 0 0 -4px; }
+@media (max-width: 599px) {
+  .page-head.detail-head { flex-wrap: wrap; row-gap: 8px; margin-bottom: 24px; }
+  .page-head.detail-head .back { flex-basis: 100%; }
+  .page-head.detail-head .head-actions { margin-left: auto; }
+}
 section + section, .card + section, section + .card { margin-top: 16px; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .section-head h2 { font-size: 1.0625rem; display: flex; align-items: center; gap: 10px; }
@@ -594,14 +603,18 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .shot-figures .num-unit.big .unit { font-size: .42em; }
 .shot-figures .num-unit .pre { font-size: .42em; color: var(--muted); align-self: baseline; }
 .shot-figures .ctx { font-size: var(--fs-label); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shot-meta { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.shot-meta .sep { color: var(--dim); }
+/* The date, and for a rated shot its drops at the right, small and crema. */
+.shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.shot-meta .drops { gap: 3px; }
+.shot-meta .drops path { stroke: var(--dot-inactive); fill: var(--dot-inactive); }
+.shot-meta .drops .full path { stroke: var(--crema); fill: var(--crema); }
 .shot-detail .lead { font-size: 1.0625rem; }
 .bean-mini { display: flex; gap: 12px; align-items: center; }
 .bean-mini .t { width: 52px; height: 52px; border-radius: 10px; background: var(--background); display: grid; place-items: center; overflow: hidden; flex: none; }
 .bean-mini .t img { max-width: 100%; max-height: 100%; }
 .bean-mini .grow { flex: 1; min-width: 0; }
 .bean-mini .name { font-weight: 500; }
+.bean-mini .grow > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bean-mini > .icon { color: var(--dim); }
 
 /* ---------- Sign in ---------- */
@@ -1020,7 +1033,9 @@ main.narrow > * { max-width: 640px; }
 }
 @media (max-width: 999px) {
   .shot-detail.two-col .col-a, .shot-detail.two-col .col-b { display: contents; }
-  .shot-detail.two-col .shot-note { order: 1; }
+  /* One column: numbers, date, bean, curve, then Recipe and Note. */
+  .shot-detail.two-col .col-a > .rows-top { order: 1; }
+  .shot-detail.two-col .shot-note { order: 2; }
 }
 .bean-view .col-a, .bean-view .col-b { display: grid; gap: 16px; align-content: start; min-width: 0; }
 @media (min-width: 1000px) {
