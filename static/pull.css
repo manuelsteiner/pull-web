@@ -182,7 +182,9 @@ h2.group + section { margin-top: 0; }
   .nav a { flex-direction: column; gap: 2px; height: auto; min-width: 72px; padding: 7px 12px 6px; font-size: 0.6875rem; }
   .nav a .icon { width: 22px; height: 22px; }
   .nav a[aria-current="page"] { background: var(--selected); box-shadow: none; }
-  main { padding: 18px var(--gutter) 120px; }
+  /* The last row scrolls clear of the floating nav. */
+  :root { --nav-h: 63px; }
+  main { padding: 18px var(--gutter) calc(var(--nav-h) + 16px + env(safe-area-inset-bottom)); }
   .pill .lbl { display: none; }
   /* Page headers collapse to icons; card headers keep their labels. */
   .page-head .head-actions .pill { width: 40px; padding: 0; }
@@ -298,10 +300,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .nums, .row-item .end { font-variant-numeric: tabular-nums; }
 .row-item .l3 .dot { margin-right: 6px; vertical-align: 0; }
 .row-item .end { flex: none; align-self: center; font-size: var(--fs-secondary); color: var(--muted); }
-.row-item .drops { gap: 3px; }
-.row-item .drops svg { width: 10px; height: 12px; }
-.row-item .drops path { stroke: var(--dot-inactive); fill: var(--dot-inactive); }
-.row-item .drops .full path { stroke: var(--crema); fill: var(--crema); }
+.row-item .end.rating { font-size: var(--fs-label); color: var(--crema); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 details.archived-list { margin-top: 28px; }
 details.archived-list summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; margin-bottom: 14px; list-style: none; }

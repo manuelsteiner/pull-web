@@ -11,7 +11,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{drop_icon, drops, file_url, guard, icon, notices, pull, ratio, tenths};
+use crate::ui::{drop_icon, file_url, guard, icon, notices, pull, tenths};
 
 #[query_params(error = bad_request)]
 #[derive(Clone)]
@@ -43,6 +43,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             _ => days.push((d, vec![s.clone()])),
         }
     }
+    // Name the place only when the shots in view come from more than one.
+    let many_sources = {
+        let mut seen = std::collections::HashSet::new();
+        for s in &shots {
+            seen.insert(s.device_id.clone().or_else(|| s.source.clone().map(|x| format!("source:{x}"))));
+        }
+        seen.len() > 1
+    };
     let next = (shots.len() == 100).then(|| shots.last().map(|s| format!("{}:{}", s.when(), s.id))).flatten();
     let msg = query_params::<crate::app::Msg>(cx)?.clone();
     // Bag pictures by bean id, for the cards.
@@ -113,11 +121,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <span class="lines">
                                     <span class="l1">(s.bean_name.clone().unwrap_or_else(|| "No bean".into()))</span>
                                     <span class="l2">crate::dates::when(d: crate::dates::Dated::clock(&tz, s.when()))
-                                        if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
+                                        if many_sources {
+                                            if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
+                                        }
                                     </span>
                                     <span class="l3 nums">(shot_figures(s))</span>
                                 </span>
-                                if s.rating.is_some() { <span class="end">drops(rating: s.rating)</span> }
+                                if let Some(r) = s.rating { <span class="end rating" role="img" aria-label=(format!("Rating {r} of 5"))>(r) "/5"</span> }
                             </a>
                         }
                     </div>
@@ -131,20 +141,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     })
 }
 
-/// "26.2 s · 39.8 g · 1:2.2 · grind 2.4": the shot page's order, what's
-/// missing left out.
+/// "26.2 s · 39.8 g": time and yield, a missing yield left out. Ratio
+/// and grind live on the shot's page.
 fn shot_figures(s: &pull_store::Brew) -> String {
-    let mut v = vec![format!("{} s", tenths(s.duration_ds))];
-    if let Some(y) = s.yield_dg {
-        v.push(format!("{} g", tenths(y)));
+    match s.yield_dg {
+        Some(y) => format!("{} s · {} g", tenths(s.duration_ds), tenths(y)),
+        None => format!("{} s", tenths(s.duration_ds)),
     }
-    if let Some(r) = ratio(s.yield_dg, s.dose_dg) {
-        v.push(r);
-    }
-    if !s.grind.trim().is_empty() {
-        v.push(format!("grind {}", s.grind.trim()));
-    }
-    v.join(" · ")
 }
 
 /// The grinder select, the same on Add a shot and Edit shot.
