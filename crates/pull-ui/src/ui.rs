@@ -303,7 +303,8 @@ pub fn icon_paths(name: &str) -> &'static str {
         "rebuy" => r#"<path d="M5 12a7 7 0 0 1 12-4.9M19 12a7 7 0 0 1-12 4.9"/><path d="M17.5 3.5v4h-4M6.5 20.5v-4h4"/>"#,
         "signout" => r#"<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>"#,
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>"#,
-        "machine" => r#"<path d="M5 4.5h14v4H5z"/><path d="M6.5 8.5v11h11v-11"/><path d="M10 11.5h4l-.5 3h-3z"/><path d="M9 19.5h6"/>"#,
+        // The Micra from the front, as the hub (`IconKind::Machine`) and the app draw it.
+        "machine" => r#"<path d="M7 4H17A2 2 0 0 1 19 6V18A2 2 0 0 1 17 20H7A2 2 0 0 1 5 18V6A2 2 0 0 1 7 4Z"/><path d="M9.5 7.5H14.5V9H9.5ZM14.5 8.25H20.5"/><path d="M12 10.3V12.4"/><path d="M10 13.8H14V16.3A1.5 1.5 0 0 1 12.5 17.8H11.5A1.5 1.5 0 0 1 10 16.3Z"/>"#,
         "download" => r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#,
         "close" => r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#,
         // Three dots on the centre line, drawn as zero-length round strokes.
