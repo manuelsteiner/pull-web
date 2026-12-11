@@ -279,33 +279,30 @@ ul.list .icon:first-child { color: var(--muted); }
 .drop.faint .o { stroke: var(--hairline); }
 .drop.faint .c { display: none; }
 
-/* ---------- Beans ---------- */
-.beans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-@media (min-width: 1200px) { .beans { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (min-width: 600px) and (max-width: 899px) { .beans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.bean { display: flex; flex-direction: column; text-decoration: none; color: var(--text); padding: 0; overflow: hidden; }
-.bean:hover { background: var(--hover); }
-.bean .img { aspect-ratio: 4 / 3; background: var(--background); margin: 10px 10px 0; border-radius: 12px; display: grid; place-items: center; overflow: hidden; }
-.bean .img { position: relative; }
-.bean .img img.cutout { position: absolute; inset: 0; width: 100%; height: 100%; padding: 8% 14%; box-sizing: border-box; object-fit: contain; }
-.bean .img img.photo { width: 100%; height: 100%; object-fit: cover; }
-.bean .img .drop { width: 32px; height: 36px; }
-.bean .body { padding: 14px 16px 16px; display: grid; gap: 3px; min-width: 0; }
-.bean .row1 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.bean .name { font-size: var(--fs-name); font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
-.bean .meta { font-size: var(--fs-secondary); color: var(--muted); }
-.bean .meta.dim { color: var(--dim); }
-.bean.archived { opacity: 0.55; }
-.bean .img .new-pill { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 4px 9px; border-radius: 999px; font-size: var(--fs-tag); letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; color: var(--text); background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
-.bean .new-tag { display: none; }
-@media (max-width: 599px) {
-  .bean .img .new-pill { display: none; }
-  .bean .new-tag { display: block; }
-  .beans { grid-template-columns: 1fr; gap: 10px; }
-  .bean { flex-direction: row; align-items: center; gap: 12px; padding: 10px; }
-  .bean .img { width: 72px; height: 72px; aspect-ratio: auto; margin: 0; flex: none; border-radius: 10px; }
-  .bean .body { padding: 0; flex: 1; }
-}
+/* ---------- Lists: Beans and Shots as the app's inset lists ----------
+   One card per list (per day on Shots), a row per item: the artwork, up to
+   three single lines, and something small on the right. Dividers start at
+   the text. No big numbers here: those live on the detail pages. */
+.list-card { padding: 0; overflow: hidden; }
+.list-card + .list-card { margin-top: 14px; }
+.row-item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 16px;
+            text-decoration: none; color: var(--text); transition: background-color 120ms; }
+.row-item + .row-item::before { content: ""; position: absolute; top: 0; right: 0; left: calc(16px + 52px + 12px); border-top: 1px solid var(--divider); }
+.row-item:hover { background: var(--selected); }
+.row-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--selected); }
+.row-item .thumb { width: 52px; height: 52px; border-radius: 12px; }
+.row-item .lines { flex: 1; min-width: 0; display: grid; gap: 3px; text-align: left; }
+.row-item .lines > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-item .l1 { font-size: var(--fs-body); font-weight: 500; color: var(--text); line-height: 1.25; }
+.row-item .l2, .row-item .l3 { font-size: var(--fs-label); font-weight: 400; color: var(--muted); line-height: 1.3; }
+.row-item .nums, .row-item .end { font-variant-numeric: tabular-nums; }
+.row-item .l3 .dot { margin-right: 6px; vertical-align: 0; }
+.row-item .end { flex: none; align-self: center; font-size: var(--fs-secondary); color: var(--muted); }
+.row-item .drops { gap: 3px; }
+.row-item .drops svg { width: 10px; height: 12px; }
+.row-item .drops path { stroke: var(--dot-inactive); fill: var(--dot-inactive); }
+.row-item .drops .full path { stroke: var(--crema); fill: var(--crema); }
+.row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 details.archived-list { margin-top: 28px; }
 details.archived-list summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; margin-bottom: 14px; list-style: none; }
 details.archived-list summary::-webkit-details-marker { display: none; }
@@ -490,35 +487,17 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 @keyframes grams-in { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
 @media (max-width: 440px) { .hub-previews { gap: 10px; } .hub-screen { zoom: 0.85; } }
 
-/* ---------- Shots: a card per shot, the numbers in front ---------- */
-.day { margin-top: 30px; }
+/* ---------- Shots: a list card per day ---------- */
+.day { margin-top: 28px; }
 .day:first-child { margin-top: 0; }
-.day-head { display: flex; align-items: baseline; gap: 10px; font-size: 1.0625rem; margin: 0 2px 12px; }
-.day-head .secondary { font-weight: 400; }
-.shot-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.card.shot { display: grid; gap: 16px; text-decoration: none; color: var(--text); padding: 16px 18px 18px;
-             transition: background-color 120ms, transform 160ms var(--ease-standard); }
-.card.shot:hover { background: var(--hover); }
-.shot-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.day-head { display: flex; align-items: baseline; gap: 0; font-size: var(--fs-label); font-weight: 600; color: var(--text); margin: 0 2px 8px; }
+.day-head .n { font-weight: 400; color: var(--muted); white-space: pre; }
 .thumb { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--background); display: grid; place-items: center; overflow: hidden; }
 .thumb img.cutout { width: 100%; height: 100%; padding: 9% 11%; box-sizing: border-box; object-fit: contain; }
 .thumb img.photo { width: 100%; height: 100%; object-fit: cover; }
 .thumb .drop { width: 16px; height: 18px; }
-.shot-top .who { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.shot-top .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shot-top .drops { flex: none; }
-.shot-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.stat { display: grid; gap: 3px; min-width: 0; }
-.stat .label { font-size: var(--fs-tag); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
-.stat .n { font-size: 1.375rem; line-height: 1.1; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stat .num-unit .unit { font-size: 0.875rem; }
 .shot-note { font-size: var(--fs-secondary); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: -4px; }
 .more { margin-top: 28px; display: flex; justify-content: center; }
-@media (max-width: 599px) {
-  .shot-cards { grid-template-columns: 1fr; gap: 10px; }
-  .card.shot { padding: 14px 16px 16px; gap: 14px; }
-  .stat .n { font-size: 1.25rem; }
-}
 
 /* Long-press / right-click menus: a sheet on phones, a popover elsewhere. */
 /* No text selection or link preview on the cards (iOS starts a selection on

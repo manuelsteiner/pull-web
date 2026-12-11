@@ -26,7 +26,7 @@ use topcoat::{
 
 use crate::{
     session_store::PullCookieStore,
-    ui::{bag_meta, drop_icon, file_url, guard, icon, notices, pull},
+    ui::{drop_icon, file_url, guard, icon, notices, pull},
 };
 
 /// The web pages as a Topcoat router (served as Axum's fallback).
@@ -148,8 +148,9 @@ async fn home(cx: &Cx) -> Result<impl View> {
     let active = p.beans_in_order(Some(false), &tz).await?;
     let archived = p.beans(Some(true)).await?;
     let msg = query_params::<Msg>(cx)?.clone();
-    let cards: Vec<(pull_store::Bean, String)> = active.into_iter().map(|b| { let m = bag_meta(&tz, &b); (b, m) }).collect();
-    let old: Vec<(pull_store::Bean, String)> = archived.into_iter().map(|b| { let m = bag_meta(&tz, &b); (b, m) }).collect();
+    let today = tz.day(pull_service::now());
+    let cards: Vec<(pull_store::Bean, (String, Option<&'static str>))> = active.into_iter().map(|b| { let m = crate::ui::bean_status(&b, today); (b, m) }).collect();
+    let old: Vec<(pull_store::Bean, (String, Option<&'static str>))> = archived.into_iter().map(|b| { let m = crate::ui::bean_status(&b, today); (b, m) }).collect();
     Ok(view! {
         <main id="main">
             <div class="page-head">
@@ -162,9 +163,9 @@ async fn home(cx: &Cx) -> Result<impl View> {
             if cards.is_empty() {
                 crate::ui::empty_state(art: crate::ui::EMPTY_BAG, title: "No bags yet", line: "Add your first bag with Add bag.")
             } else {
-                <div class="beans">
+                <div class="card list-card beans">
                     for (b, meta) in &cards {
-                        bean_card(bean: b, meta: meta.clone())
+                        bean_row(bean: b, status: meta.clone())
                     }
                 </div>
             }
@@ -176,9 +177,9 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     if old.is_empty() {
                         crate::ui::empty_state(art: crate::ui::EMPTY_BAG, title: "No archived beans", line: "Finished bags land here when you archive them.")
                     } else {
-                        <div class="beans">
+                        <div class="card list-card beans">
                             for (b, meta) in &old {
-                                bean_card(bean: b, meta: meta.clone())
+                                bean_row(bean: b, status: meta.clone())
                             }
                         </div>
                     }
@@ -188,12 +189,15 @@ async fn home(cx: &Cx) -> Result<impl View> {
     })
 }
 
+/// One bag in the list, as the app's bean row: the artwork, the name,
+/// roaster · origin, where it is in its window, and the target on the right.
 #[topcoat::view::component]
-async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<impl View> {
+async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'static str>)) -> Result<impl View> {
     let b = bean.clone();
     let link = format!("/beans/{}", b.row.id);
+    let (label, dot) = status;
     Ok(view! {
-        <a class=(if b.row.archived_at.is_some() { "card bean archived" } else { "card bean" }) href=(link) data-menu=(b.row.name.clone())>
+        <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
             <template>
                 <a href=(format!("/beans/{}/edit", b.row.id))>icon(name: "edit") "Edit"</a>
                 <a href=(format!("/shots/new?bean={}", b.row.id))>icon(name: "plus") "Add a shot"</a>
@@ -207,37 +211,29 @@ async fn bean_card(cx: &Cx, bean: &pull_store::Bean, meta: String) -> Result<imp
                     }
                 </form>
             </template>
-            <div class="img" style=(format!("view-transition-name: bag-{}", b.row.id))>
-                // Over the artwork's corner on the grid, so every card's text
-                // starts at the same height; the phone's row keeps the eyebrow.
-                if b.shots == 0 && b.row.archived_at.is_none() {
-                    <span class="new-pill">"New bag"</span>
-                }
+            <span class="thumb" style=(format!("view-transition-name: bag-{}", b.row.id))>
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
-                    <img class="cutout" src=(file_url(id, sha, "large")) alt="" loading="lazy">
+                    <img class="cutout" src=(file_url(id, sha, "hub")) alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {
                     <img class="photo" src=(file_url(id, sha, "thumb")) alt="" loading="lazy">
                 } else {
                     drop_icon(class: "drop faint")
                 }
-            </div>
-            <div class="body">
-                if b.shots == 0 && b.row.archived_at.is_none() {
-                    <span class="tag new-tag">"New bag"</span>
+            </span>
+            <span class="lines">
+                <span class="l1">(&b.row.name)</span>
+                if b.roaster_name.is_some() || !b.row.origin.is_empty() {
+                    <span class="l2">
+                        (b.roaster_name.clone().unwrap_or_default())
+                        if b.roaster_name.is_some() && !b.row.origin.is_empty() { " · " }
+                        (&b.row.origin)
+                    </span>
                 }
-                <div class="row1">
-                    <span class="name">(&b.row.name)</span>
-                    <span class="num-unit mid"><span class="n">(b.row.target_g)</span><span class="unit">"g"</span></span>
-                </div>
-                <span class="meta">
-                    (b.roaster_name.clone().unwrap_or_default())
-                    if b.roaster_name.is_some() && !b.row.origin.is_empty() { " · " }
-                    (&b.row.origin)
-                </span>
-                if !meta.is_empty() {
-                    <span class="meta dim">(&meta)</span>
+                if !label.is_empty() {
+                    <span class="l3">if let Some(d) = dot { <span class=(d) aria-hidden="true"></span> } (&label)</span>
                 }
-            </div>
+            </span>
+            <span class="end">(b.row.target_g) " g"</span>
         </a>
     })
 }

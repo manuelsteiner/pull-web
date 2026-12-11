@@ -87,12 +87,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             for (day, list) in &days {
                 <section class="day" aria-labelledby=(format!("d{day}"))>
                     <h2 class="day-head" id=(format!("d{day}"))>
-                        <span>crate::dates::when(d: crate::dates::Dated::day(*day, today))</span>
-                        <span class="secondary">(list.len()) (if list.len() == 1 { " shot" } else { " shots" })</span>
+                        crate::dates::when(d: crate::dates::Dated::day(*day, today))
+                        <span class="n">" · " (list.len()) (if list.len() == 1 { " shot" } else { " shots" })</span>
                     </h2>
-                    <div class="shot-cards">
+                    <div class="card list-card shots">
                         for s in list {
-                            <a class="card shot" href=(href!(shot_id::page, shot_id: s.id.clone())) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| "Shot".into()), crate::dates::clock_text(&tz, s.when())))>
+                            <a class="row-item shot" href=(href!(shot_id::page, shot_id: s.id.clone())) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| "Shot".into()), crate::dates::clock_text(&tz, s.when())))>
                                 <template>
                                     <a href=(format!("/shots/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
                                     if let Some(b) = &s.bean_id {
@@ -103,37 +103,21 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
                                     </form>
                                 </template>
-                                <div class="shot-top">
-                                    <span class="thumb">
-                                        if let Some((i, sha, cut)) = s.bean_id.as_ref().and_then(|b| pics.get(b)) {
-                                            <img class=(if *cut { "cutout" } else { "photo" }) src=(file_url(i, sha, if *cut { "hub" } else { "thumb" })) alt="" loading="lazy">
-                                        } else {
-                                            drop_icon(class: "drop faint")
-                                        }
+                                <span class="thumb">
+                                    if let Some((i, sha, cut)) = s.bean_id.as_ref().and_then(|b| pics.get(b)) {
+                                        <img class=(if *cut { "cutout" } else { "photo" }) src=(file_url(i, sha, if *cut { "hub" } else { "thumb" })) alt="" loading="lazy">
+                                    } else {
+                                        drop_icon(class: "drop faint")
+                                    }
+                                </span>
+                                <span class="lines">
+                                    <span class="l1">(s.bean_name.clone().unwrap_or_else(|| "No bean".into()))</span>
+                                    <span class="l2">crate::dates::when(d: crate::dates::Dated::clock(&tz, s.when()))
+                                        if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
                                     </span>
-                                    <span class="who">
-                                        <span class="name">(s.bean_name.clone().unwrap_or_else(|| "No bean".into()))</span>
-                                        <span class="secondary">crate::dates::when(d: crate::dates::Dated::clock(&tz, s.when()))
-                                            if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
-                                        </span>
-                                    </span>
-                                    drops(rating: s.rating)
-                                </div>
-                                <div class="shot-stats">
-                                    <span class="stat"><span class="label">"Yield"</span>
-                                        if let Some(y) = s.yield_dg { <span class="num-unit"><span class="n">(tenths(y))</span><span class="unit">"g"</span></span> } else { <span class="n dim">"–"</span> }
-                                    </span>
-                                    <span class="stat"><span class="label">"Time"</span><span class="num-unit"><span class="n">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span></span>
-                                    <span class="stat"><span class="label">"Ratio"</span>
-                                        if let Some(r) = ratio(s.yield_dg, s.dose_dg) { <span class="n">(r)</span> } else { <span class="n dim">"–"</span> }
-                                    </span>
-                                    <span class="stat"><span class="label">"Grind"</span>
-                                        if s.grind.is_empty() { <span class="n dim">"–"</span> } else { <span class="n">(&s.grind)</span> }
-                                    </span>
-                                </div>
-                                if !s.note.is_empty() {
-                                    <p class="shot-note">(&s.note)</p>
-                                }
+                                    <span class="l3 nums">(shot_figures(s))</span>
+                                </span>
+                                if s.rating.is_some() { <span class="end">drops(rating: s.rating)</span> }
                             </a>
                         }
                     </div>
@@ -145,6 +129,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             }
         </main>
     })
+}
+
+/// "26.2 s · 39.8 g · 1:2.2 · grind 2.4": the shot page's order, what's
+/// missing left out.
+fn shot_figures(s: &pull_store::Brew) -> String {
+    let mut v = vec![format!("{} s", tenths(s.duration_ds))];
+    if let Some(y) = s.yield_dg {
+        v.push(format!("{} g", tenths(y)));
+    }
+    if let Some(r) = ratio(s.yield_dg, s.dose_dg) {
+        v.push(r);
+    }
+    if !s.grind.trim().is_empty() {
+        v.push(format!("grind {}", s.grind.trim()));
+    }
+    v.join(" · ")
 }
 
 /// The grinder select, the same on Add a shot and Edit shot.

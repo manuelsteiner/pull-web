@@ -262,17 +262,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // "Light" and where the bag is in its espresso window (its own, else
     // its degree's), if it has either.
     let level_label: Option<String> = r.roast_level.as_deref().and_then(pull_domain::roast::level_label).map(str::to_owned);
-    let rest_state: Option<(String, &'static str)> = (|| {
-        r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
-        let st = b.rest_at(today)?;
-        let dot = match st {
-            pull_domain::roast::Rest::Resting { .. } => "dot amber",
-            pull_domain::roast::Rest::Window { .. } => "dot green",
-            pull_domain::roast::Rest::Past { .. } => "dot grey",
-            pull_domain::roast::Rest::Frozen => "dot frozen",
-        };
-        Some((st.label(), dot))
-    })();
+    let rest_state: Option<(String, &'static str)> = crate::ui::rest_state(&b, today);
     // When it went into the freezer and came out, each with its age; the
     // thaw row ends with how long it was frozen ("· 7 days frozen").
     let frozen: Option<crate::dates::Dated> = r.frozen_on.as_deref().and_then(|f| crate::dates::Dated::aged(f, today));

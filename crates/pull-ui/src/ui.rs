@@ -1,6 +1,5 @@
 //! Shared pieces: the guard, formatting, and small components.
 
-use pull_domain::tz::Tz;
 use pull_service::Pull;
 use topcoat::{
     Result,
@@ -75,11 +74,6 @@ pub fn ratio(yield_dg: Option<i64>, dose_dg: Option<i64>) -> Option<String> {
     }
 }
 
-pub fn days_off_roast(tz: &Tz, roast_date: &Option<String>) -> Option<i64> {
-    let today = tz.day(pull_service::now());
-    roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today))
-}
-
 /// "6 shots left" (or "3 shots" when the bag size isn't known): the bean
 /// page's Status, where the days off roast are already on the Roasted row.
 pub fn bag_left(b: &pull_store::Bean) -> String {
@@ -92,34 +86,43 @@ pub fn bag_left(b: &pull_store::Bean) -> String {
     }
 }
 
-/// "16 days off roast · 6 shots left" ("· frozen" while in the freezer,
-/// "· 9 days frozen" after).
-pub fn bag_meta(tz: &Tz, b: &pull_store::Bean) -> String {
-    let mut parts = Vec::new();
-    let today = tz.day(pull_service::now());
-    if let Some(d) = days_off_roast(tz, &b.row.roast_date) {
-        parts.push(match d {
-            0 => "roasted today".to_owned(),
-            1 => "1 day off roast".to_owned(),
-            d if d < 0 => "roast date ahead".to_owned(),
-            d => format!("{d} days off roast"),
-        });
+/// Where a bag is in its espresso window and the dot for it, as the bean
+/// page and the list say it: "In its window, 5 days left" (green), "Resting,
+/// ready in 2 days" (amber), "Past its best" (grey), "Frozen". Once thawed,
+/// "· 9 days frozen" follows. None without a roast date or a window.
+pub fn rest_state(b: &pull_store::Bean, today: i64) -> Option<(String, &'static str)> {
+    b.row.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)).filter(|d| *d >= 0)?;
+    let st = b.rest_at(today)?;
+    let dot = match st {
+        pull_domain::roast::Rest::Resting { .. } => "dot amber",
+        pull_domain::roast::Rest::Window { .. } => "dot green",
+        pull_domain::roast::Rest::Past { .. } => "dot grey",
+        pull_domain::roast::Rest::Frozen => "dot frozen",
+    };
+    Some((st.label(), dot))
+}
+
+/// A list row's third line for a bag: the rest dot and label, or the
+/// freeze note, else what little there is ("New bag", "Finished · 12 shots").
+pub fn bean_status(b: &pull_store::Bean, today: i64) -> (String, Option<&'static str>) {
+    let shots = || if b.shots == 1 { "1 shot".to_owned() } else { format!("{} shots", b.shots) };
+    if b.row.archived_at.is_some() {
+        return (if b.shots > 0 { format!("Finished · {}", shots()) } else { "Finished".into() }, None);
     }
     if b.frozen(today) {
-        parts.push("frozen".to_owned());
-    } else {
-        match b.frozen_days(today) {
-            0 => {}
-            1 => parts.push("1 day frozen".to_owned()),
-            n => parts.push(format!("{n} days frozen")),
-        }
+        return ("Frozen".into(), Some("dot frozen"));
     }
-    if let Some(left) = pull_domain::rules::shots_left(b.row.bag_g, b.row.dose_dg, b.used_dg) {
-        parts.push(if left == 1 { "1 shot left".into() } else { format!("{left} shots left") });
-    } else if b.shots > 0 {
-        parts.push(if b.shots == 1 { "1 shot".into() } else { format!("{} shots", b.shots) });
+    let thawed = match b.frozen_days(today) {
+        0 => String::new(),
+        1 => " · 1 day frozen".into(),
+        n => format!(" · {n} days frozen"),
+    };
+    match rest_state(b, today) {
+        Some((label, dot)) => (format!("{label}{thawed}"), Some(dot)),
+        None if !thawed.is_empty() => (thawed.trim_start_matches(" · ").to_owned(), Some("dot frozen")),
+        None if b.shots == 0 => ("New bag".into(), None),
+        None => (shots(), None),
     }
-    parts.join(" · ")
 }
 
 pub fn file_url(id: &str, sha: &str, variant: &str) -> String {
