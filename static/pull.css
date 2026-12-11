@@ -290,7 +290,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 16px;
             text-decoration: none; color: var(--text); transition: background-color 120ms; }
 .row-item + .row-item::before { content: ""; position: absolute; top: 0; right: 0; left: calc(16px + 52px + 12px); border-top: 1px solid var(--divider); }
-.row-item:hover { background: var(--selected); }
+@media (hover: hover) { .row-item:hover { background: var(--selected); } }
 .row-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--selected); }
 .row-item .thumb { width: 52px; height: 52px; border-radius: 12px; }
 .row-item .lines { flex: 1; min-width: 0; display: grid; gap: 3px; text-align: left; }
@@ -302,6 +302,11 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .end { flex: none; align-self: center; font-size: var(--fs-secondary); color: var(--muted); }
 .row-item .end.rating { font-size: var(--fs-label); color: var(--crema); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
+/* With a mouse there's no touch target to meet: rows sit a little tighter. */
+@media (min-width: 600px) and (hover: hover) and (pointer: fine) { .row-item { padding-top: 8px; padding-bottom: 8px; } }
+/* List pages keep one readable column, left-aligned with the page head, as
+   the narrow pages do. */
+main.list-page > * { max-width: 720px; }
 details.archived-list { margin-top: 28px; }
 details.archived-list summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; margin-bottom: 14px; list-style: none; }
 details.archived-list summary::-webkit-details-marker { display: none; }
@@ -548,11 +553,13 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .shot-detail .head { display: grid; gap: 8px; padding: 0 0 8px; }
 /* Time, Yield, Ratio in equal columns between hairlines; on narrow screens
    the values shrink rather than wrap. */
-.shot-figures { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+/* Sized by the column, not the window: on desktop the figures sit in the
+   340 px side column. */
+.shot-figures { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); container-type: inline-size; }
 .shot-figures .fig { display: grid; gap: 4px; align-content: start; min-width: 0; padding: 2px 14px; border-left: 1px solid var(--hairline); }
 .shot-figures .fig:first-child { border-left: 0; padding-left: 0; }
 .shot-figures .label { font-size: var(--fs-label); color: var(--muted); }
-.shot-figures .num-unit.big { font-size: clamp(1.875rem, 9vw, 3.5rem); white-space: nowrap; }
+.shot-figures .num-unit.big { font-size: clamp(1.5rem, 9cqi, 3.5rem); white-space: nowrap; }
 .shot-figures .num-unit.big .n { font-size: 1em; }
 .shot-figures .num-unit.big .unit { font-size: .42em; }
 .shot-figures .num-unit .pre { font-size: .42em; color: var(--muted); align-self: baseline; }
