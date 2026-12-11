@@ -20,9 +20,9 @@ pub struct StatsQuery {
 const RANGES: [(&str, &str, Option<i64>); 4] = [("30", "30 days", Some(30)), ("90", "90 days", Some(90)), ("365", "Year", Some(365)), ("all", "All", None)];
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-fn short_day(day: i64) -> String {
-    let (_, m, d) = pull_domain::rules::civil_from_days(day);
-    format!("{} {d}", MONTHS[(m - 1) as usize])
+/// "9 Dec" (the year when it isn't this one), seen from the overview's last day.
+fn short_day(o: &Overview, day: i64) -> String {
+    crate::dates::plain_day(day, o.to_day)
 }
 
 fn month_year(day: i64) -> String {
@@ -106,9 +106,9 @@ fn period_bars(o: &Overview) -> (Vec<Bar>, f64, Vec<f64>) {
             let shots = plural(p.shots, "shot", "shots");
             Bar {
                 h: 100.0 * p.shots as f64 / top,
-                tip: if o.monthly { format!("{}: {shots}", month_year(p.start_day)) } else { format!("Week of {}: {shots}", short_day(p.start_day)) },
+                tip: if o.monthly { format!("{}: {shots}", month_year(p.start_day)) } else { format!("Week of {}: {shots}", short_day(o, p.start_day)) },
                 // Label from the newest backwards so this week always has one.
-                label: if (n - 1 - i).is_multiple_of(k) { if o.monthly { MONTHS[(pull_domain::rules::civil_from_days(p.start_day).1 - 1) as usize].to_string() } else { short_day(p.start_day) } } else { String::new() },
+                label: if (n - 1 - i).is_multiple_of(k) { if o.monthly { MONTHS[(pull_domain::rules::civil_from_days(p.start_day).1 - 1) as usize].to_string() } else { short_day(o, p.start_day) } } else { String::new() },
                 current: i + 1 == n,
             }
         })
@@ -189,7 +189,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .collect();
     let peak_hour = o.hours.iter().enumerate().max_by_key(|(_, c)| **c).map(|(h, _)| h).unwrap_or(0);
     let range_label = RANGES.iter().find(|(k, _, _)| *k == key).map(|(_, l, _)| *l).unwrap_or("");
-    let period_aria = format!("Shots per {}, {} to {}", if o.monthly { "month" } else { "week" }, short_day(o.from_day), short_day(o.to_day));
+    let period_aria = format!("Shots per {}, {} to {}", if o.monthly { "month" } else { "week" }, short_day(&o, o.from_day), short_day(&o, o.to_day));
     let beans = o.beans.clone();
     let flow_ages: Vec<pull_service::AgeBucket> = o.ages.iter().filter(|a| a.flow.curves > 0).cloned().collect();
     let max_bean = beans.first().map(|b| b.summary.shots).unwrap_or(1).max(1);

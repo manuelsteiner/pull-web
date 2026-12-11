@@ -11,7 +11,7 @@ use topcoat::{
 
 use crate::{
     app::shots::shot_id::{nice_step, secs as secs_label, shot_id},
-    ui::{guard, hm, icon, pull, tenths},
+    ui::{guard, icon, pull, tenths},
 };
 
 module_param!(pub other_id: String else bad_request);
@@ -108,8 +108,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     let (ca, cb) = (p.curve(&aid).await?, p.curve(&bid).await?);
     let tz = p.local_tz().await;
-    let today = tz.day(pull_service::now());
-    let when = |s: &pull_store::Brew| format!("{}, {}", crate::ui::day_label(tz.day(s.when()), today), hm(&tz, s.when()));
+    let when = |s: &pull_store::Brew| crate::dates::Dated::at(&tz, s.when());
     let fd = |c: &Option<pull_store::CurveRow>| c.as_ref().and_then(|c| c.first_drops_ds);
     let (fda, fdb) = (fd(&ca), fd(&cb));
     let start = query_params::<AlignQuery>(cx)?.align.as_deref() == Some("start");
@@ -196,8 +195,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="head-actions"><a class="pill" href=(format!("/shots/{aid}/compare")) data-sheet-url=(format!("/shots/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
             </div>
             <div class="compare-legend">
-                <a href=(format!("/shots/{aid}"))><span class="swatch this"></span>(&when_a) " · " (tenths(a.duration_ds)) " s"</a>
-                <a href=(format!("/shots/{bid}"))><span class="swatch other"></span>(&when_b) " · " (tenths(b.duration_ds)) " s"</a>
+                <a href=(format!("/shots/{aid}"))><span class="swatch this"></span>crate::dates::when(d: when_a.clone()) " · " (tenths(a.duration_ds)) " s"</a>
+                <a href=(format!("/shots/{bid}"))><span class="swatch other"></span>crate::dates::when(d: when_b.clone()) " · " (tenths(b.duration_ds)) " s"</a>
             </div>
             if has_curves {
                 <section class="card">

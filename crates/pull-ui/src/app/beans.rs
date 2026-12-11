@@ -114,11 +114,11 @@ pub async fn freeze_field(cx: &topcoat::context::Cx, frozen_on: Option<String>, 
         <div class="field-row">
             <div class="field">
                 <label for="frozen_on">"Frozen"</label>
-                <input id="frozen_on" name="frozen_on" type="date" value=(frozen_on.unwrap_or_default())>
+                crate::dates::date_input(id: "frozen_on", name: "frozen_on", value: frozen_on.clone(), unset: "Not frozen")
             </div>
             <div class="field">
                 <label for="thawed_on">"Thawed"</label>
-                <input id="thawed_on" name="thawed_on" type="date" value=(thawed_on.unwrap_or_default())>
+                crate::dates::date_input(id: "thawed_on", name: "thawed_on", value: thawed_on.clone(), unset: "Still frozen", needs: Some("frozen_on"), needs_set: frozen_on.is_some())
             </div>
         </div>
         <span class="help">"Days in the freezer don't count towards the resting window. Leave Thawed empty while the bag is still frozen: it stays off the hub until then."</span>

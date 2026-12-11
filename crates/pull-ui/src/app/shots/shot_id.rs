@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{drops, file_url, guard, hm, icon, notices, pull, ratio, tenths},
+    ui::{drops, file_url, guard, icon, notices, pull, ratio, tenths},
 };
 
 module_param!(pub shot_id: String else bad_request);
@@ -123,8 +123,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None => None,
     };
     let msg = query_params::<Msg>(cx)?.clone();
-    let today = tz.day(pull_service::now());
-    let when = format!("{}, {}", crate::ui::day_label(tz.day(s.when()), today), hm(&tz, s.when()));
+    let when = crate::dates::Dated::at(&tz, s.when());
     let curve = p.curve(&id).await?;
     let pts: Vec<(i64, i64)> = curve.as_ref().map(|c| c.points()).unwrap_or_default();
     let flow: Vec<(i64, f64)> = curve.as_ref().map(|c| pull_domain::curve::flow_series(&pts, c.first_drops_ds.unwrap_or(0))).unwrap_or_default();
@@ -173,7 +172,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="detail-page">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head">
-                <span class="tag">(&when)</span>
+                <span class="tag">crate::dates::when(d: when.clone())</span>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
                     <a class="pill keep-label" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>

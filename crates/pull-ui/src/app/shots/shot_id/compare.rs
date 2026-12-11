@@ -10,34 +10,12 @@ use topcoat::{
 };
 
 use super::shot_id;
-use crate::ui::{guard, hm, icon, pull, tenths};
-use pull_domain::rules::{civil_from_days, days_from_civil};
+use crate::ui::{guard, icon, pull, tenths};
 
 #[query_params(error = bad_request)]
 #[derive(Clone)]
 pub struct CompareQuery {
     pub q: Option<String>,
-}
-
-fn search_day(term: &str, today: i64) -> Option<i64> {
-    if term.eq_ignore_ascii_case("today") {
-        return Some(today);
-    }
-    if term.eq_ignore_ascii_case("yesterday") {
-        return Some(today - 1);
-    }
-    let (year, month, day) = if let [year, month, day] = term.split('-').collect::<Vec<_>>().as_slice() {
-        (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
-    } else if let [day, month, year] = term.split('.').collect::<Vec<_>>().as_slice() {
-        (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?)
-    } else {
-        return None;
-    };
-    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let number = days_from_civil(year, month, day);
-    (civil_from_days(number) == (year, month, day)).then_some(number)
 }
 
 #[page]
@@ -60,12 +38,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         let recent = p.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 30 }).await?.into_iter().filter(|x| x.id != id && x.bean_id != s.bean_id).take(15).collect();
         vec![("Same bean", same), ("Recent", recent)]
     } else {
-        let day = search_day(&term, today).map(|d| {
+        let day = crate::dates::parse_day(&term, today).map(|d| {
             tz.local_to_unix(d * 86400)..tz.local_to_unix((d + 1) * 86400)
         });
         vec![("Matches", p.search_comparison_shots(&id, &term, day).await?)]
     };
-    let label = |x: &pull_store::Brew| format!("{}, {}", crate::ui::day_label(tz.day(x.when()), today), hm(&tz, x.when()));
+    let label = |x: &pull_store::Brew| crate::dates::Dated::at(&tz, x.when());
     let rows = |list: &[pull_store::Brew]| list.iter().map(|x| (x.id.clone(), label(x), format!("{} s", tenths(x.duration_ds)), x.bean_name.clone().unwrap_or_else(|| "No bean".into()))).collect::<Vec<_>>();
     let groups: Vec<_> = groups.into_iter().map(|(title, shots)| (title, rows(&shots))).collect();
     Ok(view! {
@@ -73,7 +51,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <a class="back" href=(format!("/shots/{id}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Compare with"</h1></div>
             <form class="actions compare-search" data-compare-search="" method="get" action=(format!("/shots/{id}/compare"))>
-                <input type="search" name="q" value=(&term) aria-label="Search shots by bean, roaster, note or date" placeholder="Search bean or date (YYYY-MM-DD)" autocomplete="off">
+                <label class="label" for="compare-q">"Find a shot"</label>
+                <input id="compare-q" type="search" name="q" value=(&term) placeholder="Bean, roaster, note or day: 9 Dec" autocomplete="off">
                 <button class="pill" type="submit">icon(name: "search") "Search"</button>
             </form>
             <div class="compare-results" data-compare-results="" role="region" aria-label="Comparison results" aria-live="polite" tabindex="0">
@@ -87,7 +66,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <ul class="list">
                             for (oid, when, time, bean) in list {
                                 <li><a href=(format!("/shots/{id}/compare/{oid}"))>
-                                    <span class="what"><span>(when)</span><span class="secondary">(bean) " · " (time)</span></span>
+                                    <span class="what"><span>crate::dates::when(d: when.clone())</span><span class="secondary">(bean) " · " (time)</span></span>
                                     icon(name: "next")
                                 </a></li>
                             }

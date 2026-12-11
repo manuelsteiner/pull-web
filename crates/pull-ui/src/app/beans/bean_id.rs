@@ -18,7 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, drops, file_url, guard, hm, icon, notices, pull, tenths, user_error},
+    ui::{back, drops, file_url, guard, icon, notices, pull, tenths, user_error},
 };
 
 module_param!(pub bean_id: String else bad_request);
@@ -103,17 +103,15 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
         v += step;
     }
     let line: String = secs.iter().enumerate().map(|(i, s)| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { "L" }, x(i), y(*s))).collect();
-    let today = tz.day(pull_service::now());
-    let first = pts.first().map(|s| crate::ui::day_label(tz.day(s.when()), today)).unwrap_or_default();
-    let last = pts.last().map(|s| crate::ui::day_label(tz.day(s.when()), today)).unwrap_or_default();
+    let first = pts.first().map(|s| crate::dates::Dated::on(&tz, s.when()).text).unwrap_or_default();
+    let last = pts.last().map(|s| crate::dates::Dated::on(&tz, s.when()).text).unwrap_or_default();
     let dots: Vec<(String, String)> = pts
         .iter()
         .enumerate()
         .map(|(i, s)| {
             let label = format!(
-                "{}, {}: {} s{}",
-                crate::ui::day_label(tz.day(s.when()), today),
-                hm(&tz, s.when()),
+                "{}: {} s{}",
+                crate::dates::Dated::at(&tz, s.when()).text,
                 tenths(s.duration_ds),
                 s.yield_dg.map(|y| format!(", {} g", tenths(y))).unwrap_or_default()
             );
@@ -148,13 +146,12 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
 #[topcoat::view::component]
 async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder: Option<String>) -> Result<impl View> {
     let pts: Vec<(f64, f64, String)> = {
-        let today = tz.day(pull_service::now());
         shots
             .iter()
             .filter_map(|s| {
                 let g = pull_service::grind_number(&s.grind)?;
                 let t = s.duration_ds as f64 / 10.0;
-                Some((g, t, format!("Grind {}: {} s, {}", s.grind.trim(), tenths(s.duration_ds), crate::ui::day_label(tz.day(s.when()), today))))
+                Some((g, t, format!("Grind {}: {} s, {}", s.grind.trim(), tenths(s.duration_ds), crate::dates::Dated::on(&tz, s.when()).text)))
             })
             .collect()
     };
@@ -261,15 +258,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let meta = crate::ui::bag_left(&b);
     let r = b.row.clone();
     let today = tz.day(pull_service::now());
-    let roasted = r.roast_date.clone().map(|d| {
-        let day = crate::ui::roast_day_label(&tz, &d);
-        match crate::ui::days_off_roast(&tz, &Some(d)) {
-            Some(0) => format!("{day} · today"),
-            Some(1) => format!("{day} · 1 day ago"),
-            Some(n) if n > 1 => format!("{day} · {n} days ago"),
-            _ => day,
-        }
-    });
+    let roasted = r.roast_date.as_deref().and_then(|d| crate::dates::Dated::aged(d, today));
     // "Light" and where the bag is in its espresso window (its own, else
     // its degree's), if it has either.
     let level_label: Option<String> = r.roast_level.as_deref().and_then(pull_domain::roast::level_label).map(str::to_owned);
@@ -284,21 +273,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         };
         Some((st.label(), dot))
     })();
-    // "1 Dec – 8 Dec · 7 days", or "Since 1 Dec" while still in the freezer.
-    let frozen: Option<String> = r.frozen_on.as_deref().map(|f| {
-        let from = crate::ui::roast_day_label(&tz, f);
-        let days = b.frozen_days(today);
-        let span = match &r.thawed_on {
-            Some(t) => format!("{from} – {}", crate::ui::roast_day_label(&tz, t)),
-            None if b.frozen(today) => format!("Since {from}"),
-            None => format!("From {from}"),
-        };
-        match days {
-            0 => span,
-            1 => format!("{span} · 1 day"),
-            n => format!("{span} · {n} days"),
-        }
-    });
+    // When it went into the freezer and came out, each with its age; the
+    // thaw row ends with how long it was frozen ("· 7 days frozen").
+    let frozen: Option<crate::dates::Dated> = r.frozen_on.as_deref().and_then(|f| crate::dates::Dated::aged(f, today));
+    let thawed: Option<crate::dates::Dated> = r.thawed_on.as_deref().and_then(|t| crate::dates::Dated::aged(t, today));
+    let frozen_for = match b.frozen_days(today) {
+        _ if b.frozen(today) => String::new(),
+        0 => String::new(),
+        1 => " · 1 day frozen".to_owned(),
+        n => format!(" · {n} days frozen"),
+    };
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     // A new bag: roasted today unless picked otherwise.
     let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
@@ -388,14 +372,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
                         </div>
                         <div class="rows">
-                            if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>(rd)</span></div> }
+                            if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>crate::dates::when(d: rd.clone())</span></div> } else { <div class="r"><span class="l">"Roasted"</span><span class="secondary">"Unknown"</span></div> }
                             if level_label.is_some() || rest_state.is_some() {
                                 <div class="r"><span class="l">"Roast"</span><span>
                                     if let Some(l) = &level_label { (l) }
                                     if let Some((label, dot)) = &rest_state { if level_label.is_some() { " · " } <span class=(*dot) aria-hidden="true"></span>(label) }
                                 </span></div>
                             }
-                            if let Some(fz) = &frozen { <div class="r"><span class="l">"Frozen"</span><span>(fz)</span></div> }
+                            if let Some(fz) = &frozen {
+                                <div class="r"><span class="l">"Frozen"</span><span>crate::dates::when(d: fz.clone())</span></div>
+                                <div class="r"><span class="l">"Thawed"</span>if let Some(th) = &thawed { <span>crate::dates::when(d: th.clone()) (&frozen_for)</span> } else { <span>"Still frozen"</span> }</div>
+                            }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
                             if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }
@@ -434,7 +421,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <tbody>
                                 for s in &recent {
                                     <tr>
-                                        <td class="c-when">(crate::ui::day_label(tz.day(s.when()), today)) " " (hm(&tz, s.when()))</td>
+                                        <td class="c-when">crate::dates::when(d: crate::dates::Dated::at(&tz, s.when()))</td>
                                         <td class="c-time"><a href=(format!("/shots/{}", s.id))>(tenths(s.duration_ds)) " s"</a></td>
                                         <td class=(if s.yield_dg.is_some() { "c-yield" } else { "c-yield empty" })>if let Some(y) = s.yield_dg { (tenths(y)) " g" } else { "–" }</td>
                                         <td class=(if s.yield_dg.is_some() && s.dose_dg.is_some() { "c-ratio" } else { "c-ratio empty" })>(crate::ui::ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</td>
@@ -478,7 +465,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <caption>if previous.is_some() { "This bag and the last one" } else { "This bag" }</caption>
                             <thead><tr><th scope="col"></th><th scope="col">"This bag"</th>
                                 if let Some((pb, _, _)) = &previous {
-                                    <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>(pb.row.roast_date.clone().map(|d| format!("Roasted {d}")).unwrap_or_else(|| "Last bag".into()))</a></th>
+                                    <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>if let Some(d) = pb.row.roast_date.as_deref().and_then(|d| crate::dates::Dated::aged(d, today)) { "Last bag, roasted " crate::dates::when(d: d) } else { "Last bag" }</a></th>
                                 }
                             </tr></thead>
                             <tbody>
@@ -597,7 +584,7 @@ fn rest_preview(window: Option<pull_domain::roast::RestWindow>, roast: Option<i6
     let Some(w) = window else { return String::new() };
     let Some(r) = roast else { return "No roast date yet: the resting count starts once you add it.".into() };
     let (ready, until) = (r + w.from, r + w.to);
-    let day = crate::ui::short_day;
+    let day = |d: i64| crate::dates::plain_day(d, today);
     if today < ready {
         format!("Resting, ready from {} · best until {}", day(ready), day(until))
     } else if today <= until {

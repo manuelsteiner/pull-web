@@ -705,6 +705,21 @@
     }, 3000);
   });
 
+  // ---- Date fields: say what empty means ("Unknown", "Still frozen") ----
+  // dates.rs `date_input` renders the line; this keeps it current.
+  document.querySelectorAll("[data-unset-for]").forEach(function (note) {
+    var input = document.getElementById(note.dataset.unsetFor);
+    var needs = note.dataset.unsetNeeds ? document.getElementById(note.dataset.unsetNeeds) : null;
+    if (!input) return;
+    function update() { note.hidden = !!input.value || (needs != null && !needs.value); }
+    [input, needs].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("input", update);
+      el.addEventListener("change", update);
+    });
+    update();
+  });
+
   // ---- Live: reload the shot list when a shot arrives ----
   if (document.getElementById("shot-days") && window.EventSource) {
     var es = new EventSource("/events");
@@ -812,7 +827,11 @@
     return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null;
   }
   function iso(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
-  function label(n) { var d = new Date(n * 864e5); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()]; }
+  // As dates.rs `plain_day`: "9 Dec", with the year when it isn't this one.
+  function label(n, today) {
+    var d = new Date(n * 864e5), y = d.getUTCFullYear();
+    return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + (y === new Date(today * 864e5).getUTCFullYear() ? "" : " " + y);
+  }
   document.querySelectorAll("form.rebuy-form").forEach(function (form) {
     var input = form.querySelector("input[type=date]");
     var chips = form.querySelector(".quick-days");
@@ -828,9 +847,9 @@
       if (!rest || from == null || to == null) return;
       if (r == null) { rest.textContent = "No roast date yet: the resting count starts once you add it."; return; }
       var ready = r + +from, until = r + +to;
-      rest.textContent = today < ready ? "Resting, ready from " + label(ready) + " · best until " + label(until)
-        : today <= until ? "In its window, best until " + label(until)
-        : "Past its best since " + label(until + 1);
+      rest.textContent = today < ready ? "Resting, ready from " + label(ready, today) + " · best until " + label(until, today)
+        : today <= until ? "In its window, best until " + label(until, today)
+        : "Past its best since " + label(until + 1, today);
     }
     chips.hidden = false;
     chips.addEventListener("click", function (e) {

@@ -11,7 +11,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{day_label, drop_icon, drops, file_url, guard, hm, icon, notices, pull, ratio, tenths};
+use crate::ui::{drop_icon, drops, file_url, guard, icon, notices, pull, ratio, tenths};
 
 #[query_params(error = bad_request)]
 #[derive(Clone)]
@@ -90,12 +90,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             for (day, list) in &days {
                 <section class="day" aria-labelledby=(format!("d{day}"))>
                     <h2 class="day-head" id=(format!("d{day}"))>
-                        <span>(day_label(*day, today))</span>
+                        <span>crate::dates::when(d: crate::dates::Dated::day(*day, today))</span>
                         <span class="secondary">(list.len()) (if list.len() == 1 { " shot" } else { " shots" })</span>
                     </h2>
                     <div class="shot-cards">
                         for s in list {
-                            <a class="card shot" href=(href!(shot_id::page, shot_id: s.id.clone())) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| "Shot".into()), hm(&tz, s.when())))>
+                            <a class="card shot" href=(href!(shot_id::page, shot_id: s.id.clone())) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| "Shot".into()), crate::dates::clock_text(&tz, s.when())))>
                                 <template>
                                     <a href=(format!("/shots/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
                                     if let Some(b) = &s.bean_id {
@@ -116,7 +116,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     </span>
                                     <span class="who">
                                         <span class="name">(s.bean_name.clone().unwrap_or_else(|| "No bean".into()))</span>
-                                        <span class="secondary">(hm(&tz, s.when()))
+                                        <span class="secondary">crate::dates::when(d: crate::dates::Dated::clock(&tz, s.when()))
                                             if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
                                         </span>
                                     </span>

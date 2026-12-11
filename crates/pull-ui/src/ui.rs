@@ -53,19 +53,6 @@ pub async fn begin_session(cx: &Cx, method: &str) -> Result<()> {
     Ok(())
 }
 
-/// A day (days since the epoch) as "16 Dec".
-pub fn short_day(day: i64) -> String {
-    let (_, m, d) = pull_domain::rules::civil_from_days(day);
-    format!("{d} {}", MONTHS[(m - 1) as usize])
-}
-
-/// "26 Nov", with the year when it isn't this year.
-pub fn date_label(tz: &Tz, t: i64) -> String {
-    let (y, m, d) = pull_domain::rules::civil_from_days(tz.day(t));
-    let (ty, _, _) = pull_domain::rules::civil_from_days(tz.day(pull_service::now()));
-    if y == ty { format!("{d} {}", MONTHS[(m - 1) as usize]) } else { format!("{d} {} {y}", MONTHS[(m - 1) as usize]) }
-}
-
 /// A local path to return to after signing in (never another site).
 pub fn safe_next(next: Option<&str>) -> Option<String> {
     next.filter(|n| n.starts_with('/') && !n.starts_with("//") && !n.starts_with("/\\")).map(str::to_owned)
@@ -88,43 +75,9 @@ pub fn ratio(yield_dg: Option<i64>, dose_dg: Option<i64>) -> Option<String> {
     }
 }
 
-pub fn hm(tz: &Tz, t: i64) -> String {
-    let (h, m) = tz.hm(t);
-    format!("{h:02}:{m:02}")
-}
-
-const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/// "Today", "Yesterday", "Mon 23 Nov".
-pub fn day_label(day: i64, today: i64) -> String {
-    match today - day {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        _ => {
-            let (y, m, d) = pull_domain::rules::civil_from_days(day);
-            let (ty, _, _) = pull_domain::rules::civil_from_days(today);
-            let wd = WEEKDAYS[day.rem_euclid(7) as usize];
-            if y == ty { format!("{wd} {d} {}", MONTHS[(m - 1) as usize]) } else { format!("{wd} {d} {} {y}", MONTHS[(m - 1) as usize]) }
-        }
-    }
-}
-
 pub fn days_off_roast(tz: &Tz, roast_date: &Option<String>) -> Option<i64> {
     let today = tz.day(pull_service::now());
     roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today))
-}
-
-/// A roast date ("2026-11-16") as the app writes dates: "16 Nov", with the
-/// year when it isn't this one. Anything else comes back as it is.
-pub fn roast_day_label(tz: &Tz, roast_date: &str) -> String {
-    let parts: Vec<i64> = roast_date.split('-').filter_map(|p| p.parse().ok()).collect();
-    let [y, m, d] = parts[..] else { return roast_date.to_owned() };
-    if !(1..=12).contains(&m) {
-        return roast_date.to_owned();
-    }
-    let (ty, _, _) = pull_domain::rules::civil_from_days(tz.day(pull_service::now()));
-    if y == ty { format!("{d} {}", MONTHS[(m - 1) as usize]) } else { format!("{d} {} {y}", MONTHS[(m - 1) as usize]) }
 }
 
 /// "6 shots left" (or "3 shots" when the bag size isn't known): the bean

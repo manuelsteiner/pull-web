@@ -7,7 +7,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{ask, back, date_label, guard, icon, pull, seen};
+use crate::ui::{ask, back, guard, icon, pull, seen};
 
 module_param!(pub key_id: String else bad_request);
 
@@ -34,9 +34,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="section-head"><h2>icon(name: "key") (if connector { "Connector" } else { "Key" })</h2></div>
                 <div class="rows">
                 <div class="r"><span class="l">"Kind"</span><span>(kind)</span></div>
-                <div class="r"><span class="l">"Made"</span><span>(date_label(&tz, made))</span></div>
+                <div class="r"><span class="l">"Made"</span><span>crate::dates::when(d: crate::dates::Dated::on(&tz, made))</span></div>
                 <div class="r"><span class="l">"Last used"</span><span>(used.map(|t| seen(Some(t)).0.trim_start_matches("seen ").to_owned()).unwrap_or_else(|| "Never".into()))</span></div>
-                <div class="r"><span class="l">"Expires"</span><span>(match expires { None => "Never".to_owned(), Some(e) if e <= pull_service::now() => format!("Expired {}", date_label(&tz, e)), Some(e) => date_label(&tz, e) })</span></div>
+                <div class="r"><span class="l">"Expires"</span><span>match expires { None => { "Never" } Some(e) if e <= pull_service::now() => { "Expired " crate::dates::when(d: crate::dates::Dated::on(&tz, e).lower()) } Some(e) => { crate::dates::when(d: crate::dates::Dated::on(&tz, e)) } }</span></div>
                 </div>
                 <div class="button-row">
                     <form method="post" action=(format!("/settings/keys/{id}/revoke"))>

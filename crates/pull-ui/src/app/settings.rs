@@ -157,7 +157,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             " · "
                                             if crate::ui::battery_low(h.battery_percent, h.power.as_deref()) { <span class="badge amber">"Battery " (b)</span> } else { (b) }
                                         }
-                                        if let Some(t) = crash { " · " <span class="badge amber">"Crashed " (crate::ui::hm(&tz, *t))</span> }
+                                        if let Some(t) = crash { " · " <span class="badge amber">"Crashed " crate::dates::when(d: crate::dates::Dated::at(&tz, *t).lower())</span> }
                                     </span>
                                 </span>
                                 icon(name: "next")
@@ -288,7 +288,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     for sub in &push_subs {
                         <li class="row">
                             <span class="what"><span>(if sub.name.is_empty() { "Browser" } else { &sub.name })</span>
-                                <span class="secondary">"Since " (crate::ui::date_label(&tz, sub.created_at))
+                                <span class="secondary">"Since " crate::dates::when(d: crate::dates::Dated::on(&tz, sub.created_at).lower())
                                     if sub.failures > 0 { " · " (sub.failures) " failed" }
                                 </span>
                             </span>
@@ -328,7 +328,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <a href=(format!("/settings/keys/{}", k.id))>
                                 <span class="what"><span>(&k.name)</span>
                                     <span class="secondary">(crate::ui::scope_summary(&k.scopes)) " · " (k.last_used_at.map(|t| format!("used {}", seen(Some(t)).0.trim_start_matches("seen "))).unwrap_or_else(|| "not used yet".into()))
-                                        if let Some(e) = k.expires_at { " · " (if e <= pull_service::now() { "expired".to_owned() } else { format!("until {}", crate::ui::date_label(&tz, e)) }) }</span>
+                                        if let Some(e) = k.expires_at { " · " if e <= pull_service::now() { "expired" } else { "until " crate::dates::when(d: crate::dates::Dated::on(&tz, e).lower()) } }</span>
                                 </span>
                                 icon(name: "next")
                             </a>

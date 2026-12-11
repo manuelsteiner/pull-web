@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{ask, back, ble_token_input, date_label, guard, icon, notices, password_input, pull, seen, user_error},
+    ui::{ask, back, ble_token_input, guard, icon, notices, password_input, pull, seen, user_error},
 };
 
 module_param!(pub machine_id: String else bad_request);
@@ -87,7 +87,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let boiler = |status: Option<String>, ready: Option<i64>| -> String {
         match (status.as_deref(), ready) {
             (Some("Ready"), _) => "Ready".to_owned(),
-            (Some(st), Some(t)) if t > pull_service::now() => format!("{} · ready around {}", humanize(st), crate::ui::hm(&tz, t)),
+            (Some(st), Some(t)) if t > pull_service::now() => format!("{} · ready around {}", humanize(st), crate::dates::clock_text(&tz, t)),
             (Some(st), _) => humanize(st),
             _ => "–".to_owned(),
         }
@@ -137,7 +137,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="r"><span class="l">"Status"</span><span>(&status_text)</span></div>
                         <div class="r"><span class="l">"Coffee boiler"</span><span>(&coffee_line) if !coffee_target.is_empty() { <span class="secondary">" · " (&coffee_target) " °C"</span> }</span></div>
                         <div class="r"><span class="l">"Steam boiler"</span><span>(&steam_line) if steam_on && !offline && !steam_level.is_empty() { <span class="secondary">" · " (level_label(&steam_level))</span> }</span></div>
-                        if let Some(t) = last_coffee { <div class="r"><span class="l">"Last coffee"</span><span>(date_label(&tz, t)) ", " (crate::ui::hm(&tz, t))</span></div> }
+                        if let Some(t) = last_coffee { <div class="r"><span class="l">"Last coffee"</span><span>crate::dates::when(d: crate::dates::Dated::at(&tz, t))</span></div> }
                     </div>
                     if !offline {
                         <form method="post" action=(format!("{}/power", here(&id))) class="lm-row">
@@ -392,7 +392,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         ask(q: "Start the backflush program now?", detail: "Put the blind basket with detergent in the group first.", ok: "Start backflush", kind: "main")
                         <fieldset class="plain row" disabled=(offline || !on)>
                             <span><b>"Backflush program"</b> <span class="secondary">" · " (humanize(bf_status.as_deref().unwrap_or("")))</span><br>
-                                <span class="help">if let Some(t) = bf_last { "Last started " (date_label(&tz, t)) "." } else { "Not run from the cloud yet." }</span></span>
+                                <span class="help">if let Some(t) = bf_last { "Last started " crate::dates::when(d: crate::dates::Dated::on(&tz, t).lower()) "." } else { "Not run from the cloud yet." }</span></span>
                             <button class="pill small" type="submit">icon(name: "play") "Start"</button>
                         </fieldset>
                     </form>
@@ -403,7 +403,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <li class="row">
                                 <span class="what">
                                     <span>(pull_domain::care::kind_label(&e.kind))</span>
-                                    <span class="secondary">(date_label(&tz, e.at)) " · " (care_source(e)) if let Some(c) = e.cycles { " · " (c) " cycles" } if !e.note.is_empty() { " · " (&e.note) }</span>
+                                    <span class="secondary">crate::dates::when(d: crate::dates::Dated::on(&tz, e.at)) " · " (care_source(e)) if let Some(c) = e.cycles { " · " (c) " cycles" } if !e.note.is_empty() { " · " (&e.note) }</span>
                                 </span>
                                 if e.source == "machine" && e.kind == "backflush" {
                                     <form method="post" action=(format!("{}/care-kind", here(&id)))>
@@ -508,7 +508,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
             <section class="card">
                 <div class="section-head"><h2>icon(name: "key") "BLE token"</h2>
-                    <span class="secondary">if let Some(at) = m.token_set_at.filter(|_| has_token) { <span class="dot green"></span> " Set " (date_label(&tz, at)) } else { <span class="dot amber"></span> " Not set" }</span>
+                    <span class="secondary">if let Some(at) = m.token_set_at.filter(|_| has_token) { <span class="dot green"></span> " Set " crate::dates::when(d: crate::dates::Dated::on(&tz, at).lower()) } else { <span class="dot amber"></span> " Not set" }</span>
                 </div>
                 <p class="secondary">"The hub and the PULL app use it to talk to the machine over Bluetooth. Get it with Apollo 2's lmtoken; it only changes when the machine is paired again."</p>
                 <div class="button-row">

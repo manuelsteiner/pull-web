@@ -3,6 +3,7 @@
 //! a layout, because shard and route requests skip layouts.
 
 pub mod app;
+pub mod dates;
 mod session_store;
 pub mod ui;
 

@@ -18,7 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{ask, back, date_label, guard, icon, notices, pull, seen, user_error},
+    ui::{ask, back, guard, icon, notices, pull, seen, user_error},
 };
 
 const HERE: &str = "/settings/firmware";
@@ -101,7 +101,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     if let Some((c, r)) = fw.serving(&f.channel) {
                         <div class="fw-now">
                             <div class="ver"><span class="n">(&r.version)</span></div>
-                            <div class="secondary">(size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at)) if let Some(t) = c.set_at { " · serving since " (date_label(&tz, t)) }</div>
+                            <div class="secondary">(size_label(r.size)) " · uploaded " crate::dates::when(d: crate::dates::Dated::on(&tz, r.uploaded_at).lower()) if let Some(t) = c.set_at { " · serving since " crate::dates::when(d: crate::dates::Dated::on(&tz, t).lower()) }</div>
                             <div class="secondary"><span class=(fetch_line(c).1)></span> (fetch_line(c).0)</div>
                             if let Some(n) = &r.notes { <p class="notes">(n)</p> }
                         </div>
@@ -201,7 +201,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="what">
                                     <span>(&r.version)</span>
                                     <span class="secondary">
-                                        (size_label(r.size)) " · uploaded " (date_label(&tz, r.uploaded_at))
+                                        (size_label(r.size)) " · uploaded " crate::dates::when(d: crate::dates::Dated::on(&tz, r.uploaded_at).lower())
                                         for ch in fw.served_by(&r.id) { " · " <span class="served">"/" (ch) "/"</span> }
                                     </span>
                                 </div>

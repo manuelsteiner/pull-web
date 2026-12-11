@@ -59,7 +59,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="field-row">
                     <div class="field">
                         <label for="roast_date">"Roasted"</label>
-                        <input id="roast_date" name="roast_date" type="date">
+                        crate::dates::date_input(id: "roast_date", name: "roast_date", value: None, unset: "Unknown")
                     </div>
                     <div class="field">
                         <label for="bag_g">"Bag size"</label>

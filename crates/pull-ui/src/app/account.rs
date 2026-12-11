@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{ask, back, browser_label, date_label, guard, icon, method_label, notices, password_input, pull, session_hash, user_error},
+    ui::{ask, back, browser_label, guard, icon, method_label, notices, password_input, pull, session_hash, user_error},
 };
 
 #[page]
@@ -44,7 +44,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="who">
                     <span class="name">(&user)</span>
                     <span class="secondary">
-                        if let Some(s) = &this { "Signed in with " (method_label(&s.method).to_lowercase()) " · " (date_label(&tz, s.created_at)) } else { "Owner" }
+                        if let Some(s) = &this { "Signed in with " (method_label(&s.method).to_lowercase()) " · " crate::dates::when(d: crate::dates::Dated::on(&tz, s.created_at)) } else { "Owner" }
                     </span>
                 </div>
             </section>
@@ -79,8 +79,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     for k in &passkeys {
                         <li class="row">
                             <span class="what"><span>(&k.name)</span>
-                                <span class="secondary">"Added " (date_label(&tz, k.created_at))
-                                    if let Some(u) = k.last_used_at { " · used " (date_label(&tz, u)) }
+                                <span class="secondary">"Added " crate::dates::when(d: crate::dates::Dated::on(&tz, k.created_at).lower())
+                                    if let Some(u) = k.last_used_at { " · used " crate::dates::when(d: crate::dates::Dated::on(&tz, u).lower()) }
                                 </span>
                             </span>
                             <form method="post" action="/passkeys/delete">
@@ -119,8 +119,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         for i in &identities {
                             <li class="row">
                                 <span class="what"><span>(&i.name)</span>
-                                    <span class="secondary">"Linked " (date_label(&tz, i.created_at))
-                                        if let Some(u) = i.last_used_at { " · used " (date_label(&tz, u)) }
+                                    <span class="secondary">"Linked " crate::dates::when(d: crate::dates::Dated::on(&tz, i.created_at).lower())
+                                        if let Some(u) = i.last_used_at { " · used " crate::dates::when(d: crate::dates::Dated::on(&tz, u).lower()) }
                                     </span>
                                 </span>
                                 <form method="post" action="/oidc/unlink">
@@ -179,7 +179,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <span class="what"><span>(browser_label(&s.user_agent))
                                     if s.token_hash == here { <span class="chip">"This browser"</span> }
                                 </span>
-                                <span class="secondary">(method_label(&s.method)) " · since " (date_label(&tz, s.created_at))</span>
+                                <span class="secondary">(method_label(&s.method)) " · since " crate::dates::when(d: crate::dates::Dated::on(&tz, s.created_at).lower())</span>
                             </span>
                         </li>
                     }

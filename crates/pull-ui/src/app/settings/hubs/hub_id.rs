@@ -87,7 +87,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class="page-head"><h1>(&h.name)</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if let Some(c) = &crash {
-                <a class="notice amber link" href=(format!("{}/logs/{}", here(&id), c.id))>"Crashed " (crate::ui::date_label(&tz, c.created_at)) ", " (crate::ui::hm(&tz, c.created_at)) ". Its logs are here."</a>
+                <a class="notice amber link" href=(format!("{}/logs/{}", here(&id), c.id))>"Crashed " crate::dates::when(d: crate::dates::Dated::at(&tz, c.created_at).lower()) ". Its logs are here."</a>
             }
             if let Some((_, t)) = &token {
                 token_card(label: h.name.clone(), token: t.clone(), hint: "Shown once. Enter it with this server's address on the hub's setup page.")
@@ -226,9 +226,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <p class="help">"A log covers the hub's current session: each sleep starts a new one. After a crash the hub sends its last lines by itself."</p>
                 if let Some(at) = h.logs_wanted {
                     if online {
-                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is online, so its log arrives within seconds."</p>
+                        <p class="calm">"Asked at " crate::dates::when(d: crate::dates::Dated::clock(&tz, at)) ". The hub is online, so its log arrives within seconds."</p>
                     } else {
-                        <p class="calm">"Asked at " (crate::ui::hm(&tz, at)) ". The hub is offline: it sends its log when it next wakes, the log of that new session. What it logged before sleeping is gone, so ask while it's online."</p>
+                        <p class="calm">"Asked at " crate::dates::when(d: crate::dates::Dated::clock(&tz, at)) ". The hub is offline: it sends its log when it next wakes, the log of that new session. What it logged before sleeping is gone, so ask while it's online."</p>
                     }
                 } else if logs.is_empty() {
                     <p class="secondary">"No logs yet."</p>
@@ -238,7 +238,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <li>
                             <a href=(format!("{}/logs/{}", here(&id), l.id)) data-sheet-url=(format!("{}/logs/{}", here(&id), l.id)) data-sheet-wide="">
                                 <span class="what">
-                                    <span>(crate::ui::date_label(&tz, l.created_at)) ", " (crate::ui::hm(&tz, l.created_at))
+                                    <span>crate::dates::when(d: crate::dates::Dated::at(&tz, l.created_at))
                                         if l.reason == "crash" { " " <span class=(if l.seen_at.is_none() { "badge amber" } else { "badge" })>"Crash"</span> }
                                     </span>
                                     <span class="secondary">(match l.reason.as_str() { "crash" => "After a crash restart".to_owned(), "request" => "On request".to_owned(), other => other.to_owned() })

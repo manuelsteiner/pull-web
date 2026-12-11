@@ -195,6 +195,7 @@ h2.group + section { margin-top: 0; }
 .pill[disabled] { opacity: 0.4; cursor: default; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .compare-search input { flex: 1 1 12rem; min-width: 0; }
+.compare-search .label { flex-basis: 100%; }
 .compare-results { display: grid; gap: 14px; align-content: start; block-size: min(28rem, 50dvh);
                    overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .compare-results section + section { margin-top: 0; }
@@ -343,9 +344,12 @@ details.archived-list[open] summary .icon { transform: none; }
 
 /* ---------- Forms ---------- */
 .form { display: grid; gap: 14px; }
-.field { display: grid; gap: 6px; min-width: 0; }
+.field { display: grid; gap: 6px; min-width: 0; align-content: start; }
 .field label, .field > .label { font-size: var(--fs-label); color: var(--muted); }
 .help, .field .help, .form .help { font-size: var(--fs-label); color: var(--dim); }
+/* What an empty date field means: "Unknown", "Still frozen" (dates.rs). */
+.field .unset { font-size: var(--fs-label); color: var(--muted); }
+.field .unset[hidden] { display: none; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
 .field-row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 input[type=text], input[type=number], input[type=date], input[type=time], input[type=datetime-local], input[type=url], input[type=email], input[type=password], input[type=search], input:not([type]), select, textarea {

@@ -10,7 +10,7 @@ use topcoat::{
 
 use crate::{
     app::settings::hubs::hub_id::hub_id,
-    ui::{back, date_label, guard, hm, icon, pull},
+    ui::{back, guard, icon, pull},
 };
 
 module_param!(pub log_id: String else bad_request);
@@ -47,7 +47,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
             <p class="secondary">
-                (date_label(&tz, log.created_at)) ", " (hm(&tz, log.created_at))
+                crate::dates::when(d: crate::dates::Dated::at(&tz, log.created_at))
                 if let Some(v) = &version { " · " (v) }
                 if let Some(u) = log.uptime_ms { " · up " (uptime(u)) }
                 " · " (kb(log.size))
