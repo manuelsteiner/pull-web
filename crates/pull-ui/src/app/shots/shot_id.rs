@@ -231,7 +231,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         icon(name: "next")
                     </a>
                 }
-                <div class="card rows">
+                <div class="card rows rows-top">
                     <div class="r"><span class="l">"Dose"</span><span>(s.dose_dg.map(|d| format!("{} g", tenths(d))).unwrap_or_else(|| "–".into()))</span></div>
                     <div class="r"><span class="l">"Grind"</span><span>
                         (if s.grind.is_empty() { "–".to_owned() } else { s.grind.clone() })

@@ -213,7 +213,7 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
             </template>
             <span class="thumb" style=(format!("view-transition-name: bag-{}", b.row.id))>
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
-                    <img class="cutout" src=(file_url(id, sha, "hub")) alt="" loading="lazy">
+                    <img class="cutout" src=(file_url(id, sha, "hub")) srcset=(format!("{} 132w, {} 1600w", file_url(id, sha, "hub"), file_url(id, sha, "large"))) sizes="(min-width: 600px) 280px, 52px" alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {
                     <img class="photo" src=(file_url(id, sha, "thumb")) alt="" loading="lazy">
                 } else {

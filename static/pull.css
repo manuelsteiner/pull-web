@@ -313,6 +313,30 @@ list card steps back to a plain grid and each row carries the surface. */
   .list-card .row-item + .row-item::before { content: none; }
 }
 @media (min-width: 600px) and (hover: hover) { .list-card .row-item:hover { background: var(--selected); } }
+/* Beans on wide layouts: gallery cards, the bag large on top and the same
+   lines below. .lines steps aside so its spans join the card's grid. */
+@media (min-width: 600px) {
+  .list-card.beans { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+  .list-card.beans .row-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto;
+                               grid-template-areas: "art art" "name end" "l2 l2" "l3 l3"; align-items: baseline; gap: 0;
+                               padding: 0 0 12px; min-height: 0; overflow: hidden; border-radius: 16px;
+                               transition: border-color 160ms, transform 160ms var(--ease-css); }
+  .list-card.beans .row-item .lines { display: contents; }
+  .list-card.beans .row-item .thumb { grid-area: art; align-self: start; position: relative; width: 100%; height: auto; aspect-ratio: 1;
+                                     border-radius: 0; background: var(--track); margin-bottom: 12px; }
+  .list-card.beans .row-item .thumb img { position: absolute; inset: 0; }
+  .list-card.beans .row-item .thumb:has(img.cutout) { background: none; }
+  .list-card.beans .row-item .thumb img.cutout { padding: 12%; }
+  .list-card.beans .row-item .thumb .drop { width: 30px; height: 34px; }
+  .list-card.beans .row-item .l1 { grid-area: name; padding-left: 12px; }
+  .list-card.beans .row-item .end { grid-area: end; align-self: baseline; padding: 0 12px 0 8px; }
+  .list-card.beans .row-item .l2 { grid-area: l2; padding: 3px 12px 0; }
+  .list-card.beans .row-item .l3 { grid-area: l3; padding: 3px 12px 0; }
+  .list-card.beans .row-item.archived .lines > span, .list-card.beans .row-item.archived .end { opacity: 0.6; }
+}
+@media (min-width: 600px) and (hover: hover) {
+  .list-card.beans .row-item:hover { background: var(--card); border-color: color-mix(in srgb, var(--text) 22%, transparent); transform: translateY(-1px); }
+}
 details.archived-list { margin-top: 28px; }
 details.archived-list summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; margin-bottom: 14px; list-style: none; }
 details.archived-list summary::-webkit-details-marker { display: none; }
@@ -840,7 +864,9 @@ fieldset.scopes .scope code { line-height: 1.3; }
 .prep-step .n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .prep-step select, .prep-step input { min-width: 0; width: 100%; }
 /* A shot's prep in its details card: one step per line, the setting quieter. */
-.rows .r.r-top { align-items: flex-start; }
+/* Recipe card on a shot: every label sits on its value's first line, so a
+   wrapped grinder name and the puck-prep list line up the same way. */
+.rows .r.r-top, .rows.rows-top .r { align-items: flex-start; }
 .prep-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; justify-items: end; }
 .prep-list li { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 8px; text-align: right; min-width: 0; }
 .prep-list li > span { min-width: 0; overflow-wrap: break-word; }
