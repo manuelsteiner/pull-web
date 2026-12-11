@@ -290,6 +290,46 @@ pub fn icon_paths(name: &str) -> &'static str {
     }
 }
 
+/// The filled variants of the main navigation's icons, on the same 24 × 24
+/// grid as [`icon_paths`] (design/assets/nav-icons-filled.svg): shown for the
+/// current page, the outline for the others.
+pub fn icon_paths_filled(name: &str) -> &'static str {
+    match name {
+        "beans" => r#"<path fill="currentColor" fill-rule="evenodd" d="M7.5 2.7h9a.8.8 0 0 1 .74.48l1.5 3.5a.8.8 0 0 1 .06.32v11.5a2.8 2.8 0 0 1-2.8 2.8H8a2.8 2.8 0 0 1-2.8-2.8V7a.8.8 0 0 1 .06-.32l1.5-3.5a.8.8 0 0 1 .74-.48zM6.6 6.2h10.8v1.6H6.6zM9.5 11.7h5a.8.8 0 0 1 0 1.6h-5a.8.8 0 0 1 0-1.6z"/>"#,
+        "shots" => r#"<path fill="currentColor" fill-rule="evenodd" d="M12 1.9c0 0-7.3 8.1-7.3 12.9a7.3 7.3 0 0 0 14.6 0C19.3 10 12 1.9 12 1.9zM8.8 15.4A3.4 3.4 0 0 0 12.2 18.8A.8.8 0 0 0 12.2 17.2A1.8 1.8 0 0 1 10.4 15.4A.8.8 0 0 0 8.8 15.4z"/>"#,
+        "stats" => r#"<rect fill="currentColor" x="3.5" y="10" width="3" height="10.8" rx="1.5"/><rect fill="currentColor" x="8.5" y="4" width="3" height="16.8" rx="1.5"/><rect fill="currentColor" x="13.5" y="12" width="3" height="8.8" rx="1.5"/><rect fill="currentColor" x="18.5" y="8" width="3" height="12.8" rx="1.5"/>"#,
+        "settings" => r#"<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/></g><circle fill="currentColor" cx="15" cy="7" r="2.8"/><circle fill="currentColor" cx="9" cy="17" r="2.8"/>"#,
+        _ => "",
+    }
+}
+
+/// A main navigation icon: the outline and the filled one, CSS shows the
+/// filled one on the current link (`aria-current="page"`).
+#[component]
+pub async fn nav_icon(cx: &Cx, name: &'static str) -> Result<impl View> {
+    Ok(view! {
+        <svg class="icon outline" viewBox="0 0 24 24" aria-hidden="true">(topcoat::view::Unescaped::new_unchecked(icon_paths(name)))</svg>
+        <svg class="icon filled" viewBox="0 0 24 24" aria-hidden="true">(topcoat::view::Unescaped::new_unchecked(icon_paths_filled(name)))</svg>
+    })
+}
+
+/// Line art for an empty list, as the app draws it (design/assets): the
+/// outline in the muted colour, accents in crema, drawn in once.
+pub const EMPTY_CUP: &str = include_str!("../../../design/assets/empty-cup.svg");
+pub const EMPTY_BAG: &str = include_str!("../../../design/assets/empty-bag.svg");
+
+/// An empty list: the art, a title and one muted line.
+#[component]
+pub async fn empty_state(cx: &Cx, art: &'static str, title: &'static str, line: &'static str) -> Result<impl View> {
+    Ok(view! {
+        <div class="empty">
+            <span class="empty-pic" aria-hidden="true">(topcoat::view::Unescaped::new_unchecked(art))</span>
+            <p class="empty-title">(title)</p>
+            <p class="empty-line">(line)</p>
+        </div>
+    })
+}
+
 /// An icon. Decorative unless `label` is given.
 #[component]
 pub async fn icon(cx: &Cx, name: &'static str, #[default] label: Option<&'static str>) -> Result<impl View> {

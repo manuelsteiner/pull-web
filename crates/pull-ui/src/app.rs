@@ -110,7 +110,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                             <nav class="nav" aria-label="Main">
                                 for (key, label, path) in items {
                                     <a href=(path) aria-current=((current == key).then_some("page"))>
-                                        icon(name: key)
+                                        crate::ui::nav_icon(name: key)
                                         <span>(label)</span>
                                     </a>
                                 }
@@ -160,10 +160,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if cards.is_empty() {
-                <div class="empty">
-                    drop_icon(class: "drop faint")
-                    <p>"No bags yet."</p>
-                </div>
+                crate::ui::empty_state(art: crate::ui::EMPTY_BAG, title: "No bags yet", line: "Add your first bag with Add bag.")
             } else {
                 <div class="beans">
                     for (b, meta) in &cards {
@@ -171,14 +168,20 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     }
                 </div>
             }
-            if !old.is_empty() {
+            // Finished bags fold away; with bags open but none finished yet,
+            // the fold says where they'll go.
+            if !old.is_empty() || !cards.is_empty() {
                 <details class="archived-list">
-                    <summary>icon(name: "down") "Finished (" (old.len()) ")"</summary>
-                    <div class="beans">
-                        for (b, meta) in &old {
-                            bean_card(bean: b, meta: meta.clone())
-                        }
-                    </div>
+                    <summary>icon(name: "down") "Finished" if !old.is_empty() { " (" (old.len()) ")" }</summary>
+                    if old.is_empty() {
+                        crate::ui::empty_state(art: crate::ui::EMPTY_BAG, title: "No archived beans", line: "Finished bags land here when you archive them.")
+                    } else {
+                        <div class="beans">
+                            for (b, meta) in &old {
+                                bean_card(bean: b, meta: meta.clone())
+                            }
+                        </div>
+                    }
                 </details>
             }
         </main>

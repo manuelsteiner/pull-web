@@ -705,6 +705,27 @@
     }, 3000);
   });
 
+  // ---- A shot's figures count up from 0 once, keeping their decimals ----
+  // The HTML holds the final values (no JS: nothing moves).
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    var counts = document.querySelectorAll("[data-count]");
+    if (counts.length) {
+      var items = Array.prototype.map.call(counts, function (el) {
+        var text = el.textContent.trim(), dot = text.indexOf(".");
+        return { el: el, end: parseFloat(text), places: dot < 0 ? 0 : text.length - dot - 1, text: text };
+      }).filter(function (it) { return isFinite(it.end); });
+      var t0 = null;
+      var step = function (now) {
+        if (t0 === null) t0 = now;
+        var p = Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - p, 3);
+        items.forEach(function (it) { it.el.textContent = p < 1 ? (it.end * e).toFixed(it.places) : it.text; });
+        if (p < 1) requestAnimationFrame(step);
+      };
+      items.forEach(function (it) { it.el.textContent = (0).toFixed(it.places); });
+      requestAnimationFrame(step);
+    }
+  }
+
   // ---- Date fields: say what empty means ("Unknown", "Still frozen") ----
   // dates.rs `date_input` renders the line; this keeps it current.
   document.querySelectorAll("[data-unset-for]").forEach(function (note) {

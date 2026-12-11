@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 80" width="96" height="80" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="empty-art">
+  <!-- Outline in the muted colour (currentColor), accents in crema. pathLength="1" lets CSS draw each stroke in with stroke-dashoffset. -->
+  <path class="o" style="--d:0s" pathLength="1" stroke="currentColor" d="M28 36H64V48Q64 62 50 62H42Q28 62 28 48Z"/>
+  <path class="o" style="--d:.15s" pathLength="1" stroke="currentColor" d="M64 40H68Q74 40 74 46Q74 52 68 52H64"/>
+  <path class="o" style="--d:.25s" pathLength="1" stroke="currentColor" d="M18 68H74"/>
+  <path class="a" style="--d:.6s" pathLength="1" stroke="var(--crema)" d="M41 28Q36 23.5 41 19Q46 14.5 41 10"/>
+  <path class="a" style="--d:.75s" pathLength="1" stroke="var(--crema)" d="M51 28Q46 23.5 51 19Q56 14.5 51 10"/>
+</svg>

@@ -12,7 +12,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{drops, file_url, guard, icon, notices, pull, ratio, tenths},
+    ui::{drops, file_url, guard, icon, notices, pull, tenths},
 };
 
 module_param!(pub shot_id: String else bad_request);
@@ -151,6 +151,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .filter(|_| curve.is_some())
         .map(|(i, o)| vec![(0.0, i as f64 / 10.0, "Water on", "on"), (i as f64 / 10.0, (i + o) as f64 / 10.0, "Pause", "pause")])
         .unwrap_or_default();
+    // The three figures: yield ÷ dose for the ratio, left out without either.
+    let ratio_n = match (s.yield_dg, s.dose_dg) {
+        (Some(y), Some(d)) if d > 0 => Some(format!("{:.1}", y as f64 / d as f64)),
+        _ => None,
+    };
+    let pre_line = s.pre_brew().map(|(i, _)| format!("pre-brew {} s", secs(i)));
     let pre_label = s.pre_brew().map(|(i, o)| format!("{} + {} s", secs(i), secs(o)));
     let prep = s.prep();
     // Compare opens on the shot before this one (of the same bean when it
@@ -172,7 +178,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         <main id="main" class="detail-page">
             <a class="back" href="/shots">icon(name: "back") "Shots"</a>
             <div class="page-head">
-                <span class="tag">crate::dates::when(d: when.clone())</span>
+                <h1 class="visually-hidden">"Shot, " (&when.text)</h1>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
                     <a class="pill keep-label" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
@@ -182,12 +188,35 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class=(if curve.is_some() { "shot-detail two-col" } else { "shot-detail no-curve" })>
               <div class="col-a">
                 <div class="head">
-                    <span class="num-unit big" aria-label=(format!("{} seconds", tenths(s.duration_ds)))><span class="n">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span>
-                    <span class="secondary lead">
-                        if let Some(y) = s.yield_dg { (tenths(y)) " g" } else { "Yield unknown" }
-                        if let Some(t) = s.target_g { " out of " (t) " g" }
-                    </span>
-                    if s.rating.is_some() { <div class="big-drops">drops(rating: s.rating)</div> }
+                    // Time, Yield, Ratio: a label, the value (pull.js counts it
+                    // up once), and what it's measured against.
+                    <div class="shot-figures">
+                        <div class="fig">
+                            <span class="label">"Time"</span>
+                            <span class="num-unit big" aria-label=(format!("{} seconds", tenths(s.duration_ds)))><span class="n" data-count="">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span>
+                            if let Some(pl) = &pre_line { <span class="ctx">(pl)</span> }
+                        </div>
+                        <div class="fig">
+                            <span class="label">"Yield"</span>
+                            if let Some(y) = s.yield_dg {
+                                <span class="num-unit big" aria-label=(format!("{} grams", tenths(y)))><span class="n" data-count="">(tenths(y))</span><span class="unit">"g"</span></span>
+                            } else {
+                                <span class="num-unit big" aria-label="Yield unknown"><span class="n dim">"–"</span></span>
+                            }
+                            if let Some(t) = s.target_g { <span class="ctx">"goal " (t) " g"</span> }
+                        </div>
+                        if let Some(r) = &ratio_n {
+                            <div class="fig">
+                                <span class="label">"Ratio"</span>
+                                <span class="num-unit big" aria-label=(format!("1 to {r}"))><span class="pre">"1:"</span><span class="n" data-count="">(r)</span></span>
+                                if let Some(d) = s.dose_dg { <span class="ctx">(tenths(d)) " g in"</span> }
+                            </div>
+                        }
+                    </div>
+                    <div class="shot-meta">
+                        if s.rating.is_some() { drops(rating: s.rating) <span class="sep" aria-hidden="true">"·"</span> }
+                        <span class="secondary">crate::dates::when(d: when.clone())</span>
+                    </div>
                 </div>
                 if let Some(b) = &bean {
                     <a class="card bean-mini link" href=(format!("/beans/{}", b.row.id))>
@@ -217,7 +246,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </ol>
                         </div>
                     }
-                    <div class="r"><span class="l">"Ratio"</span><span>(ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</span></div>
                     if let Some(pl) = &pre_label { <div class="r"><span class="l">"Pre-brew"</span><span>(pl)</span></div> }
                     if s.boiler_current_c.is_some() || s.boiler_target_c.is_some() {
                         <div class="r"><span class="l">"Boiler"</span><span>

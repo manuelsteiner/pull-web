@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 80" width="96" height="80" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="empty-art">
+  <path class="o" style="--d:0s" pathLength="1" stroke="currentColor" d="M33 10H63L69 22V66Q69 72 63 72H33Q27 72 27 66V22Z"/>
+  <path class="o" style="--d:.2s" pathLength="1" stroke="currentColor" d="M27 22H69"/>
+  <path class="o" style="--d:.35s" pathLength="1" stroke="currentColor" d="M41 44H55"/>
+  <path class="a" style="--d:.6s" pathLength="1" stroke="var(--crema)" d="M80 51Q84 51 84 56Q84 61 80 61Q76 61 76 56Q76 51 80 51M80 51Q78 56 80 61"/>
+  <path class="a" style="--d:.75s" pathLength="1" stroke="var(--crema)" d="M85 63Q89 63 89 68Q89 73 85 73Q81 73 81 68Q81 63 85 63M85 63Q83 68 85 73"/>
+</svg>

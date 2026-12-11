@@ -81,10 +81,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <p class="secondary sub"><a href=(href!(page))>"Show all beans"</a></p>
             }
             if shots.is_empty() {
-                <div class="empty">
-                    drop_icon(class: "drop faint")
-                    <p>"No shots yet."</p>
-                </div>
+                crate::ui::empty_state(art: crate::ui::EMPTY_CUP, title: "No shots yet", line: "Pull one on the machine, or log it with Add shot.")
             }
             <div id="shot-days">
             for (day, list) in &days {
