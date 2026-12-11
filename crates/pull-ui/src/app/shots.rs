@@ -67,7 +67,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None => "/shots/new".into(),
     };
     Ok(view! {
-        <main id="main" class="list-page">
+        <main id="main">
             <div class="page-head">
                 <h1>"Shots"</h1>
                 <div class="head-actions">

@@ -152,7 +152,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
     let cards: Vec<(pull_store::Bean, (String, Option<&'static str>))> = active.into_iter().map(|b| { let m = crate::ui::bean_status(&b, today); (b, m) }).collect();
     let old: Vec<(pull_store::Bean, (String, Option<&'static str>))> = archived.into_iter().map(|b| { let m = crate::ui::bean_status(&b, today); (b, m) }).collect();
     Ok(view! {
-        <main id="main" class="list-page">
+        <main id="main">
             <div class="page-head">
                 <h1>"Beans"</h1>
                 <div class="head-actions">

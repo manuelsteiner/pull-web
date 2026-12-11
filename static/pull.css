@@ -304,9 +304,15 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 /* With a mouse there's no touch target to meet: rows sit a little tighter. */
 @media (min-width: 600px) and (hover: hover) and (pointer: fine) { .row-item { padding-top: 8px; padding-bottom: 8px; } }
-/* List pages keep one readable column, left-aligned with the page head, as
-   the narrow pages do. */
-main.list-page > * { max-width: 720px; }
+/* From tablet width up the same rows become small cards side by side: the
+list card steps back to a plain grid and each row carries the surface. */
+@media (min-width: 600px) {
+  .list-card { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;
+               padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+  .list-card .row-item { background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; box-shadow: var(--shadow); }
+  .list-card .row-item + .row-item::before { content: none; }
+}
+@media (min-width: 600px) and (hover: hover) { .list-card .row-item:hover { background: var(--selected); } }
 details.archived-list { margin-top: 28px; }
 details.archived-list summary { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; margin-bottom: 14px; list-style: none; }
 details.archived-list summary::-webkit-details-marker { display: none; }
