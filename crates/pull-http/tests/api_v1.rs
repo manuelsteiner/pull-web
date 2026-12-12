@@ -724,3 +724,34 @@ async fn beans_carry_their_last_shot_duration() {
     assert_eq!(s, 201, "{r}");
     assert_eq!(r["last_shot_ds"], Value::Null);
 }
+
+#[tokio::test]
+async fn beans_carry_a_flavour_profile() {
+    let (app, pull) = setup().await;
+    let (_, t) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let t = t.as_str();
+    let (s, b) = call(&app, "POST", "/api/v1/beans", Some(t), Some(json!({"name": "Zarza Bloom"}))).await;
+    assert_eq!(s, 201, "{b}");
+    assert_eq!(b["aromatics"], json!([]));
+    let id = b["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/beans/{id}");
+    // A list, trimmed, repeats dropped.
+    let (s, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": [" Raspberry ", "Blueberry", "raspberry", "Juicy  & Sweet"]}))).await;
+    assert_eq!(s, 200, "{p}");
+    assert_eq!(p["aromatics"], json!(["Raspberry", "Blueberry", "Juicy & Sweet"]));
+    // Other fields leave it alone.
+    let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"target_g": 38}))).await;
+    assert_eq!(p["aromatics"], json!(["Raspberry", "Blueberry", "Juicy & Sweet"]));
+    // One string with commas works too, and a rebuy copies it.
+    let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": "Almond, Chocolate,Cherry"}))).await;
+    assert_eq!(p["aromatics"], json!(["Almond", "Chocolate", "Cherry"]));
+    let (_, r) = call(&app, "POST", &format!("{path}/rebuy"), Some(t), Some(json!({"roast_date": null}))).await;
+    assert_eq!(r["aromatics"], json!(["Almond", "Chocolate", "Cherry"]));
+    // Too long, too many, wrong type.
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": ["x".repeat(41)]}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": (0..13).map(|i| format!("n{i}")).collect::<Vec<_>>()}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": [1]}))).await.0, 400);
+    // null clears.
+    let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": null}))).await;
+    assert_eq!(p["aromatics"], json!([]));
+}

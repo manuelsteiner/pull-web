@@ -26,6 +26,8 @@ pub struct BeanForm {
     #[serde(default)]
     pub note: String,
     #[serde(default)]
+    pub aromatics: String,
+    #[serde(default)]
     pub roast_level: String,
     #[serde(default)]
     pub rest_from: String,
@@ -99,11 +101,24 @@ impl BeanForm {
             bag_g: Some(parse_int(&self.bag_g, "Bag size")?),
             url: Some(opt(&self.url)),
             note: Some(self.note.trim().to_owned()),
+            aromatics: Some(self.aromatics.clone()),
             roast_level: Some(opt(&self.roast_level)),
             rest_window: Some(self.rest_window()?),
             freeze: Some(self.freeze()?),
         })
     }
+}
+
+/// The flavour profile as one line, notes separated by commas.
+#[topcoat::view::component]
+pub async fn aromatics_field(cx: &topcoat::context::Cx, value: String) -> topcoat::Result<impl topcoat::view::View> {
+    Ok(topcoat::view::view! {
+        <div class="field">
+            <label for="aromatics">"Flavour profile"</label>
+            <input id="aromatics" name="aromatics" maxlength="600" autocapitalize="words" value=(&value) placeholder="Raspberry, Dark Chocolate, Panela">
+            <span class="help">"The roaster's tasting notes, separated by commas."</span>
+        </div>
+    })
 }
 
 /// When the bag was in the freezer: those days don't count towards its

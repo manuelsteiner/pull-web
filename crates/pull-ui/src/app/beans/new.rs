@@ -46,6 +46,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </datalist>
                 </div>
+                crate::app::beans::aromatics_field(value: String::new())
                 <div class="field-row">
                     <div class="field">
                         <label for="dose_g">"Dose"</label>

@@ -24,6 +24,8 @@ pub struct BeanRow {
     pub bag_g: Option<i64>,
     pub url: Option<String>,
     pub note: String,
+    /// The flavour profile, notes joined with ", " (pull_domain::flavour).
+    pub aromatics: String,
     pub archived_at: Option<i64>,
     /// light, medium or dark (pull_domain::roast); None: not set.
     pub roast_level: Option<String>,
@@ -98,6 +100,8 @@ pub struct BeanInput {
     pub bag_g: Option<Option<i64>>,
     pub url: Option<Option<String>>,
     pub note: Option<String>,
+    /// Flavour notes, separated by commas; `Some("")` clears them.
+    pub aromatics: Option<String>,
     /// light, medium, dark; `Some(None)` clears it.
     pub roast_level: Option<Option<String>>,
     /// The bag's own window `(from, to)`; `Some(None)` goes back to the level's.
@@ -143,6 +147,9 @@ fn check_freeze(frozen: &str, thawed: Option<&str>) -> Result<()> {
 }
 
 fn validate(i: &BeanInput) -> Result<()> {
+    if let Some(a) = &i.aromatics {
+        pull_domain::flavour::normalize(a)?;
+    }
     if let Some(n) = &i.name
         && (n.trim().is_empty() || n.chars().count() > 80)
     {
@@ -347,8 +354,8 @@ impl Store {
         let id = pull_domain::new_id();
         let t = now();
         sqlx::query(
-            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to, frozen_on, thawed_on)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to, frozen_on, thawed_on, aromatics)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(name)
@@ -367,6 +374,7 @@ impl Store {
         .bind(i.rest_window.flatten().map(|w| w.1))
         .bind(i.freeze.clone().flatten().map(|f| f.0))
         .bind(i.freeze.clone().flatten().and_then(|f| f.1))
+        .bind(pull_domain::flavour::normalize(i.aromatics.as_deref().unwrap_or(""))?)
         .execute(&self.pool)
         .await?;
         self.change("bean", &id, "upsert", device).await?;
@@ -382,7 +390,7 @@ impl Store {
         };
         sqlx::query(
             "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?,
-               roast_level = ?, rest_from = ?, rest_to = ?, frozen_on = ?, thawed_on = ? WHERE id = ?",
+               roast_level = ?, rest_from = ?, rest_to = ?, frozen_on = ?, thawed_on = ?, aromatics = ? WHERE id = ?",
         )
         .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
         .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
@@ -399,6 +407,7 @@ impl Store {
         .bind(i.rest_window.map(|w| w.map(|w| w.1)).unwrap_or(cur.rest_to))
         .bind(match &i.freeze { Some(f) => f.as_ref().map(|f| f.0.clone()), None => cur.frozen_on })
         .bind(match &i.freeze { Some(f) => f.as_ref().and_then(|f| f.1.clone()), None => cur.thawed_on })
+        .bind(match &i.aromatics { Some(a) => pull_domain::flavour::normalize(a)?, None => cur.aromatics })
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -433,6 +442,7 @@ impl Store {
             bag_g: Some(b.row.bag_g),
             url: Some(b.row.url),
             note: Some(b.row.note),
+            aromatics: Some(b.row.aromatics),
             roast_level: Some(b.row.roast_level),
             rest_window: Some(b.row.rest_from.zip(b.row.rest_to)),
             // A new bag hasn't been in the freezer.

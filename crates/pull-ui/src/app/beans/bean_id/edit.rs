@@ -57,6 +57,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 for ro in &roasters { <option value=(&ro.name)></option> }
                             </datalist>
                         </div>
+                        crate::app::beans::aromatics_field(value: r.aromatics.clone())
                         <div class="field-row">
                             <div class="field">
                                 <label for="dose_g">"Dose"</label>

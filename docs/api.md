@@ -327,6 +327,7 @@ A bean as the phone sees it (made-up data):
   "bag_g": 250,
   "url": "https://example.com/hartume",
   "note": "",
+  "aromatics": ["Peach", "Jasmine", "Honey"],
   "archived_at": null,
   "created_at": 1795100000,
   "updated_at": 1795100400,
@@ -350,6 +351,14 @@ screens compare a shot with it, read from the cached bean list when the shot
 starts. A shot doesn't send `bean.changed`: refetch beans on `shot.created`,
 `shot.changed` (an edited duration or bag, a restore) and `shot.deleted`
 (see Events).
+**Added 12 Dec:** `aromatics` is the bag's flavour profile, the roaster's
+tasting notes in their order (`[]` when none). POST or PATCH a list of
+strings, or one string with commas between the notes; null or `[]` clears
+it. The server trims each note, collapses spaces, drops empty ones and
+repeats (case ignored), and splits entries at commas, so a note can't hold
+one. At most 12 notes of up to 40 characters each, else a 400. A rebuy
+copies it. Stored as Beanconqueror's `aromatics` text ("Peach, Jasmine,
+Honey").
 `roast_level` is `light`, `medium`, `dark` or null; PATCH it like the other
 fields. `rest_window` is the bag's own resting window `[from, to]` (days off
 roast, whole days, `0 <= from <= to <= 365`) or null; PATCH `[from, to]` to

@@ -100,6 +100,7 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         bag_g: field(b, "bag_g")?,
         url: field(b, "url")?,
         note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
+        aromatics: aromatics(b)?,
         roast_level: field(b, "roast_level")?,
         // The bag's own window `[from, to]`; null goes back to its level's.
         rest_window: field::<[i64; 2]>(b, "rest_window")?.map(|w| w.map(|[f, t]| (f, t))),
@@ -107,6 +108,22 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         // still in the freezer); null: never frozen.
         freeze: field::<FreezeBody>(b, "freeze")?.map(|f| f.map(|f| (f.from, f.until))),
     })
+}
+
+/// The flavour profile: a list of notes, or one text with commas between
+/// them; `null` or `[]` clears it.
+fn aromatics(b: &Map<String, Value>) -> Result<Option<String>, ApiError> {
+    match b.get("aromatics") {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(String::new())),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_str().ok_or_else(|| ApiError::bad("aromatics must be a list of strings")))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|v| Some(v.join(", "))),
+        Some(_) => Err(ApiError::bad("aromatics must be a list of strings")),
+    }
 }
 
 /// A bean with its photos and cutout details.

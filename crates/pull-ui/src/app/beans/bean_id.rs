@@ -280,6 +280,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let rebuy_title = format!("New bag of {}", r.name);
     // Just added from another bag (see `rebuy`): offer to take it back.
     let added_from = query_params::<AddedQuery>(cx)?.added.clone().filter(|_| b.shots == 0);
+    let flavours = pull_domain::flavour::notes(&r.aromatics);
     Ok(view! {
         <main id="main">
             <a class="back" href="/">icon(name: "back") "Beans"</a>
@@ -356,6 +357,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             if b.roaster_name.is_some() && !r.origin.is_empty() { " · " }
                             (&r.origin)
                         </div>
+                        if !flavours.is_empty() {
+                            <ul class="flavours" aria-label="Flavour profile">
+                                for f in &flavours { <li>(f)</li> }
+                            </ul>
+                        }
                         <div class="figures">
                             <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
                             <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>

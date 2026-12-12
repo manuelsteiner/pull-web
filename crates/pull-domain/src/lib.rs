@@ -6,6 +6,7 @@
 pub mod care;
 pub mod curve;
 pub mod firmware;
+pub mod flavour;
 pub mod id;
 pub mod lineup;
 pub mod roast;

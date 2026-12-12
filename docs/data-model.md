@@ -31,6 +31,7 @@ Mapping for the record:
 | Beanconqueror | PocketBase today | pull-web |
 |---|---|---|
 | bean `name`, `roaster`, `note`, `url` | same | `beans.name`, `beans.roaster_id`, `note`, `url` |
+| bean `aromatics` ("Flavour profile") | none | `beans.aromatics`, the same comma-separated text |
 | bean `roastingDate` | `roast_date` (datetime) | `beans.roast_date` (civil date `YYYY-MM-DD`) |
 | bean `weight` | `bag_g` | `beans.bag_g` |
 | bean `finished` | `archived` | `beans.archived_at` (null = in use) |
@@ -288,6 +289,8 @@ ALTER TABLE hubs ADD COLUMN battery_at INTEGER;
 -- 0029: a bag's time in the freezer; those days don't count towards its resting window.
 ALTER TABLE beans ADD COLUMN frozen_on TEXT;  -- YYYY-MM-DD
 ALTER TABLE beans ADD COLUMN thawed_on TEXT;  -- YYYY-MM-DD >= frozen_on; null with frozen_on: still frozen
+-- 0030: the flavour profile, Beanconqueror's `aromatics` (pull_domain::flavour).
+ALTER TABLE beans ADD COLUMN aromatics TEXT NOT NULL DEFAULT '';  -- "Raspberry, Dark Chocolate": ≤ 12 notes, each ≤ 40 characters
 -- 0011: La Marzocco cloud, for pre-brewing (api.md → Pre-brewing)
 ALTER TABLE machines ADD COLUMN lm_username TEXT;
 ALTER TABLE machines ADD COLUMN lm_password TEXT;  -- write-only, redacted in Debug

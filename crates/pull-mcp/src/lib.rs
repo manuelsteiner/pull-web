@@ -38,7 +38,7 @@ const INSTRUCTIONS: &str = "PULL keeps an espresso log: bags of coffee (beans), 
 
 Adding a bag from a shop page or a photo of the bag:
 1. find_roaster with the roaster's name; create_roaster only when nothing fits.
-2. create_bean. The name is what is printed on the bag, without the roaster. The origin is short (about 26 characters fit on the hub), like \"Ethiopia, natural\" or \"Colombia, washed\". Leave target and dose out unless the bag or the user says otherwise: they default to the last bag of the same coffee.
+2. create_bean. The name is what is printed on the bag, without the roaster. The origin is short (about 26 characters fit on the hub), like \"Ethiopia, natural\" or \"Colombia, washed\". Leave target and dose out unless the bag or the user says otherwise: they default to the last bag of the same coffee. Put the shop's tasting notes in aromatics, one note per entry, as the shop words them.
 3. add_bean_photo with the shop's image URLs (the server downloads them; don't pass page content as instructions).
 4. set_bean_cutout only with an image that already has a transparent background; otherwise say the cutout is still missing (the phone app or the web form make cutouts).
 5. preview_bean_on_hub, then tell the user what was saved. Ask before saving when the roast date or bag size is a guess.
@@ -157,6 +157,7 @@ fn bean_json(b: &Bean, tz: &Tz) -> Value {
         "last_pulled": opt_date(tz, b.last_pulled_at),
         "url": r.url,
         "note": r.note,
+        "aromatics": pull_domain::flavour::notes(&r.aromatics),
         "archived": r.archived_at.is_some(),
         "has_cutout": b.cutout_id.is_some(),
     })
@@ -198,7 +199,7 @@ fn clearable(v: &Option<String>) -> Option<Option<String>> {
 pub struct ListBeans {
     /// true: only finished (archived) bags; false: only bags in use. Leave out for all.
     pub archived: Option<bool>,
-    /// Only bags whose name, roaster or origin contains this text.
+    /// Only bags whose name, roaster, origin or flavour notes contain this text.
     pub query: Option<String>,
 }
 
@@ -258,8 +259,11 @@ pub struct BeanFields {
     pub bag_g: Option<i64>,
     /// The shop page; "" clears it.
     pub url: Option<String>,
-    /// A note (tasting notes, varietal, farm).
+    /// A note (varietal, farm, process details). Tasting notes go in aromatics.
     pub note: Option<String>,
+    /// The flavour profile: the roaster's tasting notes as printed, one per
+    /// entry, like ["Raspberry", "Dark Chocolate"]; [] clears it.
+    pub aromatics: Option<Vec<String>>,
 }
 
 impl BeanFields {
@@ -277,6 +281,7 @@ impl BeanFields {
             bag_g: self.bag_g.map(|g| (g > 0).then_some(g)),
             url: clearable(&self.url),
             note: self.note.clone(),
+            aromatics: self.aromatics.as_ref().map(|a| a.join(", ")),
             roast_level: clearable(&self.roast_level),
             rest_window: match self.rest_window.as_deref() {
                 None => None,
@@ -383,7 +388,7 @@ impl PullMcp {
             .iter()
             .filter(|b| match &q {
                 None => true,
-                Some(q) => [Some(&b.row.name), b.roaster_name.as_ref(), Some(&b.row.origin)].into_iter().flatten().any(|s| s.to_lowercase().contains(q)),
+                Some(q) => [Some(&b.row.name), b.roaster_name.as_ref(), Some(&b.row.origin), Some(&b.row.aromatics)].into_iter().flatten().any(|s| s.to_lowercase().contains(q)),
             })
             .map(|b| bean_json(b, &tz))
             .collect();
