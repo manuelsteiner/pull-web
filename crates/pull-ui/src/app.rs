@@ -212,11 +212,11 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                     }
                 </form>
             </template>
-            // A bag not started yet stands out at a glance: the phone's row
-            // has it in its top-right corner, the gallery card over the
-            // art's top-left corner.
+            // A bag not started yet stands out at a glance: "New" in the
+            // phone row's top-right corner, "New bag" over the gallery
+            // card's art.
             if is_new {
-                <span class="new-pill">"New bag"</span>
+                <span class="new-pill">"New"<span class="wide-only">" bag"</span></span>
             }
             <span class="thumb" style=(format!("view-transition-name: bag-{}", b.row.id))>
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {

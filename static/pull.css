@@ -317,10 +317,11 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item.bean .thumb img { position: absolute; inset: 0; }
 /* "New bag" (no shots yet): the row's top-right corner on the phone, above
    the grams; the name leaves it room. */
-.row-item .new-pill { position: absolute; top: 7px; right: 12px; z-index: 1; padding: 2px 7px; border-radius: 999px;
+.row-item .new-pill { position: absolute; top: 7px; right: 16px; z-index: 1; padding: 2px 7px; border-radius: 999px;
                       font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap; color: var(--text);
                       background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
-.row-item.is-new .l1 { padding-right: 40px; }
+.row-item.is-new .l1 { padding-right: 12px; }
+.row-item .new-pill .wide-only { display: none; }
 /* With a mouse there's no touch target to meet: rows sit a little tighter. */
 @media (min-width: 600px) and (hover: hover) and (pointer: fine) { .row-item { padding-top: 8px; padding-bottom: 8px; } }
 /* From tablet width up the same rows become small cards side by side: the
@@ -349,6 +350,7 @@ list card steps back to a plain grid and each row carries the surface. */
   .list-card.beans .row-item .thumb .drop { width: 30px; height: 34px; }
   .list-card.beans .row-item .new-pill { left: 8px; top: 8px; right: auto; padding: 4px 9px; font-size: var(--fs-tag); }
   .list-card.beans .row-item.is-new .l1 { padding-right: 0; }
+  .list-card.beans .row-item .new-pill .wide-only { display: inline; }
   .list-card.beans .row-item .l1 { grid-area: name; padding-left: 12px; }
   .list-card.beans .row-item .end { grid-area: end; align-self: baseline; padding: 0 12px 0 8px; }
   .list-card.beans .row-item .l2 { grid-area: l2; padding: 3px 12px 0; }
