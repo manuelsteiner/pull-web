@@ -212,6 +212,12 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                 </form>
             </template>
             <span class="thumb" style=(format!("view-transition-name: bag-{}", b.row.id))>
+                // Over the artwork, so a bag not started yet stands out at a
+                // glance: the top-left corner on the gallery cards, the
+                // bottom edge of the small art on the phone's rows.
+                if b.shots == 0 && b.row.archived_at.is_none() {
+                    <span class="new-pill">"New"<span class="wide-only">" bag"</span></span>
+                }
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
                     <img class="cutout" src=(file_url(id, sha, "hub")) srcset=(format!("{} 132w, {} 1600w", file_url(id, sha, "hub"), file_url(id, sha, "large"))) sizes="(min-width: 600px) 280px, 52px" alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {

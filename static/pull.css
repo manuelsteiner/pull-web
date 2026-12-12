@@ -311,6 +311,14 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .end { flex: none; align-self: center; font-size: var(--fs-secondary); color: var(--muted); }
 .row-item .end.rating { font-size: var(--fs-label); color: var(--crema); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
+/* "New bag" over a bag's art (no shots yet). The thumb lets it hang over
+   its edge; its images keep the rounded corners themselves. */
+.row-item.bean .thumb { position: relative; overflow: visible; }
+.row-item.bean .thumb img { border-radius: inherit; }
+.row-item .new-pill { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); z-index: 1; padding: 2px 6px; border-radius: 999px;
+                      font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap; color: var(--text);
+                      background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+.row-item .new-pill .wide-only { display: none; }
 /* With a mouse there's no touch target to meet: rows sit a little tighter. */
 @media (min-width: 600px) and (hover: hover) and (pointer: fine) { .row-item { padding-top: 8px; padding-bottom: 8px; } }
 /* From tablet width up the same rows become small cards side by side: the
@@ -337,6 +345,8 @@ list card steps back to a plain grid and each row carries the surface. */
   .list-card.beans .row-item .thumb:has(img.cutout) { background: none; }
   .list-card.beans .row-item .thumb img.cutout { padding: 12%; }
   .list-card.beans .row-item .thumb .drop { width: 30px; height: 34px; }
+  .list-card.beans .row-item .new-pill { left: 8px; top: 8px; bottom: auto; transform: none; padding: 4px 9px; font-size: var(--fs-tag); }
+  .list-card.beans .row-item .new-pill .wide-only { display: inline; }
   .list-card.beans .row-item .l1 { grid-area: name; padding-left: 12px; }
   .list-card.beans .row-item .end { grid-area: end; align-self: baseline; padding: 0 12px 0 8px; }
   .list-card.beans .row-item .l2 { grid-area: l2; padding: 3px 12px 0; }
