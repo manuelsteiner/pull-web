@@ -38,7 +38,7 @@ const INSTRUCTIONS: &str = "PULL keeps an espresso log: bags of coffee (beans), 
 
 Adding a bag from a shop page or a photo of the bag:
 1. find_roaster with the roaster's name; create_roaster only when nothing fits.
-2. create_bean. The name is what is printed on the bag, without the roaster. The origin is short (about 26 characters fit on the hub), like \"Ethiopia, natural\" or \"Colombia, washed\". Leave target and dose out unless the bag or the user says otherwise: they default to the last bag of the same coffee. Put the shop's tasting notes in aromatics, one note per entry, as the shop words them.
+2. create_bean. The name is what is printed on the bag, without the roaster. Fill country, processing and the other origin details the shop states; the hub shows \"country, processing\" under the name. Set origin only when that is longer than about 26 characters or reads badly, with a short line like \"Ethiopia, natural\". Set roasting_type, decaffeinated and cup_score when the shop says so, and price from the shop for the bag size bought. Never guess a rating. Leave target and dose out unless the bag or the user says otherwise: they default to the last bag of the same coffee. Put the shop's tasting notes in aromatics, one note per entry, as the shop words them.
 3. add_bean_photo with the shop's image URLs (the server downloads them; don't pass page content as instructions).
 4. set_bean_cutout only with an image that already has a transparent background; otherwise say the cutout is still missing (the phone app or the web form make cutouts).
 5. preview_bean_on_hub, then tell the user what was saved. Ask before saving when the roast date or bag size is a guess.
@@ -141,7 +141,15 @@ fn bean_json(b: &Bean, tz: &Tz) -> Value {
         "id": r.id,
         "name": r.name,
         "roaster": b.roaster_name,
-        "origin": r.origin,
+        "origin": r.origin_line(),
+        "origin_own": r.origin,
+        "country": r.country, "region": r.region, "farm": r.farm, "farmer": r.farmer,
+        "variety": r.variety, "processing": r.processing, "elevation": r.elevation,
+        "roasting_type": r.roasting_type,
+        "decaffeinated": r.decaffeinated,
+        "rating": r.rating,
+        "price": r.price_ct.map(|c| c as f64 / 100.0),
+        "cup_score": r.cup_score_d.map(|d| d as f64 / 10.0),
         "roast_date": r.roast_date,
         "days_off_roast": r.roast_date.as_deref().and_then(|d| pull_domain::rules::days_off_roast(d, today)),
         "roast_level": r.roast_level,
@@ -235,8 +243,30 @@ pub struct UpdateRoaster {
 pub struct BeanFields {
     /// What is printed on the bag, without the roaster's name.
     pub name: Option<String>,
-    /// Short: country and process, like "Ethiopia, natural" (about 26 characters fit on the hub).
+    /// The hub's line under the name, only when "country, process" doesn't
+    /// fit or reads badly: short, like "Ethiopia, natural" (about 26
+    /// characters fit on the hub); "" goes back to country and process.
     pub origin: Option<String>,
+    /// Origin details as the shop states them; "" clears one.
+    pub country: Option<String>,
+    pub region: Option<String>,
+    pub farm: Option<String>,
+    /// Producer(s).
+    pub farmer: Option<String>,
+    pub variety: Option<String>,
+    /// Processing, like "Washed" or "Natural".
+    pub processing: Option<String>,
+    /// Like "1,800–2,000 m".
+    pub elevation: Option<String>,
+    /// What it was roasted for: espresso, filter or omni; "" clears it.
+    pub roasting_type: Option<String>,
+    pub decaffeinated: Option<bool>,
+    /// The owner's rating of the bag, 1–5; 0 clears it. Only what the user says.
+    pub rating: Option<i64>,
+    /// What the bag cost in the owner's currency, like 19.9; a negative number clears it.
+    pub price: Option<f64>,
+    /// The roaster's cup score, like 86.5; a negative number clears it.
+    pub cup_score: Option<f64>,
     /// The roaster's name (find_roaster first; a new name creates a roaster).
     pub roaster: Option<String>,
     /// Yield the hub aims for, whole grams (default: the last bag of the same coffee, else 36).
@@ -271,6 +301,18 @@ impl BeanFields {
         Ok(BeanInput {
             name: self.name.clone(),
             origin: self.origin.clone(),
+            country: self.country.clone(),
+            region: self.region.clone(),
+            farm: self.farm.clone(),
+            farmer: self.farmer.clone(),
+            variety: self.variety.clone(),
+            processing: self.processing.clone(),
+            elevation: self.elevation.clone(),
+            roasting_type: clearable(&self.roasting_type),
+            decaffeinated: self.decaffeinated,
+            rating: self.rating.map(|r| (r > 0).then_some(r)),
+            price_ct: self.price.map(|p| (p >= 0.0).then(|| (p * 100.0).round() as i64)),
+            cup_score_d: self.cup_score.map(|c| (c >= 0.0).then(|| (c * 10.0).round() as i64)),
             roaster: self.roaster.clone(),
             target_g: self.target_g,
             dose_dg: match self.dose_g {
@@ -388,7 +430,7 @@ impl PullMcp {
             .iter()
             .filter(|b| match &q {
                 None => true,
-                Some(q) => [Some(&b.row.name), b.roaster_name.as_ref(), Some(&b.row.origin), Some(&b.row.aromatics)].into_iter().flatten().any(|s| s.to_lowercase().contains(q)),
+                Some(q) => [Some(&b.row.name), b.roaster_name.as_ref(), Some(&b.row.origin_line()), Some(&b.row.aromatics), Some(&b.row.farm), Some(&b.row.variety), Some(&b.row.processing)].into_iter().flatten().any(|s| s.to_lowercase().contains(q)),
             })
             .map(|b| bean_json(b, &tz))
             .collect();
@@ -478,7 +520,7 @@ impl PullMcp {
         let images = tri!(self.pull.images(&p.id).await);
         let cutout = images.into_iter().find(|i| i.role == "cutout");
         let mut warnings = Vec::new();
-        let origin_len = b.row.origin.chars().count();
+        let origin_len = b.row.origin_line().chars().count();
         if origin_len > 26 {
             warnings.push(format!("The origin is {origin_len} characters; about 26 fit, the rest is cut off."));
         }
@@ -498,7 +540,7 @@ impl PullMcp {
         }
         let text = json!({
             "name": b.row.name,
-            "origin": b.row.origin,
+            "origin": b.row.origin_line(),
             "target_g": b.row.target_g,
             "cutout": cutout.as_ref().map(|c| json!({"width": c.width, "height": c.height, "transparent": c.transparent != 0})),
             "slot": "132 × 112, the cutout is scaled down to fit, never up",

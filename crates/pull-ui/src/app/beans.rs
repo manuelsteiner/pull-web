@@ -28,6 +28,32 @@ pub struct BeanForm {
     #[serde(default)]
     pub aromatics: String,
     #[serde(default)]
+    pub country: String,
+    #[serde(default)]
+    pub region: String,
+    #[serde(default)]
+    pub farm: String,
+    #[serde(default)]
+    pub farmer: String,
+    #[serde(default)]
+    pub variety: String,
+    #[serde(default)]
+    pub processing: String,
+    #[serde(default)]
+    pub elevation: String,
+    #[serde(default)]
+    pub roasting_type: String,
+    /// The Decaf box: "1" when ticked, missing otherwise.
+    #[serde(default)]
+    pub decaffeinated: String,
+    /// "0" or missing: not rated.
+    #[serde(default)]
+    pub rating: String,
+    #[serde(default)]
+    pub price: String,
+    #[serde(default)]
+    pub cup_score: String,
+    #[serde(default)]
     pub roast_level: String,
     #[serde(default)]
     pub rest_from: String,
@@ -102,6 +128,18 @@ impl BeanForm {
             url: Some(opt(&self.url)),
             note: Some(self.note.trim().to_owned()),
             aromatics: Some(self.aromatics.clone()),
+            country: Some(self.country.trim().to_owned()),
+            region: Some(self.region.trim().to_owned()),
+            farm: Some(self.farm.trim().to_owned()),
+            farmer: Some(self.farmer.trim().to_owned()),
+            variety: Some(self.variety.trim().to_owned()),
+            processing: Some(self.processing.trim().to_owned()),
+            elevation: Some(self.elevation.trim().to_owned()),
+            roasting_type: Some(opt(&self.roasting_type)),
+            decaffeinated: Some(self.decaffeinated == "1"),
+            rating: Some(self.rating.trim().parse::<i64>().ok().filter(|r| *r > 0)),
+            price_ct: Some(pull_domain::bean::parse_cents(&self.price).map_err(|e| e.0)?),
+            cup_score_d: Some(pull_domain::bean::parse_tenths(&self.cup_score).map_err(|e| e.0)?),
             roast_level: Some(opt(&self.roast_level)),
             rest_window: Some(self.rest_window()?),
             freeze: Some(self.freeze()?),
@@ -117,6 +155,99 @@ pub async fn aromatics_field(cx: &topcoat::context::Cx, value: String) -> topcoa
             <label for="aromatics">"Flavour profile"</label>
             <input id="aromatics" name="aromatics" maxlength="600" autocapitalize="words" value=(&value) placeholder="Raspberry, Dark Chocolate, Panela">
             <span class="help">"The roaster's tasting notes, separated by commas."</span>
+        </div>
+    })
+}
+
+/// Where the coffee comes from, and the short line under the name that
+/// falls back to "country, process" (pull.js keeps the hub preview and the
+/// line's placeholder in step).
+#[topcoat::view::component]
+pub async fn origin_fields(cx: &topcoat::context::Cx, row: Option<pull_store::BeanRow>) -> topcoat::Result<impl topcoat::view::View> {
+    let v = |k: &str| row.as_ref().map(|r| r.detail(k).to_owned()).unwrap_or_default();
+    let own = row.as_ref().map(|r| r.origin.clone()).unwrap_or_default();
+    let auto = row.as_ref().map(|r| pull_domain::bean::origin_line("", &r.country, &r.processing)).filter(|a| !a.is_empty());
+    let (country, region, farm, farmer, variety, processing, elevation) = (v("country"), v("region"), v("farm"), v("farmer"), v("variety"), v("processing"), v("elevation"));
+    Ok(topcoat::view::view! {
+        <div class="field-row two stack-phone">
+            <div class="field">
+                <label for="country">"Country"</label>
+                <input id="country" name="country" maxlength="80" value=(&country) placeholder="Ethiopia" data-origin-part="">
+            </div>
+            <div class="field">
+                <label for="region">"Region"</label>
+                <input id="region" name="region" maxlength="80" value=(&region) placeholder="Guji">
+            </div>
+        </div>
+        <div class="field-row two stack-phone">
+            <div class="field">
+                <label for="farm">"Farm"</label>
+                <input id="farm" name="farm" maxlength="80" value=(&farm)>
+            </div>
+            <div class="field">
+                <label for="farmer">"Producer"</label>
+                <input id="farmer" name="farmer" maxlength="120" value=(&farmer)>
+            </div>
+        </div>
+        <div class="field-row two stack-phone">
+            <div class="field">
+                <label for="variety">"Variety"</label>
+                <input id="variety" name="variety" maxlength="80" value=(&variety) placeholder="Heirloom">
+            </div>
+            <div class="field">
+                <label for="processing">"Process"</label>
+                <input id="processing" name="processing" maxlength="80" value=(&processing) placeholder="Natural" data-origin-part="">
+            </div>
+        </div>
+        <div class="field-row two stack-phone">
+            <div class="field">
+                <label for="elevation">"Elevation"</label>
+                <input id="elevation" name="elevation" maxlength="40" value=(&elevation) placeholder="1,900–2,100 m">
+            </div>
+            <div class="field">
+                <label for="origin">"Origin line"</label>
+                <input id="origin" name="origin" maxlength="120" value=(&own) placeholder=(auto.clone().unwrap_or_else(|| "Ethiopia, natural".into())) data-preview="origin">
+            </div>
+        </div>
+        <span class="help">"The origin line sits under the name, on the hub too (about 26 characters fit). Left empty, it's country and process."</span>
+    })
+}
+
+/// What the bag was roasted for, and whether it's decaf.
+#[topcoat::view::component]
+pub async fn roast_type_field(cx: &topcoat::context::Cx, current: Option<String>, decaf: bool) -> topcoat::Result<impl topcoat::view::View> {
+    Ok(topcoat::view::view! {
+        <div class="field-row two">
+            <div class="field">
+                <label for="roasting_type">"Roast type"</label>
+                <select id="roasting_type" name="roasting_type">
+                    <option value="" selected=(current.is_none())>"Not set"</option>
+                    for (k, l) in pull_domain::bean::ROASTING_TYPES {
+                        <option value=(k) selected=(current.as_deref() == Some(k))>(l)</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <span class="label">"Caffeine"</span>
+                <label class="check field-check"><input type="checkbox" name="decaffeinated" value="1" checked=(decaf)> "Decaf"</label>
+            </div>
+        </div>
+    })
+}
+
+/// What the bag cost and the roaster's cup score.
+#[topcoat::view::component]
+pub async fn price_field(cx: &topcoat::context::Cx, price_ct: Option<i64>, cup_score_d: Option<i64>) -> topcoat::Result<impl topcoat::view::View> {
+    Ok(topcoat::view::view! {
+        <div class="field-row two">
+            <div class="field">
+                <label for="price">"Price"</label>
+                <div class="with-unit"><input id="price" name="price" inputmode="decimal" value=(price_ct.map(pull_domain::bean::cents).unwrap_or_default()) placeholder="19.90"><span class="u">"€"</span></div>
+            </div>
+            <div class="field">
+                <label for="cup_score">"Cup score"</label>
+                <div class="with-unit"><input id="cup_score" name="cup_score" inputmode="decimal" value=(cup_score_d.map(pull_domain::bean::score).unwrap_or_default()) placeholder="86"><span class="u">"points"</span></div>
+            </div>
         </div>
     })
 }

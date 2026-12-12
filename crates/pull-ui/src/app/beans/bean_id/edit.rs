@@ -46,11 +46,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <span class="help">"What's on the bag, without the roaster."</span>
                         </div>
                         <div class="field">
-                            <label for="origin">"Origin"</label>
-                            <input id="origin" name="origin" maxlength="120" value=(&r.origin) data-preview="origin">
-                            <span class="help">"Country and process, kept short."</span>
-                        </div>
-                        <div class="field">
                             <label for="roaster">"Roaster"</label>
                             <input id="roaster" name="roaster" list="roasters" maxlength="80" value=(b.roaster_name.clone().unwrap_or_default())>
                             <datalist id="roasters">
@@ -58,6 +53,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </datalist>
                         </div>
                         crate::app::beans::aromatics_field(value: r.aromatics.clone())
+                        crate::app::beans::origin_fields(row: Some(r.clone()))
                         <div class="field-row">
                             <div class="field">
                                 <label for="dose_g">"Dose"</label>
@@ -78,12 +74,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 <div class="with-unit"><input id="bag_g" name="bag_g" inputmode="numeric" value=(r.bag_g.map(|v| v.to_string()).unwrap_or_default())><span class="u">"g"</span></div>
                             </div>
                         </div>
-                        crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin, r.note)) } else { None }, own: r.rest_from.zip(r.rest_to), windows: windows.clone())
+                        crate::app::beans::roast_field(current: r.roast_level.clone(), hint: if r.roast_level.is_none() { pull_domain::roast::suggest_level(&format!("{} {} {}", r.name, r.origin_line(), r.note)) } else { None }, own: r.rest_from.zip(r.rest_to), windows: windows.clone())
+                        crate::app::beans::roast_type_field(current: r.roasting_type.clone(), decaf: r.decaffeinated)
                         crate::app::beans::freeze_field(frozen_on: r.frozen_on.clone(), thawed_on: r.thawed_on.clone())
                         <div class="field">
                             <label for="url">"Shop page"</label>
                             <input id="url" name="url" type="url" value=(r.url.clone().unwrap_or_default())>
                         </div>
+                        crate::app::beans::price_field(price_ct: r.price_ct, cup_score_d: r.cup_score_d)
+                        crate::ui::rating_input(rating: r.rating.unwrap_or(0))
                         <div class="field">
                             <label for="note">"Note"</label>
                             <textarea id="note" name="note" maxlength="2000">(&r.note)</textarea>
@@ -143,7 +142,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
                         </form>
                         }
-                        hub_preview(name: r.name.clone(), origin: r.origin.clone(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
+                        hub_preview(name: r.name.clone(), origin: r.origin_line(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
                     </section>
                     <section class="card">
                         <div class="section-head"><h2>"Photos"</h2></div>

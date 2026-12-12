@@ -316,6 +316,19 @@ A bean as the phone sees it (made-up data):
   "id": "h7a2kq9x0m3b5c1",
   "name": "Hartume",
   "origin": "Ethiopia, natural",
+  "origin_own": "",
+  "country": "Ethiopia",
+  "region": "Guji",
+  "farm": "",
+  "farmer": "",
+  "variety": "Heirloom",
+  "processing": "natural",
+  "elevation": "1,900–2,100 m",
+  "roasting_type": "omni",
+  "decaffeinated": false,
+  "rating": 4,
+  "price": 14.9,
+  "cup_score": 86.5,
   "roaster": {"id": "r1x…", "name": "Example Roasters"},
   "target_g": 40,
   "dose_dg": 180,
@@ -351,6 +364,23 @@ screens compare a shot with it, read from the cached bean list when the shot
 starts. A shot doesn't send `bean.changed`: refetch beans on `shot.created`,
 `shot.changed` (an edited duration or bag, a restore) and `shot.deleted`
 (see Events).
+**Added 12 Dec, details (Beanconqueror's names where they overlap):**
+`origin` is the line to show under the name (the hub's second line): the
+bag's own `origin_own`, else `country` and `processing` joined with ", ".
+PATCH `origin` to set the bag's own line, `""` to follow country and process
+again (the response's `origin_own` is what is stored; an editor shows that,
+with `origin` as the placeholder). Existing "Country, process" lines were
+moved into the two fields on 12 Dec, so `origin` reads as before.
+`country`, `region`, `farm`, `farmer` (producer), `variety`, `processing`
+and `elevation` are text, `""` when unknown (80 characters, `farmer` 120,
+`elevation` 40); PATCH `""` or null clears one. `roasting_type` is
+`espresso`, `filter`, `omni` or null. `decaffeinated` is a boolean.
+`rating` is the owner's rating of the bag, whole drops 1–5 like a shot's, or
+null. `price` is what the bag cost in the owner's currency (the web shows €),
+two decimals, or null; `cup_score` the roaster's score, one decimal, 0–100,
+or null. A rebuy copies everything but `rating`. `/hub/state` beans carry
+the same `origin` line and `decaffeinated`.
+
 **Added 12 Dec:** `aromatics` is the bag's flavour profile, the roaster's
 tasting notes in their order (`[]` when none). POST or PATCH a list of
 strings, or one string with commas between the notes; null or `[]` clears

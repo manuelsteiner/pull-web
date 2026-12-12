@@ -296,7 +296,13 @@ pub fn bean_json(b: &Bean) -> Value {
         _ => Value::Null,
     };
     json!({
-        "id": r.id, "name": r.name, "origin": r.origin,
+        // `origin` is the line to show (the bag's own, else country and
+        // process); `origin_own` the bag's own, "" when it follows.
+        "id": r.id, "name": r.name, "origin": r.origin_line(), "origin_own": r.origin,
+        "country": r.country, "region": r.region, "farm": r.farm, "farmer": r.farmer,
+        "variety": r.variety, "processing": r.processing, "elevation": r.elevation,
+        "roasting_type": r.roasting_type, "decaffeinated": r.decaffeinated, "rating": r.rating,
+        "price": r.price_ct.map(|c| c as f64 / 100.0), "cup_score": r.cup_score_d.map(|d| d as f64 / 10.0),
         "roaster": b.roaster_name.as_ref().map(|n| json!({ "id": r.roaster_id, "name": n })),
         "target_g": r.target_g, "dose_dg": r.dose_dg, "roast_date": r.roast_date, "bag_g": r.bag_g,
         "roast_level": r.roast_level,

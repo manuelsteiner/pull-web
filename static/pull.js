@@ -504,10 +504,27 @@
 
   // ---- Hub preview follows the form; "Play" runs the bag morph ----
   document.querySelectorAll("[data-preview]").forEach(function (inp) {
+    if (inp.dataset.preview === "origin") return;
     inp.addEventListener("input", function () {
       document.querySelectorAll('[data-preview-out="' + inp.dataset.preview + '"]').forEach(function (o) { o.textContent = inp.value; });
     });
   });
+  // The origin line: the bag's own, else country and process (as
+  // pull_domain::bean::origin_line); the field's placeholder shows the fallback.
+  (function () {
+    var own = document.querySelector('[data-preview="origin"]');
+    if (!own) return;
+    var parts = document.querySelectorAll("[data-origin-part]");
+    function update() {
+      var auto = Array.prototype.map.call(parts, function (p) { return p.value.trim(); }).filter(Boolean).join(", ");
+      if (own.dataset.placeholder === undefined) own.dataset.placeholder = own.placeholder;
+      own.placeholder = auto || own.dataset.placeholder;
+      var line = own.value.trim() || auto;
+      document.querySelectorAll('[data-preview-out="origin"]').forEach(function (o) { o.textContent = line; });
+    }
+    own.addEventListener("input", update);
+    parts.forEach(function (p) { p.addEventListener("input", update); });
+  })();
   document.querySelectorAll("[data-play]").forEach(function (b) {
     b.addEventListener("click", function () {
       document.querySelectorAll(".hub-screen").forEach(function (s) { s.classList.remove("play"); void s.offsetWidth; s.classList.add("play"); });

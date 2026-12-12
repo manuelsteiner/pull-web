@@ -26,6 +26,23 @@ pub struct BeanRow {
     pub note: String,
     /// The flavour profile, notes joined with ", " (pull_domain::flavour).
     pub aromatics: String,
+    /// Origin details (pull_domain::bean::DETAILS); "" when unknown.
+    pub country: String,
+    pub region: String,
+    pub farm: String,
+    pub farmer: String,
+    pub variety: String,
+    pub processing: String,
+    pub elevation: String,
+    /// espresso, filter or omni; None: not stated.
+    pub roasting_type: Option<String>,
+    pub decaffeinated: bool,
+    /// The owner's rating of the bag, 1–5 drops.
+    pub rating: Option<i64>,
+    /// What the bag cost, in cents.
+    pub price_ct: Option<i64>,
+    /// The roaster's cup score, in tenths of a point.
+    pub cup_score_d: Option<i64>,
     pub archived_at: Option<i64>,
     /// light, medium or dark (pull_domain::roast); None: not set.
     pub roast_level: Option<String>,
@@ -60,6 +77,32 @@ pub struct Bean {
     /// without either. Filled after loading.
     #[sqlx(skip)]
     pub rest_window: Option<pull_domain::roast::RestWindow>,
+}
+
+impl BeanRow {
+    /// The short line under the name: its own (`origin`), else country
+    /// and process.
+    pub fn origin_line(&self) -> String {
+        pull_domain::bean::origin_line(&self.origin, &self.country, &self.processing)
+    }
+
+    /// Origin details that are set, as (label, value), in form order.
+    pub fn details(&self) -> Vec<(&'static str, &str)> {
+        pull_domain::bean::DETAILS.iter().map(|(k, l, _)| (*l, self.detail(k))).filter(|(_, v)| !v.is_empty()).collect()
+    }
+
+    pub fn detail(&self, field: &str) -> &str {
+        match field {
+            "country" => &self.country,
+            "region" => &self.region,
+            "farm" => &self.farm,
+            "farmer" => &self.farmer,
+            "variety" => &self.variety,
+            "processing" => &self.processing,
+            "elevation" => &self.elevation,
+            _ => "",
+        }
+    }
 }
 
 impl Bean {
@@ -102,12 +145,42 @@ pub struct BeanInput {
     pub note: Option<String>,
     /// Flavour notes, separated by commas; `Some("")` clears them.
     pub aromatics: Option<String>,
+    /// Origin details; `Some("")` clears one.
+    pub country: Option<String>,
+    pub region: Option<String>,
+    pub farm: Option<String>,
+    pub farmer: Option<String>,
+    pub variety: Option<String>,
+    pub processing: Option<String>,
+    pub elevation: Option<String>,
+    /// espresso, filter, omni; `Some(None)` clears it.
+    pub roasting_type: Option<Option<String>>,
+    pub decaffeinated: Option<bool>,
+    /// 1–5; `Some(None)` clears it.
+    pub rating: Option<Option<i64>>,
+    pub price_ct: Option<Option<i64>>,
+    pub cup_score_d: Option<Option<i64>>,
     /// light, medium, dark; `Some(None)` clears it.
     pub roast_level: Option<Option<String>>,
     /// The bag's own window `(from, to)`; `Some(None)` goes back to the level's.
     pub rest_window: Option<Option<(i64, i64)>>,
     /// Frozen on, thawed on (None: still frozen); `Some(None)` clears it.
     pub freeze: Option<Option<(String, Option<String>)>>,
+}
+
+impl BeanInput {
+    /// The origin details as (field, value).
+    fn details(&self) -> [(&'static str, &Option<String>); 7] {
+        [
+            ("country", &self.country),
+            ("region", &self.region),
+            ("farm", &self.farm),
+            ("farmer", &self.farmer),
+            ("variety", &self.variety),
+            ("processing", &self.processing),
+            ("elevation", &self.elevation),
+        ]
+    }
 }
 
 const BEAN_SELECT: &str = "
@@ -149,6 +222,25 @@ fn check_freeze(frozen: &str, thawed: Option<&str>) -> Result<()> {
 fn validate(i: &BeanInput) -> Result<()> {
     if let Some(a) = &i.aromatics {
         pull_domain::flavour::normalize(a)?;
+    }
+    for (k, v) in i.details() {
+        if let Some(v) = v {
+            pull_domain::bean::check_detail(k, v.trim())?;
+        }
+    }
+    if let Some(Some(t)) = &i.roasting_type
+        && !pull_domain::bean::is_roasting_type(t)
+    {
+        return Err(Invalid::new("roast type must be espresso, filter or omni").into());
+    }
+    if let Some(Some(r)) = i.rating {
+        pull_domain::bean::check_rating(r)?;
+    }
+    if let Some(Some(p)) = i.price_ct {
+        pull_domain::bean::check_price(p)?;
+    }
+    if let Some(Some(c)) = i.cup_score_d {
+        pull_domain::bean::check_cup_score(c)?;
     }
     if let Some(n) = &i.name
         && (n.trim().is_empty() || n.chars().count() > 80)
@@ -354,8 +446,9 @@ impl Store {
         let id = pull_domain::new_id();
         let t = now();
         sqlx::query(
-            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to, frozen_on, thawed_on, aromatics)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO beans (id, name, origin, roaster_id, target_g, dose_dg, roast_date, bag_g, url, note, created_at, updated_at, roast_level, rest_from, rest_to, frozen_on, thawed_on, aromatics,
+               country, region, farm, farmer, variety, processing, elevation, roasting_type, decaffeinated, rating, price_ct, cup_score_d)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(name)
@@ -375,6 +468,18 @@ impl Store {
         .bind(i.freeze.clone().flatten().map(|f| f.0))
         .bind(i.freeze.clone().flatten().and_then(|f| f.1))
         .bind(pull_domain::flavour::normalize(i.aromatics.as_deref().unwrap_or(""))?)
+        .bind(i.country.as_deref().unwrap_or("").trim())
+        .bind(i.region.as_deref().unwrap_or("").trim())
+        .bind(i.farm.as_deref().unwrap_or("").trim())
+        .bind(i.farmer.as_deref().unwrap_or("").trim())
+        .bind(i.variety.as_deref().unwrap_or("").trim())
+        .bind(i.processing.as_deref().unwrap_or("").trim())
+        .bind(i.elevation.as_deref().unwrap_or("").trim())
+        .bind(i.roasting_type.clone().flatten())
+        .bind(i.decaffeinated.unwrap_or(false))
+        .bind(i.rating.flatten())
+        .bind(i.price_ct.flatten())
+        .bind(i.cup_score_d.flatten())
         .execute(&self.pool)
         .await?;
         self.change("bean", &id, "upsert", device).await?;
@@ -390,7 +495,9 @@ impl Store {
         };
         sqlx::query(
             "UPDATE beans SET name = ?, origin = ?, roaster_id = ?, target_g = ?, dose_dg = ?, roast_date = ?, bag_g = ?, url = ?, note = ?, updated_at = ?,
-               roast_level = ?, rest_from = ?, rest_to = ?, frozen_on = ?, thawed_on = ?, aromatics = ? WHERE id = ?",
+               roast_level = ?, rest_from = ?, rest_to = ?, frozen_on = ?, thawed_on = ?, aromatics = ?,
+               country = ?, region = ?, farm = ?, farmer = ?, variety = ?, processing = ?, elevation = ?,
+               roasting_type = ?, decaffeinated = ?, rating = ?, price_ct = ?, cup_score_d = ? WHERE id = ?",
         )
         .bind(i.name.as_deref().map(str::trim).unwrap_or(&cur.name))
         .bind(i.origin.as_deref().map(str::trim).unwrap_or(&cur.origin))
@@ -407,7 +514,19 @@ impl Store {
         .bind(i.rest_window.map(|w| w.map(|w| w.1)).unwrap_or(cur.rest_to))
         .bind(match &i.freeze { Some(f) => f.as_ref().map(|f| f.0.clone()), None => cur.frozen_on })
         .bind(match &i.freeze { Some(f) => f.as_ref().and_then(|f| f.1.clone()), None => cur.thawed_on })
-        .bind(match &i.aromatics { Some(a) => pull_domain::flavour::normalize(a)?, None => cur.aromatics })
+        .bind(match &i.aromatics { Some(a) => pull_domain::flavour::normalize(a)?, None => cur.aromatics.clone() })
+        .bind(i.country.as_deref().map(str::trim).unwrap_or(&cur.country))
+        .bind(i.region.as_deref().map(str::trim).unwrap_or(&cur.region))
+        .bind(i.farm.as_deref().map(str::trim).unwrap_or(&cur.farm))
+        .bind(i.farmer.as_deref().map(str::trim).unwrap_or(&cur.farmer))
+        .bind(i.variety.as_deref().map(str::trim).unwrap_or(&cur.variety))
+        .bind(i.processing.as_deref().map(str::trim).unwrap_or(&cur.processing))
+        .bind(i.elevation.as_deref().map(str::trim).unwrap_or(&cur.elevation))
+        .bind(i.roasting_type.clone().unwrap_or(cur.roasting_type.clone()))
+        .bind(i.decaffeinated.unwrap_or(cur.decaffeinated))
+        .bind(i.rating.unwrap_or(cur.rating))
+        .bind(i.price_ct.unwrap_or(cur.price_ct))
+        .bind(i.cup_score_d.unwrap_or(cur.cup_score_d))
         .bind(id)
         .execute(&self.pool)
         .await?;
@@ -443,6 +562,19 @@ impl Store {
             url: Some(b.row.url),
             note: Some(b.row.note),
             aromatics: Some(b.row.aromatics),
+            country: Some(b.row.country),
+            region: Some(b.row.region),
+            farm: Some(b.row.farm),
+            farmer: Some(b.row.farmer),
+            variety: Some(b.row.variety),
+            processing: Some(b.row.processing),
+            elevation: Some(b.row.elevation),
+            roasting_type: Some(b.row.roasting_type),
+            decaffeinated: Some(b.row.decaffeinated),
+            // A new bag gets its own rating.
+            rating: None,
+            price_ct: Some(b.row.price_ct),
+            cup_score_d: Some(b.row.cup_score_d),
             roast_level: Some(b.row.roast_level),
             rest_window: Some(b.row.rest_from.zip(b.row.rest_to)),
             // A new bag hasn't been in the freezer.

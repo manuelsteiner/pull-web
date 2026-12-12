@@ -1122,3 +1122,24 @@ async fn a_cut_off_body_gets_a_json_400() {
     let v: Value = serde_json::from_slice(&b).unwrap();
     assert_eq!((s, v["error"].as_str()), (400, Some("validation")), "{v}");
 }
+
+#[tokio::test]
+async fn state_origin_falls_back_to_country_and_process() {
+    let t = setup().await;
+    let id = t
+        .pull
+        .create_bean(&BeanInput { name: Some("Kigeyo".into()), country: Some("Rwanda".into()), processing: Some("Washed".into()), decaffeinated: Some(true), ..Default::default() }, None)
+        .await
+        .unwrap()
+        .row
+        .id;
+    let own = t.bean("Forever", "Peru & Guatemala, blend", 36).await;
+    let st = t.state(&t.kitchen).await;
+    let origin = |id: &str| st.beans.iter().find(|b| b.id == id).unwrap().origin.clone();
+    assert_eq!(origin(&id), "Rwanda, Washed");
+    assert_eq!(origin(&own), "Peru & Guatemala, blend");
+    let (_, raw) = t.req("GET", "/hub/state", Some(&t.kitchen), None).await;
+    let v: Value = serde_json::from_slice(&raw).unwrap();
+    let decaf = v["beans"].as_array().unwrap().iter().find(|b| b["id"] == id.as_str()).unwrap()["decaffeinated"].clone();
+    assert_eq!(decaf, true);
+}

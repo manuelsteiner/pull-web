@@ -101,12 +101,35 @@ fn bean_input(b: &Map<String, Value>) -> Result<BeanInput, ApiError> {
         url: field(b, "url")?,
         note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
         aromatics: aromatics(b)?,
+        country: field::<String>(b, "country")?.map(Option::unwrap_or_default),
+        region: field::<String>(b, "region")?.map(Option::unwrap_or_default),
+        farm: field::<String>(b, "farm")?.map(Option::unwrap_or_default),
+        farmer: field::<String>(b, "farmer")?.map(Option::unwrap_or_default),
+        variety: field::<String>(b, "variety")?.map(Option::unwrap_or_default),
+        processing: field::<String>(b, "processing")?.map(Option::unwrap_or_default),
+        elevation: field::<String>(b, "elevation")?.map(Option::unwrap_or_default),
+        roasting_type: field(b, "roasting_type")?,
+        decaffeinated: field::<bool>(b, "decaffeinated")?.map(|d| d.unwrap_or(false)),
+        rating: field(b, "rating")?,
+        // Price in the owner's currency, like 19.9; cup score like 86.5.
+        price_ct: scaled(b, "price", 100.0)?,
+        cup_score_d: scaled(b, "cup_score", 10.0)?,
         roast_level: field(b, "roast_level")?,
         // The bag's own window `[from, to]`; null goes back to its level's.
         rest_window: field::<[i64; 2]>(b, "rest_window")?.map(|w| w.map(|[f, t]| (f, t))),
         // `{"from": "YYYY-MM-DD", "until": "YYYY-MM-DD" | null}` (until null:
         // still in the freezer); null: never frozen.
         freeze: field::<FreezeBody>(b, "freeze")?.map(|f| f.map(|f| (f.from, f.until))),
+    })
+}
+
+/// A decimal number stored scaled (cents, tenths); `null` clears it.
+fn scaled(b: &Map<String, Value>, k: &str, scale: f64) -> Result<Option<Option<i64>>, ApiError> {
+    Ok(match field::<f64>(b, k)? {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(v)) if v.is_finite() && v >= 0.0 => Some(Some((v * scale).round() as i64)),
+        Some(Some(_)) => return Err(ApiError::bad(format!("{k} must be a positive number"))),
     })
 }
 

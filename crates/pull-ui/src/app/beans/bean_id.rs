@@ -281,6 +281,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // Just added from another bag (see `rebuy`): offer to take it back.
     let added_from = query_params::<AddedQuery>(cx)?.added.clone().filter(|_| b.shots == 0);
     let flavours = pull_domain::flavour::notes(&r.aromatics);
+    let origin_line = r.origin_line();
+    let details: Vec<(&'static str, String)> = r.details().into_iter().map(|(l, v)| (l, v.to_owned())).collect();
+    let roast_type = r.roasting_type.as_deref().and_then(pull_domain::bean::roasting_type_label);
+    let status_tag = if r.archived_at.is_some() { "Finished" } else if b.shots == 0 { "New bag" } else { "" };
+    let hero_tag = [status_tag, if r.decaffeinated { "Decaf" } else { "" }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
     Ok(view! {
         <main id="main">
             <a class="back" href="/">icon(name: "back") "Beans"</a>
@@ -351,11 +356,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                     </div>
                     <div class="hero-body">
-                        if r.archived_at.is_some() { <span class="tag">"Finished"</span> } else if b.shots == 0 { <span class="tag">"New bag"</span> }
+                        if !hero_tag.is_empty() { <span class="tag">(&hero_tag)</span> }
                         <div class="secondary">
                             (b.roaster_name.clone().unwrap_or_default())
-                            if b.roaster_name.is_some() && !r.origin.is_empty() { " · " }
-                            (&r.origin)
+                            if b.roaster_name.is_some() && !origin_line.is_empty() { " · " }
+                            (&origin_line)
                         </div>
                         if !flavours.is_empty() {
                             <ul class="flavours" aria-label="Flavour profile">
@@ -375,17 +380,29 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     if let Some((label, dot)) = &rest_state { if level_label.is_some() { " · " } <span class=(*dot) aria-hidden="true"></span>(label) }
                                 </span></div>
                             }
+                            if let Some(t) = &roast_type { <div class="r"><span class="l">"Roast type"</span><span>(t)</span></div> }
                             if let Some(fz) = &frozen {
                                 <div class="r"><span class="l">"Frozen"</span><span>crate::dates::when(d: fz.clone())</span></div>
                                 <div class="r"><span class="l">"Thawed"</span>if let Some(th) = &thawed { <span>crate::dates::when(d: th.clone()) (&frozen_for)</span> } else { <span>"Still frozen"</span> }</div>
                             }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
+                            if let Some(p) = r.price_ct { <div class="r"><span class="l">"Price"</span><span>"€" (pull_domain::bean::cents(p))</span></div> }
+                            if r.rating.is_some() { <div class="r"><span class="l">"Rating"</span>drops(rating: r.rating)</div> }
                             if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }
                         </div>
                         if !r.note.is_empty() { <p class="note">(&r.note)</p> }
                     </div>
                 </div>
+                if !details.is_empty() || r.cup_score_d.is_some() {
+                    <section class="card">
+                        <div class="section-head"><h2>"Origin"</h2></div>
+                        <div class="rows">
+                            for (l, v) in &details { <div class="r"><span class="l">(l)</span><span>(v)</span></div> }
+                            if let Some(c) = r.cup_score_d { <div class="r"><span class="l">"Cup score"</span><span>(pull_domain::bean::score(c)) " points"</span></div> }
+                        </div>
+                    </section>
+                }
                 if !photos.is_empty() {
                     <section class="card bean-photos">
                         <div class="section-head"><h2>"Photos"</h2><a class="quiet" href=(edit_path(&id))>"Manage" icon(name: "next")</a></div>

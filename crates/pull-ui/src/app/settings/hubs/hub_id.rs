@@ -95,9 +95,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <section class="card hub-hero">
                 <div class="hub-hero-screen follow-theme" data-live-preview="">
                     if let Some(b) = &picked {
-                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: "Picked".to_owned(), cutout: picked_cutout.clone())
+                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin_line(), target_g: Some(b.row.target_g), tag: "Picked".to_owned(), cutout: picked_cutout.clone())
                     } else if let Some(b) = &fallback {
-                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin.clone(), target_g: Some(b.row.target_g), tag: fallback_tag.clone(), cutout: picked_cutout.clone())
+                        hub_screen(light: false, name: b.row.name.clone(), origin: b.row.origin_line(), target_g: Some(b.row.target_g), tag: fallback_tag.clone(), cutout: picked_cutout.clone())
                     } else {
                         hub_screen(light: false, name: "No beans".to_owned(), origin: String::new(), target_g: None, tag: String::new(), cutout: None)
                     }
@@ -156,7 +156,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <fieldset>
                         <legend class="visually-hidden">"Next bean"</legend>
                         for b in &beans {
-                            <label class="choice" data-name=(&b.row.name) data-origin=(&b.row.origin) data-target=(b.row.target_g)
+                            <label class="choice" data-name=(&b.row.name) data-origin=(b.row.origin_line()) data-target=(b.row.target_g)
                                 data-tag="Picked"
                                 data-cutout=(b.cutout_id.as_ref().zip(b.cutout_sha.as_ref()).map(|(i, s)| file_url(i, s, "hub")).unwrap_or_default())>
                                 <input type="radio" name="bean_id" value=(&b.row.id) checked=(h.pick_bean_id.as_deref() == Some(b.row.id.as_str()))>
@@ -178,7 +178,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         }
                         <label class="choice"
                             data-name=(fallback.as_ref().map(|b| b.row.name.clone()).unwrap_or_else(|| "No beans".into()))
-                            data-origin=(fallback.as_ref().map(|b| b.row.origin.clone()).unwrap_or_default())
+                            data-origin=(fallback.as_ref().map(|b| b.row.origin_line()).unwrap_or_default())
                             data-target=(fallback.as_ref().map(|b| b.row.target_g.to_string()).unwrap_or_default())
                             data-tag=(&fallback_tag)
                             data-cutout=(fallback.as_ref().and_then(|b| b.cutout_id.as_ref().zip(b.cutout_sha.as_ref())).map(|(i, s)| file_url(i, s, "hub")).unwrap_or_default())>

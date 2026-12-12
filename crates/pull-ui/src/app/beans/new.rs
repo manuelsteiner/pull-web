@@ -33,11 +33,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <span class="help">"What's on the bag, without the roaster."</span>
                 </div>
                 <div class="field">
-                    <label for="origin">"Origin"</label>
-                    <input id="origin" name="origin" maxlength="120" placeholder="Ethiopia, natural">
-                    <span class="help">"Country and process, kept short."</span>
-                </div>
-                <div class="field">
                     <label for="roaster">"Roaster"</label>
                     <input id="roaster" name="roaster" list="roasters" maxlength="80" placeholder="Example Roasters">
                     <datalist id="roasters">
@@ -47,6 +42,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </datalist>
                 </div>
                 crate::app::beans::aromatics_field(value: String::new())
+                crate::app::beans::origin_fields(row: None)
                 <div class="field-row">
                     <div class="field">
                         <label for="dose_g">"Dose"</label>
@@ -68,10 +64,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                 </div>
                 crate::app::beans::roast_field(current: None, hint: None, own: None, windows: windows.clone())
+                crate::app::beans::roast_type_field(current: None, decaf: false)
                 <div class="field">
                     <label for="url">"Shop page"</label>
                     <input id="url" name="url" type="url" placeholder="https://example.com/hartume">
                 </div>
+                crate::app::beans::price_field(price_ct: None, cup_score_d: None)
+                crate::ui::rating_input(rating: 0)
                 <div class="field">
                     <label for="note">"Note"</label>
                     <textarea id="note" name="note" maxlength="2000"></textarea>

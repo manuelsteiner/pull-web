@@ -84,7 +84,8 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
             .create_bean(
                 &BeanInput {
                     name: Some(name.into()),
-                    origin: Some(origin.into()),
+                    country: origin.split_once(", ").map(|o| o.0.to_owned()),
+                    processing: origin.split_once(", ").map(|o| o.1.to_owned()),
                     roaster: Some(roaster.into()),
                     target_g: Some(target),
                     dose_dg: Some(Some(dose)),
@@ -96,6 +97,10 @@ pub async fn run(pull: &Pull) -> anyhow::Result<()> {
                     roast_level: Some(Some(["light", "medium", "dark"][i % 3].into())),
                     rest_window: None,
                     freeze: None,
+                    roasting_type: Some(Some(["filter", "omni", "espresso"][i % 3].into())),
+                    rating: Some(Some([4, 5, 3][i % 3])),
+                    price_ct: Some(Some([1490, 1290, 2190][i % 3])),
+                    ..Default::default()
                 },
                 None,
             )

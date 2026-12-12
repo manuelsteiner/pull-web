@@ -755,3 +755,42 @@ async fn beans_carry_a_flavour_profile() {
     let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"aromatics": null}))).await;
     assert_eq!(p["aromatics"], json!([]));
 }
+
+#[tokio::test]
+async fn beans_carry_origin_details_rating_and_price() {
+    let (app, pull) = setup().await;
+    let (_, t) = pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let t = t.as_str();
+    let (s, b) = call(&app, "POST", "/api/v1/beans", Some(t), Some(json!({"name": "Cookie Crumble", "country": "Colombia", "processing": "Advanced Washed", "farmer": "Example Producer", "variety": "Castillo", "roasting_type": "omni", "price": 19.9, "cup_score": 86.5}))).await;
+    assert_eq!(s, 201, "{b}");
+    // No line of its own: country and process.
+    assert_eq!(b["origin"], "Colombia, Advanced Washed");
+    assert_eq!(b["origin_own"], "");
+    assert_eq!(b["price"], 19.9);
+    assert_eq!(b["cup_score"], 86.5);
+    assert_eq!(b["roasting_type"], "omni");
+    assert_eq!(b["decaffeinated"], false);
+    assert_eq!(b["rating"], Value::Null);
+    let id = b["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/beans/{id}");
+    let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"origin": "Colombia, spice", "rating": 4, "decaffeinated": true}))).await;
+    assert_eq!(p["origin"], "Colombia, spice");
+    assert_eq!(p["origin_own"], "Colombia, spice");
+    assert_eq!(p["rating"], 4);
+    assert_eq!(p["decaffeinated"], true);
+    // A rebuy copies the details, not the rating.
+    let (_, r) = call(&app, "POST", &format!("{path}/rebuy"), Some(t), Some(json!({"roast_date": null}))).await;
+    assert_eq!(r["variety"], "Castillo");
+    assert_eq!(r["price"], 19.9);
+    assert_eq!(r["rating"], Value::Null);
+    // Clearing and limits.
+    let (_, p) = call(&app, "PATCH", &path, Some(t), Some(json!({"origin": "", "rating": null, "price": null, "roasting_type": null}))).await;
+    assert_eq!(p["origin"], "Colombia, Advanced Washed");
+    assert_eq!(p["rating"], Value::Null);
+    assert_eq!(p["price"], Value::Null);
+    assert_eq!(p["roasting_type"], Value::Null);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"rating": 6}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"roasting_type": "turkish"}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"cup_score": 101}))).await.0, 400);
+    assert_eq!(call(&app, "PATCH", &path, Some(t), Some(json!({"elevation": "x".repeat(41)}))).await.0, 400);
+}

@@ -26,7 +26,10 @@ pub struct HubState {
 pub struct StateBean {
     pub id: String,
     pub name: String,
+    /// The line under the name: the bag's own, else "country, process".
     pub origin: String,
+    /// Decaf: the hub may mark it. Today's firmware ignores it.
+    pub decaffeinated: bool,
     pub target_g: i64,
     pub added_at: i64,
     pub last_pulled_at: Option<i64>,
@@ -195,9 +198,10 @@ impl Pull {
                     [w.from + frozen, w.to + frozen]
                 }),
                 image: b.cutout_sha.as_ref().map(|sha| format!("/hub/beans/{}/image?v={}", b.row.id, &sha[..12])),
+                origin: b.row.origin_line(),
+                decaffeinated: b.row.decaffeinated,
                 id: b.row.id,
                 name: b.row.name,
-                origin: b.row.origin,
                 target_g: b.row.target_g,
                 added_at: b.row.created_at,
                 last_pulled_at: b.last_pulled_at,

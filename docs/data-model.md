@@ -32,6 +32,8 @@ Mapping for the record:
 |---|---|---|
 | bean `name`, `roaster`, `note`, `url` | same | `beans.name`, `beans.roaster_id`, `note`, `url` |
 | bean `aromatics` ("Flavour profile") | none | `beans.aromatics`, the same comma-separated text |
+| bean `bean_information[0]` `country`, `region`, `farm`, `farmer`, `variety`, `processing`, `elevation` | none | the same columns on `beans` (one origin per bag; a blend lists its countries in one) |
+| bean `bean_roasting_type`, `decaffeinated`, `rating`, `cost`, `cupping_points` | none | `beans.roasting_type`, `decaffeinated`, `rating` (1–5), `price_ct`, `cup_score_d` |
 | bean `roastingDate` | `roast_date` (datetime) | `beans.roast_date` (civil date `YYYY-MM-DD`) |
 | bean `weight` | `bag_g` | `beans.bag_g` |
 | bean `finished` | `archived` | `beans.archived_at` (null = in use) |
@@ -291,6 +293,14 @@ ALTER TABLE beans ADD COLUMN frozen_on TEXT;  -- YYYY-MM-DD
 ALTER TABLE beans ADD COLUMN thawed_on TEXT;  -- YYYY-MM-DD >= frozen_on; null with frozen_on: still frozen
 -- 0030: the flavour profile, Beanconqueror's `aromatics` (pull_domain::flavour).
 ALTER TABLE beans ADD COLUMN aromatics TEXT NOT NULL DEFAULT '';  -- "Raspberry, Dark Chocolate": ≤ 12 notes, each ≤ 40 characters
+-- 0031: details after Beanconqueror (pull_domain::bean). `origin` becomes the
+-- bag's own short line; empty, the line shown is "country, processing".
+ALTER TABLE beans ADD COLUMN country TEXT NOT NULL DEFAULT '';     -- and region, farm, farmer, variety, processing, elevation
+ALTER TABLE beans ADD COLUMN roasting_type TEXT;                   -- espresso | filter | omni
+ALTER TABLE beans ADD COLUMN decaffeinated INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE beans ADD COLUMN rating INTEGER;                       -- 1..5, the owner's rating of the bag
+ALTER TABLE beans ADD COLUMN price_ct INTEGER;                     -- cents
+ALTER TABLE beans ADD COLUMN cup_score_d INTEGER;                  -- tenths of a point
 -- 0011: La Marzocco cloud, for pre-brewing (api.md → Pre-brewing)
 ALTER TABLE machines ADD COLUMN lm_username TEXT;
 ALTER TABLE machines ADD COLUMN lm_password TEXT;  -- write-only, redacted in Debug

@@ -157,6 +157,26 @@ pub async fn drops(cx: &Cx, rating: Option<i64>) -> Result<impl View> {
     })
 }
 
+/// The rating field: five drops to tap (tap the set one again to clear),
+/// for a shot and for a bag alike. `rating` 0: not rated.
+#[component]
+pub async fn rating_input(cx: &Cx, rating: i64) -> Result<impl View> {
+    Ok(view! {
+        <div class="field">
+            <span class="label" id="rating-label">"Rating"</span>
+            <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating=(rating)>
+                <input type="radio" name="rating" value="0" id="r0" checked=(rating == 0) class="visually-hidden">
+                for i in 1..=5i64 {
+                    <label class=(if i <= rating { "on" } else { "" }) for=(format!("r{i}"))>
+                        <input type="radio" name="rating" value=(i) id=(format!("r{i}")) checked=(rating == i) aria-label=(format!("{i} of 5"))>
+                        <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
+                    </label>
+                }
+            </fieldset>
+        </div>
+    })
+}
+
 /// A green confirmation or an amber problem from `?saved=` / `?error=`.
 #[component]
 pub async fn notices(cx: &Cx, saved: Option<String>, error: Option<String>) -> Result<impl View> {

@@ -811,6 +811,7 @@ fieldset.plain.row { display: flex; align-items: center; justify-content: space-
 .form + .toggle-row { margin-top: 12px; border-top: 1px solid var(--divider); }
 label.check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 label.check input { width: 18px; height: 18px; accent-color: var(--text); }
+label.check.field-check { min-height: 40px; }
 .wake { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); display: grid; gap: 6px; }
 .wake-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
 .wake-item .what { display: grid; gap: 2px; }

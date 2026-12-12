@@ -222,11 +222,11 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
             </span>
             <span class="lines">
                 <span class="l1">(&b.row.name)</span>
-                if b.roaster_name.is_some() || !b.row.origin.is_empty() {
+                if b.roaster_name.is_some() || !b.row.origin_line().is_empty() {
                     <span class="l2">
                         (b.roaster_name.clone().unwrap_or_default())
-                        if b.roaster_name.is_some() && !b.row.origin.is_empty() { " · " }
-                        (&b.row.origin)
+                        if b.roaster_name.is_some() && !b.row.origin_line().is_empty() { " · " }
+                        (b.row.origin_line())
                     </span>
                 }
                 if !label.is_empty() {

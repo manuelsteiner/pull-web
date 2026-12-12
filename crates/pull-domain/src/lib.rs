@@ -3,6 +3,7 @@
 //! framework types.
 #![forbid(unsafe_code)]
 
+pub mod bean;
 pub mod care;
 pub mod curve;
 pub mod firmware;

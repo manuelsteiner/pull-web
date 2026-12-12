@@ -10,7 +10,7 @@ use topcoat::{
 
 use crate::{
     app::{Msg, beans::parse_tenths},
-    ui::{DROP_OUTLINE, back, guard, icon, notices, pull, user_error},
+    ui::{back, guard, icon, notices, pull, user_error},
 };
 
 #[query_params(error = bad_request)]
@@ -97,18 +97,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </section>
                     <section class="card form">
                         crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
-                        <div class="field">
-                            <span class="label" id="rating-label">"Rating"</span>
-                            <fieldset class="rating" role="radiogroup" aria-labelledby="rating-label" data-rating="0">
-                                <input type="radio" name="rating" value="0" id="r0" checked="" class="visually-hidden">
-                                for i in 1..=5i64 {
-                                    <label for=(format!("r{i}"))>
-                                        <input type="radio" name="rating" value=(i) id=(format!("r{i}")) aria-label=(format!("{i} of 5"))>
-                                        <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
-                                    </label>
-                                }
-                            </fieldset>
-                        </div>
+                        crate::ui::rating_input(rating: 0)
                         <div class="field">
                             <label for="note">"Note"</label>
                             <textarea id="note" name="note" rows="5" maxlength="2000" placeholder="Sour, a touch finer next time"></textarea>
