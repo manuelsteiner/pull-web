@@ -196,8 +196,9 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
     let b = bean.clone();
     let link = format!("/beans/{}", b.row.id);
     let (label, dot) = status;
+    let is_new = b.shots == 0 && b.row.archived_at.is_none();
     Ok(view! {
-        <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
+        <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else if is_new { "row-item bean is-new" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
             <template>
                 <a href=(format!("/beans/{}/edit", b.row.id))>icon(name: "edit") "Edit"</a>
                 <a href=(format!("/shots/new?bean={}", b.row.id))>icon(name: "plus") "Add a shot"</a>
@@ -211,13 +212,13 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                     }
                 </form>
             </template>
+            // A bag not started yet stands out at a glance: the phone's row
+            // has it in its top-right corner, the gallery card over the
+            // art's top-left corner.
+            if is_new {
+                <span class="new-pill">"New bag"</span>
+            }
             <span class="thumb" style=(format!("view-transition-name: bag-{}", b.row.id))>
-                // Over the artwork, so a bag not started yet stands out at a
-                // glance: the top-left corner on the gallery cards, the
-                // bottom edge of the small art on the phone's rows.
-                if b.shots == 0 && b.row.archived_at.is_none() {
-                    <span class="new-pill">"New"<span class="wide-only">" bag"</span></span>
-                }
                 if let (Some(id), Some(sha)) = (&b.cutout_id, &b.cutout_sha) {
                     <img class="cutout" src=(file_url(id, sha, "hub")) srcset=(format!("{} 132w, {} 1600w", file_url(id, sha, "hub"), file_url(id, sha, "large"))) sizes="(min-width: 600px) 280px, 52px" alt="" loading="lazy">
                 } else if let (Some(id), Some(sha)) = (&b.cover_id, &b.cover_sha) {
