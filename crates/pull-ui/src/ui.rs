@@ -275,6 +275,10 @@ pub fn icon_paths(name: &str) -> &'static str {
         "check" => r#"<path d="M5 12.5 9.5 17 19 7"/>"#,
         "archive" => r#"<path d="M4 5h16v4H4z"/><path d="M5.5 9v10h13V9"/><path d="M10 13h4"/>"#,
         "unarchive" => r#"<path d="M4 5h16v4H4z"/><path d="M5.5 9v10h13V9"/><path d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"/>"#,
+        // A bag into the freezer: six arms, each tipped with a chevron.
+        "freeze" => r#"<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.6 3.9 12 6.2l2.4-2.3M17.8 5.9 17 9.1l3.2.9M20.2 14l-3.2.9.8 3.2M14.4 20.1 12 17.8l-2.4 2.3M6.2 18.1 7 14.9 3.8 14M3.8 10 7 9.1l-.8-3.2"/>"#,
+        // Out of the freezer: the sun.
+        "thaw" => r#"<circle cx="12" cy="12" r="4"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6"/>"#,
         "trash" => r#"<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>"#,
         "rebuy" => r#"<path d="M5 12a7 7 0 0 1 12-4.9M19 12a7 7 0 0 1-12 4.9"/><path d="M17.5 3.5v4h-4M6.5 20.5v-4h4"/>"#,
         "signout" => r#"<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>"#,

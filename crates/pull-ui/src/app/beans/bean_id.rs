@@ -273,6 +273,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         1 => " · 1 day frozen".to_owned(),
         n => format!(" · {n} days frozen"),
     };
+    // The quick freeze/thaw button: Thaw while it's in the freezer, Freeze
+    // if it never was. A bag thawed already keeps its one freeze (the edit
+    // page changes the days), and a finished one has neither.
+    let freeze_action: Option<bool> = if r.archived_at.is_some() {
+        None
+    } else if b.frozen(today) {
+        Some(false)
+    } else if r.frozen_on.is_none() {
+        Some(true)
+    } else {
+        None
+    };
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     // A new bag: roasted today unless picked otherwise.
     let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
@@ -293,6 +305,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <h1>(&r.name)</h1>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(edit_path(&id))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
+                    // Stays in the row on the phone too, as an icon.
+                    if let Some(into) = freeze_action {
+                        <form class="inline" method="post" action=(format!("/beans/{id}/freeze"))>
+                            if into {
+                                <input type="hidden" name="frozen" value="1">
+                                <button class="pill" type="submit" title="Into the freezer today: the resting window pauses and it stays off the hub" aria-label="Freeze">icon(name: "freeze") <span class="lbl">"Freeze"</span></button>
+                            } else {
+                                <input type="hidden" name="frozen" value="0">
+                                <button class="pill" type="submit" title="Out of the freezer today: the resting window carries on" aria-label="Thaw">icon(name: "thaw") <span class="lbl">"Thaw"</span></button>
+                            }
+                        </form>
+                    }
                     <div class="head-extra">
                     <details class="rebuy-pop">
                         <summary class="pill" title="A new bag of this coffee">icon(name: "rebuy") <span class="lbl">"New bag"</span></summary>
@@ -504,6 +528,40 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 #[derive(Deserialize)]
 pub struct ArchiveForm {
     archived: String,
+}
+
+#[derive(Deserialize)]
+pub struct FreezeForm {
+    frozen: String,
+}
+
+/// Freeze: into the freezer today. Thaw: out of it today, keeping the day
+/// it went in.
+#[route(POST "./freeze")]
+pub async fn freeze(cx: &Cx, Form(f): Form<FreezeForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = bean_id(cx)?.clone();
+    let p = pull(cx);
+    let b = p.bean(&id).await?;
+    let today = p.local_tz().await.day(pull_service::now());
+    let (y, m, d) = pull_domain::rules::civil_from_days(today);
+    let day = format!("{y:04}-{m:02}-{d:02}");
+    let (days, done) = if f.frozen == "1" {
+        if b.row.frozen_on.is_some() {
+            return Ok(back(&view_path(&id), "error", "This bag has a freeze already: change its days on the edit page"));
+        }
+        ((day, None), "Frozen")
+    } else {
+        match b.row.frozen_on.clone() {
+            Some(from) if b.frozen(today) => ((from, Some(day)), "Thawed"),
+            _ => return Ok(back(&view_path(&id), "error", "This bag isn't in the freezer")),
+        }
+    };
+    let input = pull_store::BeanInput { freeze: Some(Some(days)), ..Default::default() };
+    match p.update_bean(&id, &input, None).await {
+        Ok(_) => Ok(back(&view_path(&id), "saved", done)),
+        Err(e) => Ok(back(&view_path(&id), "error", &user_error(e)?)),
+    }
 }
 
 #[route(POST "./archive")]
