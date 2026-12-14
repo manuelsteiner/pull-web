@@ -502,6 +502,63 @@
     });
   });
 
+  // ---- Quick rating (shot and bag pages): saves in the background ----
+  // Each drop is a submit button (ui::quick_rating); without JS the form
+  // posts and the page comes back with ?saved=. Here the drops repaint at
+  // once, the post runs behind, and a failed save puts the old value back.
+  var QR_CHECK = '<svg class="check check-draw" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  document.querySelectorAll("form.quick-rate").forEach(function (f) {
+    var btns = f.querySelectorAll("button[data-v]");
+    var group = f.querySelector(".qr-drops");
+    var note = f.querySelector(".qr-saved");
+    var seq = 0, fadeT = 0;
+    function paint(n, prev, tapped) {
+      f.dataset.rating = String(n);
+      group.setAttribute("aria-label", n > 0 ? "Rating, " + n + " of 5" : "Rating, not rated");
+      btns.forEach(function (b) {
+        var i = +b.dataset.v;
+        // Fill upwards from the old value, empty downwards towards the new one.
+        b.style.setProperty("--i", n >= prev ? Math.max(0, i - prev - 1) : Math.max(0, prev - i));
+        b.classList.toggle("on", i <= n);
+        b.value = i === n ? "0" : String(i);
+        b.setAttribute("aria-pressed", i === n ? "true" : "false");
+        b.setAttribute("aria-label", i === n ? i + " of 5, tap to clear" : "Rate " + i + " of 5");
+        b.title = i === n ? "Clear the rating" : i + " of 5";
+        b.classList.remove("pop");
+      });
+      if (tapped && n > 0) { void tapped.offsetWidth; tapped.classList.add("pop"); }
+    }
+    function say(html, ok) {
+      clearTimeout(fadeT);
+      note.classList.remove("out");
+      note.innerHTML = html;
+      if (ok) fadeT = setTimeout(function () { note.classList.add("out"); fadeT = setTimeout(function () { note.innerHTML = ""; note.classList.remove("out"); }, 450); }, 1600);
+    }
+    f.addEventListener("submit", function (e) {
+      var btn = e.submitter;
+      if (!btn || !btn.dataset.v) return;
+      e.preventDefault();
+      var prev = +f.dataset.rating || 0, n = +btn.value, mine = ++seq;
+      paint(n, prev, btn);
+      f.classList.add("busy");
+      fetch(f.action, {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "rating=" + n
+      }).then(function (r) {
+        if (!r.ok) throw new Error("The rating didn't save.");
+        var m = /[?&]error=([^&]*)/.exec(r.url || "");
+        if (m) throw new Error(decodeURIComponent(m[1].replace(/\+/g, " ")));
+        if (mine !== seq) return;
+        say(QR_CHECK + (n > 0 ? "Saved" : "Cleared"), true);
+      }).catch(function (err) {
+        if (mine !== seq) return;
+        paint(prev, n, null);
+        say(esc(err && err.message ? err.message : "The rating didn't save."), false);
+      }).then(function () { if (mine === seq) f.classList.remove("busy"); });
+    });
+  });
+
   // ---- Hub preview follows the form; "Play" runs the bag morph ----
   document.querySelectorAll("[data-preview]").forEach(function (inp) {
     if (inp.dataset.preview === "origin") return;

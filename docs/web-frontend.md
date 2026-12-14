@@ -48,6 +48,14 @@ looking at it. It replaces the PocketBase admin UI.
   Saves per field on blur / Enter; a green check + "Saved" in the panel
   header when the server confirms. Keyboard: `j`/`k` to move between shots,
   `1`–`5` to rate, `0` to clear, `e` to edit grind.
+- **Rate in place** (built 14 Dec): the shot page and the bag page show
+  five drops (faint when not rated) next to the date / in the Rating row.
+  Tap one to rate, tap the set one again to clear. Each drop is a submit
+  button posting `rating` (0 clears) to `/shots/{id}/rating` or
+  `/beans/{id}/rating`; with JS the drops repaint at once, the post runs in
+  the background, the tapped drop pops, a short "✓ Saved" appears to their
+  left, and a failed save puts the old value back. Hovering previews the
+  value. The edit and add forms keep their own drop field.
 - **Add a shot by hand**: for the case nobody saved (a paddle shot while
   the hub was unplugged): time, yield, bean, and the usual fields.
 - **Delete** with undo (soft delete, 10 s toast).

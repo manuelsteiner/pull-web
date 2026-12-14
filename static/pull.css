@@ -615,6 +615,33 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .rating path { stroke: var(--hairline); stroke-width: 1.5px; fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill 150ms, stroke 150ms; }
 .rating label.on path { stroke: var(--text); fill: var(--text); }
 .rating input:focus-visible + svg { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+/* Quick rating (shot and bag pages): five drop buttons, crema when set.
+   Hovering previews up to the pointer; a tap pops the drop and the ones
+   below fill in turn. Buttons are 32×36 to tap; the drops stay small. */
+/* The last drop's edge lines up with the column; the note sits to the left so nothing moves. */
+.quick-rate { position: relative; display: inline-flex; align-items: center; margin: -8px -7px -8px 0; }
+.qr-drops { display: inline-flex; }
+.quick-rate button { display: grid; place-items: center; width: 30px; height: 36px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 8px; -webkit-tap-highlight-color: transparent; }
+.quick-rate svg { width: 16px; height: 18px; overflow: visible; }
+.quick-rate path { stroke: var(--dot-inactive); stroke-width: 1.5px; fill: transparent; vector-effect: non-scaling-stroke; stroke-linejoin: round;
+                   transition: fill 160ms var(--ease-css) calc(var(--i, 0) * 35ms), stroke 160ms var(--ease-css) calc(var(--i, 0) * 35ms); }
+.quick-rate button.on path { stroke: var(--crema); fill: var(--crema); }
+.quick-rate button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (hover: hover) {
+  .qr-drops:hover button path { stroke: var(--crema); fill: color-mix(in srgb, var(--crema) 45%, transparent); transition-delay: 0ms; }
+  .qr-drops:hover button.on path { fill: var(--crema); }
+  .qr-drops button:hover ~ button path { stroke: var(--dot-inactive); fill: transparent; }
+  .qr-drops button:hover ~ button.on path { stroke: var(--crema); fill: color-mix(in srgb, var(--crema) 30%, transparent); }
+}
+.quick-rate button.pop svg { animation: drop-pop 360ms var(--ease-css); }
+@keyframes drop-pop { 0% { transform: scale(1); } 40% { transform: scale(1.35) translateY(-2px); } 100% { transform: scale(1); } }
+.quick-rate.busy { cursor: progress; }
+.qr-saved { position: absolute; right: calc(100% + 4px); top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px;
+             font-size: var(--fs-label); color: var(--muted); white-space: nowrap; max-width: 50vw; overflow: hidden; text-overflow: ellipsis; animation: fade 200ms var(--ease-css); }
+.qr-saved:empty { display: none; }
+.qr-saved.out { opacity: 0; transition: opacity 400ms var(--ease-css); }
+.qr-saved .check { width: 12px; height: 12px; color: var(--green, currentColor); }
+.r-rate { align-items: center; }
 
 .shot-detail { display: grid; gap: 16px; }
 .shot-detail .head { display: grid; gap: 8px; padding: 0 0 8px; }
@@ -631,11 +658,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .shot-figures .num-unit.big .unit { font-size: .42em; }
 .shot-figures .num-unit .pre { font-size: .42em; color: var(--muted); align-self: baseline; }
 .shot-figures .ctx { font-size: var(--fs-label); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The date, and for a rated shot its drops at the right, small and crema. */
+/* The date, and the shot's drops at the right to rate it in place. */
 .shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
-.shot-meta .drops { gap: 3px; }
-.shot-meta .drops path { stroke: var(--dot-inactive); fill: var(--dot-inactive); }
-.shot-meta .drops .full path { stroke: var(--crema); fill: var(--crema); }
 .shot-detail .lead { font-size: 1.0625rem; }
 .bean-mini { display: flex; gap: 12px; align-items: center; }
 .bean-mini .t { width: 52px; height: 52px; border-radius: 10px; background: var(--background); display: grid; place-items: center; overflow: hidden; flex: none; }
@@ -688,7 +712,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 }
 @media (forced-colors: active) {
   .card, .pill, input, select, textarea, .pick-btn { border: 1px solid CanvasText; }
-  .drop path, .drops path, .rating path, .icon { stroke: currentColor; }
+  .drop path, .drops path, .rating path, .quick-rate path, .icon { stroke: currentColor; }
+  .quick-rate button.on path { fill: CanvasText; }
 }
 @media print { .top, .nav { display: none; } }
 

@@ -18,7 +18,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, drops, file_url, guard, icon, notices, pull, tenths, user_error},
+    ui::{back, drops, file_url, guard, icon, notices, pull, quick_rating, tenths, user_error},
 };
 
 module_param!(pub bean_id: String else bad_request);
@@ -420,7 +420,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             }
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
                             if let Some(p) = r.price_ct { <div class="r"><span class="l">"Price"</span><span>"€" (pull_domain::bean::cents(p))</span></div> }
-                            if r.rating.is_some() { <div class="r"><span class="l">"Rating"</span>drops(rating: r.rating)</div> }
+                            <div class="r r-rate"><span class="l">"Rating"</span>quick_rating(action: format!("/beans/{id}/rating"), rating: r.rating.unwrap_or(0))</div>
                             if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }
                         </div>
@@ -569,6 +569,28 @@ pub async fn freeze(cx: &Cx, Form(f): Form<FreezeForm>) -> Result<SeeOther> {
     let input = pull_store::BeanInput { freeze: Some(Some(days)), ..Default::default() };
     match p.update_bean(&id, &input, None).await {
         Ok(_) => Ok(back(&view_path(&id), "saved", done)),
+        Err(e) => Ok(back(&view_path(&id), "error", &user_error(e)?)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RatingForm {
+    #[serde(default)]
+    rating: String,
+}
+
+/// The quick rating on the bag page: 1–5, 0 clears.
+#[route(POST "./rating")]
+pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = bean_id(cx)?.clone();
+    let Ok(r) = f.rating.trim().parse::<i64>() else {
+        return Ok(back(&view_path(&id), "error", "Pick a rating from 1 to 5"));
+    };
+    let rating = (r > 0).then_some(r);
+    let input = pull_store::BeanInput { rating: Some(rating), ..Default::default() };
+    match pull(cx).update_bean(&id, &input, None).await {
+        Ok(_) => Ok(back(&view_path(&id), "saved", if rating.is_some() { "Rated" } else { "Rating cleared" })),
         Err(e) => Ok(back(&view_path(&id), "error", &user_error(e)?)),
     }
 }

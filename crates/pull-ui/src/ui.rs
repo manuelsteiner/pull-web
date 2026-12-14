@@ -207,6 +207,30 @@ pub async fn drops(cx: &Cx, rating: Option<i64>) -> Result<impl View> {
     })
 }
 
+/// The rating, set in place: five drops, each a submit button that posts
+/// `rating` to `action` (tapping the set one again clears it). Plain form
+/// posts without JS; pull.js saves in the background and repaints.
+/// `rating` 0: not rated (faint drops that invite a tap).
+#[component]
+pub async fn quick_rating(cx: &Cx, action: String, rating: i64) -> Result<impl View> {
+    Ok(view! {
+        <form class="quick-rate" method="post" action=(action) data-rating=(rating)>
+            <span class="qr-drops" role="group" aria-label=(if rating > 0 { format!("Rating, {rating} of 5") } else { "Rating, not rated".to_owned() })>
+                for i in 1..=5i64 {
+                    <button type="submit" name="rating" value=(if i == rating { 0 } else { i }) data-v=(i)
+                        class=(if i <= rating { "on" } else { "" })
+                        aria-pressed=(if i == rating { "true" } else { "false" })
+                        aria-label=(if i == rating { format!("{i} of 5, tap to clear") } else { format!("Rate {i} of 5") })
+                        title=(if i == rating { "Clear the rating".to_owned() } else { format!("{i} of 5") })>
+                        <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
+                    </button>
+                }
+            </span>
+            <span class="qr-saved" aria-live="polite"></span>
+        </form>
+    })
+}
+
 /// The rating field: five drops to tap (tap the set one again to clear),
 /// for a shot and for a bag alike. `rating` 0: not rated.
 #[component]

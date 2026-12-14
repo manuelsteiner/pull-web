@@ -6,13 +6,13 @@ pub mod edit;
 use topcoat::{
     Result,
     context::Cx,
-    router::{error::SeeOther, module_param, page, query_params, route},
+    router::{content::Form, error::SeeOther, module_param, page, query_params, route},
     view::{View, view},
 };
 
 use crate::{
     app::Msg,
-    ui::{drops, file_url, guard, icon, notices, pull, tenths},
+    ui::{back, file_url, guard, icon, notices, pull, quick_rating, tenths, user_error},
 };
 
 module_param!(pub shot_id: String else bad_request);
@@ -255,7 +255,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="shot-meta">
                         <span class="secondary">crate::dates::when(d: when.clone())</span>
-                        if s.rating.is_some() { drops(rating: s.rating) }
+                        quick_rating(action: format!("/shots/{}/rating", s.id), rating: s.rating.unwrap_or(0))
                     </div>
                 </div>
                 if let Some(b) = &bean {
@@ -334,6 +334,29 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </div>
         </main>
     })
+}
+
+#[derive(serde::Deserialize)]
+pub struct RatingForm {
+    #[serde(default)]
+    rating: String,
+}
+
+/// The quick rating on the shot page: 1–5, 0 clears.
+#[route(POST "./rating")]
+pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = shot_id(cx)?.clone();
+    let here = format!("/shots/{id}");
+    let Ok(r) = f.rating.trim().parse::<i64>() else {
+        return Ok(back(&here, "error", "Pick a rating from 1 to 5"));
+    };
+    let rating = (r > 0).then_some(r);
+    let edit = pull_store::BrewEdit { rating: Some(rating), ..Default::default() };
+    match pull(cx).edit_shot(&id, &edit, None).await {
+        Ok(_) => Ok(back(&here, "saved", if rating.is_some() { "Rated" } else { "Rating cleared" })),
+        Err(e) => Ok(back(&here, "error", &user_error(e)?)),
+    }
 }
 
 #[route(POST "./delete")]
