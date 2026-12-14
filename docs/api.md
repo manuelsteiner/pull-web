@@ -516,9 +516,9 @@ and `device.platform`, the same wording as the app's `WebShot.sourceLabel`:
 | `source` | Source |
 |---|---|
 | `phone` | the platform ("Apple Watch", "iPhone", "iPad"), else the device name, else "Pull app" |
-| `hub` | "Hub · kitchen" ("Hub" without a name) |
+| `hub` | the hub's name, "kitchen" ("Hub" without a name) |
 | `paddle` | "Paddle · saved by kitchen" ("Paddle" without a name) |
-| null, a hub device (hub shots from before `source`) | "Hub · kitchen" |
+| null, a hub device (firmware that sends only `stopped_by: "stopper"`) | the hub's name, as for `hub` |
 | null, no device | "By hand · on the web" |
 | null, an app device | "By hand · on iPhone" (platform, else device name) |
 

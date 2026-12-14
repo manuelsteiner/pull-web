@@ -31,14 +31,16 @@ pub fn ended_label(source: Option<&str>, ended: Option<&str>) -> &'static str {
 }
 
 /// Where the shot came from, one line (the app's `WebShot.sourceLabel`).
-/// Hub shots from before `source` existed have none: still the hub's.
+/// A hub shot without `source` (firmware that sends only `stopped_by`
+/// "stopper") is still the hub's.
 pub fn source_label(source: Option<&str>, device_name: Option<&str>, kind: Option<&str>, platform: Option<&str>) -> String {
     let name = device_name.map(str::trim).filter(|n| !n.is_empty());
     let app = crate::ui::apple_platform_label(platform).or(name);
     match source {
         Some("phone") => app.unwrap_or("Pull app").to_owned(),
-        None if kind == Some("hub") => name.map(|n| format!("Hub · {n}")).unwrap_or_else(|| "Hub".into()),
-        Some("hub") => name.map(|n| format!("Hub · {n}")).unwrap_or_else(|| "Hub".into()),
+        // The hub by its name, like an app by its platform.
+        None if kind == Some("hub") => name.unwrap_or("Hub").to_owned(),
+        Some("hub") => name.unwrap_or("Hub").to_owned(),
         Some("paddle") => name.map(|n| format!("Paddle · saved by {n}")).unwrap_or_else(|| "Paddle".into()),
         // Typed in: on the web, or in the app (POST /api/v1/shots/manual).
         _ => match app {
@@ -131,14 +133,14 @@ mod tests {
         assert_eq!(source_label(Some("phone"), Some("Manu's Watch"), Some("phone"), Some("watch")), "Apple Watch");
         assert_eq!(source_label(Some("phone"), Some("Old phone"), Some("phone"), None), "Old phone");
         assert_eq!(source_label(Some("phone"), None, Some("phone"), None), "Pull app");
-        assert_eq!(source_label(Some("hub"), Some("Kitchen"), Some("hub"), None), "Hub · Kitchen");
+        assert_eq!(source_label(Some("hub"), Some("Kitchen"), Some("hub"), None), "Kitchen");
         assert_eq!(source_label(Some("hub"), None, Some("hub"), None), "Hub");
         assert_eq!(source_label(Some("paddle"), Some("Kitchen"), Some("hub"), None), "Paddle · saved by Kitchen");
         assert_eq!(source_label(Some("paddle"), None, Some("hub"), None), "Paddle");
         assert_eq!(source_label(None, None, None, None), "By hand · on the web");
         assert_eq!(source_label(None, Some("iPhone 16"), Some("phone"), Some("iphone")), "By hand · on iPhone");
         assert_eq!(source_label(None, Some("Old phone"), Some("phone"), None), "By hand · on Old phone");
-        assert_eq!(source_label(None, Some("Kitchen"), Some("hub"), None), "Hub · Kitchen");
+        assert_eq!(source_label(None, Some("Kitchen"), Some("hub"), None), "Kitchen");
     }
 }
 
