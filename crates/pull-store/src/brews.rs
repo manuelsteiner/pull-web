@@ -92,6 +92,9 @@ pub struct BrewEdit {
     pub prep: Option<Vec<crate::PrepEntry>>,
     /// The grinder (`Some(None)`: none). A grind nobody typed follows it.
     pub grinder_id: Option<Option<String>>,
+    /// The coffee boiler `(current, target)` °C, both parts at once
+    /// (`Some(None)`: both cleared). Checked by the caller (0–150 °C).
+    pub boiler: Option<Option<pull_domain::shot::Boiler>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -345,6 +348,10 @@ impl Store {
         }
         if let Some(y) = e.yield_dg {
             sqlx::query("UPDATE brews SET yield_dg = ? WHERE id = ?").bind(y).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(b) = e.boiler {
+            let (c, t) = b.unwrap_or((None, None));
+            sqlx::query("UPDATE brews SET boiler_current_c = ?, boiler_target_c = ? WHERE id = ?").bind(c).bind(t).bind(id).execute(&mut *tx).await?;
         }
         sqlx::query("UPDATE brews SET updated_at = ? WHERE id = ?").bind(now()).bind(&cur.id).execute(&mut *tx).await?;
         tx.commit().await?;

@@ -329,7 +329,7 @@ pub fn shot_json(s: &Brew) -> Value {
         "started_at": s.started_at, "duration_ds": s.duration_ds, "yield_dg": s.yield_dg, "target_g": s.target_g,
         "source": s.source, "ended": s.ended, "dose_dg": s.dose_dg, "grind": s.grind, "rating": s.rating, "note": s.note,
         "ratio": match (s.yield_dg, s.dose_dg) { (Some(y), Some(d)) if d > 0 => json!((y as f64 / d as f64 * 100.0).round() / 100.0), _ => Value::Null },
-        "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind })),
+        "device": s.device_id.as_ref().map(|id| json!({ "id": id, "name": s.device_name, "kind": s.device_kind, "platform": s.device_platform })),
         "pre_brew": s.pre_brew().map(|(i, o)| json!({ "in": i as f64 / 10.0, "out": o as f64 / 10.0 })),
         "boiler": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
         "prep": s.prep(),
@@ -442,6 +442,16 @@ fn patch_field<T: serde::de::DeserializeOwned>(b: &serde_json::Map<String, Value
     }
 }
 
+/// `"boiler": {"current", "target"}` replaces both parts (a missing or null
+/// part is cleared); `null` clears both; a missing key leaves it. A bad
+/// value is a 400, not dropped as on the hub's endpoints.
+fn boiler_field(b: &serde_json::Map<String, Value>) -> Result<Option<Option<pull_domain::shot::Boiler>>, ApiError> {
+    match b.get("boiler") {
+        None => Ok(None),
+        Some(v) => pull_domain::shot::boiler_edit(Some(v)).map(Some).map_err(ApiError::bad),
+    }
+}
+
 async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let v: Value = serde_json::from_slice(&body).map_err(|_| ApiError::bad("Body must be JSON."))?;
     let b = v.as_object().ok_or_else(|| ApiError::bad("Body must be an object."))?;
@@ -458,6 +468,7 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         yield_dg,
         prep: prep_field(b)?,
         grinder_id: patch_field(b, "grinder_id")?,
+        boiler: boiler_field(b)?,
     };
     let mut out = shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?);
     // A curve only from the device that saved the shot (its owner).
@@ -479,10 +490,13 @@ struct ManualShotBody {
     shot: pull_service::HandShot,
 }
 
-async fn create_manual_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<ManualShotBody>) -> Result<Response, ApiError> {
+async fn create_manual_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(v): Json<Value>) -> Result<Response, ApiError> {
     if d.kind() != DeviceKind::Phone {
         return Err(ApiError(StatusCode::FORBIDDEN, "Only the app can do this.".into()));
     }
+    let boiler = pull_domain::shot::boiler_edit(v.get("boiler")).map_err(ApiError::bad)?;
+    let mut b: ManualShotBody = serde_json::from_value(v).map_err(|e| ApiError::bad(format!("Body: {e}")))?;
+    b.shot.boiler = boiler;
     let (created, shot) = pull.add_app_shot_by_hand(b.shot, b.id, d.id).await?;
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(shot_json(&shot))).into_response())

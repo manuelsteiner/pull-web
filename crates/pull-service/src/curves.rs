@@ -85,7 +85,9 @@ impl Pull {
                 return Ok((json!({ "id": null, "attached_to": null, "samples_ignored": true }), false));
             }
         };
-        let (run, created) = self.store().put_hub_run(&hub.id, &NewRun { run_id, started_at, duration_ds, yield_dg, ended, curve: &c }).await?;
+        // Like on /hub/shots: an odd boiler reading is dropped, never the run.
+        let boiler = curve_boiler(hub, run_id, b.get("boiler"));
+        let (run, created) = self.store().put_hub_run(&hub.id, &NewRun { run_id, started_at, duration_ds, yield_dg, ended, curve: &c, boiler }).await?;
         let attached = if created && run.attached_at.is_none() { self.try_attach_run(&run).await? } else { run.shot_id.clone() };
         Ok((json!({ "id": run.id, "attached_to": attached, "samples_ignored": false }), created))
     }
@@ -125,6 +127,8 @@ impl Pull {
     /// samples; either way the run is settled.
     async fn attach_run_to(&self, run: &HubRun, shot_id: &str) -> Result<()> {
         let shot = self.store().brew(shot_id).await?;
+        // The hub's boiler reading where the app saved none.
+        let boiler = self.store().fill_brew_boiler(shot_id, run).await?;
         let keep_old = match self.store().curve(shot_id).await? {
             Some(old) => old.lost() <= run.lost(),
             None => false,
@@ -134,6 +138,8 @@ impl Pull {
             let d = curve::derive(&c.samples, shot.duration_ds, shot.pre_brew());
             self.store().put_curve_from(shot_id, &c, ALGO, &d, "hub").await?;
             self.store().curve_changed(shot_id).await?;
+        }
+        if boiler || !keep_old {
             self.emit(Event::ShotChanged(shot_id.to_owned()));
         }
         self.store().mark_run_attached(&run.id, shot_id).await?;
@@ -144,4 +150,11 @@ impl Pull {
     pub async fn runs_near(&self, t: i64, window_s: i64) -> Result<Vec<HubRun>> {
         Ok(self.store().runs_near(t, window_s).await?)
     }
+}
+
+fn curve_boiler(hub: &Device, run_id: &str, v: Option<&Value>) -> Option<pull_domain::shot::Boiler> {
+    pull_domain::shot::boiler(v).unwrap_or_else(|why| {
+        tracing::warn!("hub {}: run {run_id}: boiler ignored: {why}", hub.name);
+        None
+    })
 }

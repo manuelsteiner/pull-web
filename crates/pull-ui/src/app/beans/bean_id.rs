@@ -262,7 +262,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // "Light" and where the bag is in its espresso window (its own, else
     // its degree's), if it has either.
     let level_label: Option<String> = r.roast_level.as_deref().and_then(pull_domain::roast::level_label).map(str::to_owned);
-    let rest_state: Option<(String, &'static str)> = crate::ui::rest_state(&b, today);
+    // With a roast date: the full-width timeline; without: the window's days.
+    let rest_bar: Option<crate::ui::RestBar> = crate::ui::rest_bar(&b, today);
+    let rest_days: Option<(i64, i64)> = b.rest_window.filter(|_| rest_bar.is_none()).map(|w| (w.from, w.to));
     // When it went into the freezer and came out, each with its age; the
     // thaw row ends with how long it was frozen ("· 7 days frozen").
     let frozen: Option<crate::dates::Dated> = r.frozen_on.as_deref().and_then(|f| crate::dates::Dated::aged(f, today));
@@ -398,11 +400,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <div class="rows">
                             if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>crate::dates::when(d: rd.clone())</span></div> } else { <div class="r"><span class="l">"Roasted"</span><span class="secondary">"Unknown"</span></div> }
-                            if level_label.is_some() || rest_state.is_some() {
-                                <div class="r"><span class="l">"Roast"</span><span>
-                                    if let Some(l) = &level_label { (l) }
-                                    if let Some((label, dot)) = &rest_state { if level_label.is_some() { " · " } <span class=(*dot) aria-hidden="true"></span>(label) }
-                                </span></div>
+                            if let Some(l) = &level_label { <div class="r"><span class="l">"Roast"</span><span>(l)</span></div> }
+                            if let Some(rb) = &rest_bar {
+                                <div class="rest-block" role="img" aria-label=(rb.aria())>
+                                    <div class="rest-top"><span class=(rb.dot)></span>(&rb.label)</div>
+                                    <div class="rest-bar">
+                                        <span class=(if rb.in_window { "win strong" } else { "win" }) style=(format!("left:{:.2}%;width:{:.2}%", rb.window_left, rb.window_width))></span>
+                                        <span class=(if rb.frozen { "today frozen" } else { "today" }) data-state=(rb.dot.trim_start_matches("dot ")) style=(format!("left:{0:.2}%;transform:translate(-{0:.2}%, -50%)", rb.today))></span>
+                                    </div>
+                                    <div class="rest-caption"><span>"Day " (rb.age) " off roast"</span><span>"Window " (rb.from) "–" (rb.to) " days"</span></div>
+                                </div>
+                            } else if let Some((f, t)) = rest_days {
+                                <div class="r"><span class="l">"Rest window"</span><span>(f) "–" (t) " days"</span></div>
                             }
                             if let Some(t) = &roast_type { <div class="r"><span class="l">"Roast type"</span><span>(t)</span></div> }
                             if let Some(fz) = &frozen {

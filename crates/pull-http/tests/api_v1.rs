@@ -653,6 +653,78 @@ async fn a_device_says_what_it_is() {
     assert_eq!((s, &b["platform"]), (201, &json!("watch")));
     let (_, list) = call(&app, "GET", "/api/v1/devices", Some(b["token"].as_str().unwrap()), None).await;
     assert!(list["devices"].as_array().unwrap().iter().any(|d| d["name"] == "Wrist" && d["platform"] == "watch"), "{list}");
+    // A shot carries its device's platform; a hub's is null.
+    let token = b["token"].as_str().unwrap();
+    let id = pull_domain::new_id();
+    call(&app, "POST", "/api/v1/shots", Some(token), Some(json!({"id": id, "source": "phone", "ended": "auto", "duration_ds": 280, "started_at": 1795150000}))).await;
+    let (_, shot) = call(&app, "GET", &format!("/api/v1/shots/{id}"), Some(token), None).await;
+    assert_eq!(shot["device"]["platform"], "watch", "{shot}");
+    let (_, list) = call(&app, "GET", "/api/v1/shots", Some(token), None).await;
+    assert_eq!(list["shots"][0]["device"]["platform"], "watch");
+    let (_, hub) = pull.create_hub("kitchen", 3600, "").await.unwrap();
+    let hub_shot = pull_domain::new_id();
+    let (s, _) = call(&app, "POST", "/hub/shots", Some(&hub), Some(json!({"id": hub_shot, "source": "hub", "ended": "auto", "duration_ds": 270, "yield_dg": 360}))).await;
+    assert!(s == 200 || s == 201, "{s}");
+    let (_, shot) = call(&app, "GET", &format!("/api/v1/shots/{hub_shot}"), Some(token), None).await;
+    assert_eq!((&shot["device"]["kind"], &shot["device"]["platform"]), (&json!("hub"), &Value::Null), "{shot}");
+}
+
+/// The boiler is edited as one: both parts replaced, null clears, a bad
+/// value is a 400 (not dropped as from a hub), and the feed says so.
+#[tokio::test]
+async fn the_boiler_can_be_edited() {
+    let (app, pull) = setup().await;
+    let (_, phone) = pull.create_device(pull_service::DeviceKind::Phone, "iPhone").await.unwrap();
+    let id = pull_domain::new_id();
+    call(&app, "POST", "/api/v1/shots", Some(&phone), Some(json!({"id": id, "source": "phone", "ended": "auto", "duration_ds": 280, "started_at": 1795150000}))).await;
+    let path = format!("/api/v1/shots/{id}");
+    let (_, feed) = call(&app, "GET", "/api/v1/changes?since=0", Some(&phone), None).await;
+    let seq = feed["next"].as_i64().or_else(|| feed["seq"].as_i64()).unwrap_or(0);
+    let (s, b) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"boiler": {"current": 92.46, "target": 93}}))).await;
+    assert_eq!((s, &b["boiler"]), (200, &json!({"current": 92.5, "target": 93.0})), "{b}");
+    let (_, feed) = call(&app, "GET", &format!("/api/v1/changes?since={seq}"), Some(&phone), None).await;
+    assert!(feed["changes"].as_array().unwrap().iter().any(|c| c["entity"] == "brew" && c["id"] == json!(id)), "{feed}");
+    // A part left out is cleared.
+    let (_, b) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"boiler": {"target": 94.0}}))).await;
+    assert_eq!(b["boiler"], json!({"current": null, "target": 94.0}));
+    // Other edits leave it.
+    let (_, b) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"note": "ok"}))).await;
+    assert_eq!(b["boiler"], json!({"current": null, "target": 94.0}));
+    for bad in [json!({"current": 151}), json!({"current": -0.5}), json!({"target": "93"}), json!(93)] {
+        let (s, b) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"boiler": bad}))).await;
+        assert_eq!(s, 400, "{bad}: {b}");
+    }
+    let (_, b) = call(&app, "PATCH", &path, Some(&phone), Some(json!({"boiler": null}))).await;
+    assert_eq!(b["boiler"], Value::Null);
+    // Typed into the app.
+    let manual = |boiler: Value| json!({"id": pull_domain::new_id(), "started_at": pull_service::now() - 60, "duration_ds": 280, "boiler": boiler});
+    let (s, b) = call(&app, "POST", "/api/v1/shots/manual", Some(&phone), Some(manual(json!({"current": 92.0, "target": 93.0})))).await;
+    assert_eq!((s, &b["boiler"]), (201, &json!({"current": 92.0, "target": 93.0})), "{b}");
+    assert_eq!(call(&app, "POST", "/api/v1/shots/manual", Some(&phone), Some(manual(json!({"current": 300})))).await.0, 400);
+}
+
+/// A hub's boiler reading on a run it only watched lands on the app's
+/// shot when that has none, and never overwrites one.
+#[tokio::test]
+async fn a_run_brings_its_boiler() {
+    let (app, pull) = setup().await;
+    let (_, hub) = pull.create_hub("kitchen", 3600, "").await.unwrap();
+    let (_, watch) = pull.create_device(pull_service::DeviceKind::Phone, "Watch").await.unwrap();
+    let (samples, total) = curve(270, 280);
+    let (a, b) = (pull_domain::new_id(), pull_domain::new_id());
+    call(&app, "POST", "/api/v1/shots", Some(&watch), Some(json!({"id": a, "source": "phone", "ended": "auto", "duration_ds": 280, "started_at": 1795150000}))).await;
+    call(&app, "POST", "/api/v1/shots", Some(&watch), Some(json!({"id": b, "source": "phone", "ended": "auto", "duration_ds": 300, "started_at": 1795160000, "boiler": {"current": 90.0, "target": 91.0}}))).await;
+    let (_, r) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-a", "started_at": 1795150001, "duration_ds": 280, "samples": samples, "samples_total": total, "boiler": {"current": 92.5, "target": 93.0}}))).await;
+    assert_eq!(r["attached_to"], json!(a));
+    let (_, r) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-b", "started_at": 1795160001, "duration_ds": 300, "samples": samples, "samples_total": total, "boiler": {"current": 92.5, "target": 93.0}}))).await;
+    assert_eq!(r["attached_to"], json!(b));
+    let (_, s) = call(&app, "GET", &format!("/api/v1/shots/{a}"), Some(&watch), None).await;
+    assert_eq!(s["boiler"], json!({"current": 92.5, "target": 93.0}));
+    let (_, s) = call(&app, "GET", &format!("/api/v1/shots/{b}"), Some(&watch), None).await;
+    assert_eq!(s["boiler"], json!({"current": 90.0, "target": 91.0}));
+    // An odd reading is dropped, never the run.
+    let (s, r) = call(&app, "POST", "/hub/runs", Some(&hub), Some(json!({"run_id": "r-c", "started_at": 1795170000, "duration_ds": 250, "samples": samples, "samples_total": total, "boiler": {"current": "hot"}}))).await;
+    assert_eq!((s, r["id"].is_string()), (201, true), "{r}");
 }
 
 /// "Get logs" from a script: `logs:request` sets the hub's request, a

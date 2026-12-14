@@ -102,6 +102,56 @@ pub fn rest_state(b: &pull_store::Bean, today: i64) -> Option<(String, &'static 
     Some((st.label(), dot))
 }
 
+/// The bag page's rest timeline (the app's): where today sits between
+/// roasting and the window. Positions are % of the bar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RestBar {
+    pub label: String,
+    pub dot: &'static str,
+    /// Days that count (off roast, minus freezer days).
+    pub age: i64,
+    pub from: i64,
+    pub to: i64,
+    pub window_left: f64,
+    pub window_width: f64,
+    pub today: f64,
+    pub in_window: bool,
+    pub frozen: bool,
+}
+
+impl RestBar {
+    pub fn aria(&self) -> String {
+        format!("Rest: {}. Day {} off roast, window {} to {} days.", self.label, self.age, self.from, self.to)
+    }
+}
+
+/// None without a roast date (not in the future) or a window.
+pub fn rest_bar(b: &pull_store::Bean, today: i64) -> Option<RestBar> {
+    let (label, dot) = rest_state(b, today)?;
+    let w = b.rest_window?;
+    let roast = b.row.roast_date.as_deref().and_then(pull_domain::rules::parse_day)?;
+    let age = pull_domain::roast::rest_age(roast, b.freeze(), today).max(0);
+    Some(rest_bar_at(label, dot, age, w.from, w.to))
+}
+
+fn rest_bar_at(label: String, dot: &'static str, age: i64, from: i64, to: i64) -> RestBar {
+    let (s, e, a) = (from as f64, to as f64, age as f64);
+    let scale = (e + 3f64.max((e - s) / 2.0)).max((a + 1.0).min(e * 2.0)).max(1.0);
+    let pct = |v: f64| (100.0 * v / scale).clamp(0.0, 100.0);
+    RestBar {
+        in_window: dot == "dot green",
+        frozen: dot == "dot frozen",
+        label,
+        dot,
+        age,
+        from,
+        to,
+        window_left: pct(s),
+        window_width: pct(e) - pct(s),
+        today: pct(a),
+    }
+}
+
 /// A list row's third line for a bag: the rest dot and label, or the
 /// freeze note, else what little there is ("New bag", "Finished · 12 shots").
 pub fn bean_status(b: &pull_store::Bean, today: i64) -> (String, Option<&'static str>) {
@@ -419,6 +469,25 @@ pub fn take_token(key: &str) -> Option<(String, String)> {
     let i = v.iter().position(|t| t.0 == key)?;
     let (_, label, token, _) = v.remove(i);
     Some((label, token))
+}
+
+#[cfg(test)]
+mod rest_bar_tests {
+    #[test]
+    fn the_scale_leaves_room_past_the_window() {
+        // 7–14: scale max(14 + 3.5, min(4, 28)) = 17.5.
+        let b = super::rest_bar_at("Resting, ready in 4 days".into(), "dot amber", 3, 7, 14);
+        assert!((b.window_left - 40.0).abs() < 1e-9 && (b.window_width - 40.0).abs() < 1e-9 && (b.today - 100.0 * 3.0 / 17.5).abs() < 1e-9, "{b:?}");
+        assert!(!b.in_window);
+        // Short window: at least 3 days after it. 2–4 → 7.
+        let b = super::rest_bar_at("x".into(), "dot green", 3, 2, 4);
+        assert!((b.today - 100.0 * 3.0 / 7.0).abs() < 1e-9 && b.in_window);
+        // Long past: grows with age up to twice the window's end. 7–14, day 25 → 26; day 40 → 28.
+        assert!((super::rest_bar_at("x".into(), "dot grey", 25, 7, 14).today - 100.0 * 25.0 / 26.0).abs() < 1e-9);
+        assert_eq!(super::rest_bar_at("x".into(), "dot grey", 40, 7, 14).today, 100.0);
+        let b = super::rest_bar_at("Past its best".into(), "dot grey", 20, 7, 14);
+        assert_eq!(b.aria(), "Rest: Past its best. Day 20 off roast, window 7 to 14 days.");
+    }
 }
 
 pub fn apple_platform_label(platform: Option<&str>) -> Option<&'static str> {

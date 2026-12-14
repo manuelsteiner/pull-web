@@ -84,6 +84,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                         <p class="help">"Leave dose blank to use the bag’s dose. Leave grind blank to use the last setting on this grinder."</p>
                         crate::app::shots::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
+                        crate::app::shots::machine_fields(current: None, target: None)
                         <div class="field-row two">
                             <div class="field">
                                 <label for="day">"Day"</label>
@@ -132,6 +133,10 @@ pub struct NewShotForm {
     note: String,
     #[serde(default)]
     grinder_id: String,
+    #[serde(default)]
+    boiler_c: String,
+    #[serde(default)]
+    boiler_target_c: String,
     /// prep_tool_0, prep_setting_0, …
     #[serde(flatten)]
     rest: std::collections::HashMap<String, String>,
@@ -165,6 +170,10 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
         (Ok(y), Ok(t), Ok(d)) => (y, t, d),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return Ok(back(here, "error", &e)),
     };
+    let boiler = match crate::app::shots::parse_boiler(&f.boiler_c, &f.boiler_target_c) {
+        Ok(b) => b,
+        Err(e) => return Ok(back(here, "error", &e)),
+    };
     let Some(duration_ds) = time_ds else { return Ok(back(here, "error", "The time is missing.")) };
     let Some(started_at) = local_to_unix(&tz, &f.day, &f.at) else { return Ok(back(here, "error", "That day or time isn't valid.")) };
     let shot = pull_service::HandShot {
@@ -176,6 +185,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
         grind: Some(f.grind.trim().to_owned()),
         rating: f.rating.parse::<i64>().ok().filter(|r| *r > 0),
         note: f.note.clone(),
+        boiler,
     };
     let s = match p.add_shot_by_hand(shot).await {
         Ok(s) => s,

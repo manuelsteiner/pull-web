@@ -206,6 +206,45 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
     })
 }
 
+/// The coffee boiler, the same on Add a shot and Edit shot: empty = not set.
+#[topcoat::view::component]
+pub async fn machine_fields(cx: &Cx, current: Option<f64>, target: Option<f64>) -> Result<impl View> {
+    let v = |c: Option<f64>| c.map(|c| format!("{c:.1}")).unwrap_or_default();
+    Ok(view! {
+        <fieldset class="field machine-fields" aria-describedby="boiler-help">
+            <legend class="label">"Machine"</legend>
+            <div class="field-row two">
+                <div class="field">
+                    <label for="boiler_c">"Boiler"</label>
+                    <div class="with-unit"><input id="boiler_c" name="boiler_c" inputmode="decimal" value=(v(current)) placeholder="92.5" autocomplete="off"><span class="u">"°C"</span></div>
+                </div>
+                <div class="field">
+                    <label for="boiler_target_c">"Boiler target"</label>
+                    <div class="with-unit"><input id="boiler_target_c" name="boiler_target_c" inputmode="decimal" value=(v(target)) placeholder="93.0" autocomplete="off"><span class="u">"°C"</span></div>
+                </div>
+            </div>
+            <span class="help" id="boiler-help">"The coffee boiler when the shot started."</span>
+        </fieldset>
+    })
+}
+
+/// The two boiler inputs: each empty or 0–150 °C, rounded to 0.1.
+pub fn parse_boiler(current: &str, target: &str) -> std::result::Result<Option<pull_domain::shot::Boiler>, String> {
+    let one = |s: &str, what: &str| -> std::result::Result<Option<f64>, String> {
+        let s = s.trim().replace(',', ".");
+        if s.is_empty() {
+            return Ok(None);
+        }
+        let c: f64 = s.parse().map_err(|_| format!("{what}: '{s}' is not a number"))?;
+        if !(0.0..=pull_domain::shot::BOILER_EDIT_MAX_C).contains(&c) {
+            return Err(format!("{what} must be between 0 and 150 °C."));
+        }
+        Ok(Some((c * 10.0).round() / 10.0))
+    };
+    let (c, t) = (one(current, "Boiler")?, one(target, "Boiler target")?);
+    Ok((c.is_some() || t.is_some()).then_some((c, t)))
+}
+
 /// The prep rows posted, in order; an empty setting is the tool's usual one.
 /// `None` when the form showed no rows (no tools). Rows may be numbered with
 /// gaps (a step removed, one added): their order is the numbers' order.

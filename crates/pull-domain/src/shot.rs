@@ -205,15 +205,29 @@ mod pre_brew_tests {
 pub type Boiler = (Option<f64>, Option<f64>);
 
 pub fn boiler(v: Option<&serde_json::Value>) -> Result<Option<Boiler>, String> {
+    boiler_upto(v, 200.0)
+}
+
+/// The most an edited boiler part may be, °C.
+pub const BOILER_EDIT_MAX_C: f64 = 150.0;
+
+/// `boiler` in an edit or a shot typed in (`PATCH /api/v1/shots/{id}`,
+/// manual shots, MCP): the same shape, each part 0–150 °C. `null`, `{}` or
+/// both parts missing/null: `None` (both cleared).
+pub fn boiler_edit(v: Option<&serde_json::Value>) -> Result<Option<Boiler>, String> {
+    boiler_upto(v, BOILER_EDIT_MAX_C)
+}
+
+fn boiler_upto(v: Option<&serde_json::Value>, max: f64) -> Result<Option<Boiler>, String> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
-    let o = v.as_object().ok_or("boiler is not an object")?;
+    let o = v.as_object().ok_or("boiler must be an object like {\"current\": 92.5, \"target\": 93.0}")?;
     let part = |k: &str| -> Result<Option<f64>, String> {
         match o.get(k) {
             None | Some(serde_json::Value::Null) => Ok(None),
             Some(x) => {
-                let c = x.as_f64().ok_or_else(|| format!("boiler.{k} is not a number"))?;
-                if !(0.0..=200.0).contains(&c) {
-                    return Err(format!("boiler.{k} is outside 0–200 °C"));
+                let c = x.as_f64().ok_or_else(|| format!("boiler.{k} must be a number of °C"))?;
+                if !(0.0..=max).contains(&c) {
+                    return Err(format!("boiler.{k} must be between 0 and {max:.0} °C"));
                 }
                 Ok(Some((c * 10.0).round() / 10.0))
             }
@@ -235,6 +249,13 @@ mod boiler_tests {
         assert_eq!(super::boiler(Some(&json!({}))), Ok(None));
         for bad in [json!(92.5), json!({"current": "92"}), json!({"target": 300})] {
             assert!(super::boiler(Some(&bad)).is_err(), "{bad}");
+        }
+        assert_eq!(super::boiler(Some(&json!({"current": 170}))), Ok(Some((Some(170.0), None))));
+        assert!(super::boiler_edit(Some(&json!({"current": 170}))).is_err());
+        assert_eq!(super::boiler_edit(Some(&json!({"current": 92.46, "target": null}))), Ok(Some((Some(92.5), None))));
+        assert_eq!(super::boiler_edit(Some(&json!(null))), Ok(None));
+        for bad in [json!({"current": -1}), json!({"target": "93"}), json!([92])] {
+            assert!(super::boiler_edit(Some(&bad)).is_err(), "{bad}");
         }
     }
 }

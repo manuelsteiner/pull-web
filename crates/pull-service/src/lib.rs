@@ -140,6 +140,10 @@ pub struct HandShot {
     pub rating: Option<i64>,
     #[serde(default)]
     pub note: String,
+    /// The coffee boiler `(current, target)` °C, checked by the caller
+    /// (`pull_domain::shot::boiler_edit`).
+    #[serde(skip)]
+    pub boiler: Option<pull_domain::shot::Boiler>,
 }
 
 /// The application: cheap to clone, shared by every front door.
@@ -678,7 +682,7 @@ impl Pull {
             dose_dg: s.dose_dg,
             note: Some(s.note).filter(|n| !n.trim().is_empty()),
             pre_brew: None,
-            boiler: None,
+            boiler: s.boiler,
         };
         let created = matches!(self.0.store.create_brew(&new).await?, pull_store::Created::New { .. });
         if created {

@@ -249,6 +249,18 @@ ul.list .icon:first-child { color: var(--muted); }
 .rows { display: grid; }
 .rows .r { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--divider); min-width: 0; }
 .rows .r:last-child { border-bottom: 0; }
+/* The bag's rest timeline: label, a bar from roasting past the window, days. */
+.rows .rest-block { padding: 11px 0 12px; border-bottom: 1px solid var(--divider); display: grid; gap: 9px; }
+.rows .rest-block:last-child { border-bottom: 0; }
+.rest-top { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rest-bar { position: relative; height: 4px; border-radius: 99px; background: var(--track); margin: 4px 0; }
+.rest-bar .win { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--dot-green); opacity: 0.45; }
+.rest-bar .win.strong { opacity: 1; }
+.rest-bar .today { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 99px; box-sizing: border-box; box-shadow: 0 0 0 2px var(--card); background: var(--dim); }
+.rest-bar .today[data-state="amber"] { background: var(--amber); }
+.rest-bar .today[data-state="green"] { background: var(--dot-green); }
+.rest-bar .today.frozen { background: var(--card); border: 2px solid var(--dim); }
+.rest-caption { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .rows .r > :last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .rows .r .l { color: var(--muted); flex: none; }
 .card.rows { padding-top: 6px; padding-bottom: 6px; }
@@ -880,6 +892,9 @@ fieldset.scopes .scope code { line-height: 1.3; }
 .prep-steps { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .prep-steps > legend { padding: 0; margin-bottom: 6px; float: left; width: 100%; }
 .prep-steps > legend + * { clear: both; }
+.machine-fields { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.machine-fields > legend { padding: 0; margin-bottom: 6px; float: left; width: 100%; }
+.machine-fields > legend + * { clear: both; }
 /* A step: number, tool, setting, remove. The setting gets real width; below
    600 px it goes under the tool. */
 .prep-step { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(15rem, 1fr) auto; gap: 8px; align-items: center; }

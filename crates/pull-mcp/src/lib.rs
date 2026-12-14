@@ -18,7 +18,7 @@ use rmcp::{
     tool, tool_handler, tool_router,
     transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The `/mcp` endpoint as a tower service (stateless: no sessions to lose on
@@ -401,6 +401,25 @@ pub struct UpdateShot {
     pub puck_prep: Option<Vec<PrepStepParam>>,
     /// The grinder the grind was set on (list_grinders gives ids); "" for none.
     pub grinder_id: Option<String>,
+    /// The coffee boiler when the shot started, °C: replaces both parts (a
+    /// part left out or null is cleared); null clears both. Each 0 to 150,
+    /// rounded to 0.1.
+    #[serde(default, deserialize_with = "present")]
+    #[schemars(with = "Option<BoilerParam>")]
+    pub boiler_c: Option<Option<BoilerParam>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct BoilerParam {
+    /// The boiler's temperature, like 92.5.
+    pub current: Option<f64>,
+    /// What it was set to, like 93.0.
+    pub target: Option<f64>,
+}
+
+/// A field given as null is `Some(None)`; left out it stays `None`.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -607,7 +626,7 @@ impl PullMcp {
         ok(json!(tools.iter().map(|t| json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived": t.archived_at.is_some(), "shots": t.shots })).collect::<Vec<_>>()))
     }
 
-    #[tool(description = "Change a shot: rating, note, grind, grinder, dose, puck prep, or which bag it was. Only the fields given change.", annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    #[tool(description = "Change a shot: rating, note, grind, grinder, dose, puck prep, boiler temperature, or which bag it was. Only the fields given change.", annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn update_shot(&self, parts: Parts, Parameters(p): Parameters<UpdateShot>) -> CallToolResult {
         let dose = match p.dose_g {
             Some(g) => match grams_to_dg(g) {
@@ -615,6 +634,13 @@ impl PullMcp {
                 None => return fail("dose_g must be a positive number of grams"),
             },
             None => None,
+        };
+        let boiler = match &p.boiler_c {
+            None => None,
+            Some(b) => match pull_domain::shot::boiler_edit(Some(&json!(b))) {
+                Ok(b) => Some(b),
+                Err(why) => return fail(why.replace("boiler.", "boiler_c.")),
+            },
         };
         let e = BrewEdit {
             bean_id: clearable(&p.bean_id),
@@ -625,6 +651,7 @@ impl PullMcp {
             yield_dg: None,
             grinder_id: clearable(&p.grinder_id),
             prep: p.puck_prep.map(|v| v.into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting.unwrap_or_default() }).collect()),
+            boiler,
         };
         let s = tri!(self.pull.edit_shot(&p.id, &e, caller(&parts).as_deref()).await);
         ok(shot_json(&s, &self.pull.local_tz().await))

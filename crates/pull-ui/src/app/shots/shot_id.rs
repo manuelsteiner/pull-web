@@ -30,6 +30,24 @@ pub fn ended_label(source: Option<&str>, ended: Option<&str>) -> &'static str {
     }
 }
 
+/// Where the shot came from, one line (the app's `WebShot.sourceLabel`).
+/// Hub shots from before `source` existed have none: still the hub's.
+pub fn source_label(source: Option<&str>, device_name: Option<&str>, kind: Option<&str>, platform: Option<&str>) -> String {
+    let name = device_name.map(str::trim).filter(|n| !n.is_empty());
+    let app = crate::ui::apple_platform_label(platform).or(name);
+    match source {
+        Some("phone") => app.unwrap_or("Pull app").to_owned(),
+        None if kind == Some("hub") => name.map(|n| format!("Hub · {n}")).unwrap_or_else(|| "Hub".into()),
+        Some("hub") => name.map(|n| format!("Hub · {n}")).unwrap_or_else(|| "Hub".into()),
+        Some("paddle") => name.map(|n| format!("Paddle · saved by {n}")).unwrap_or_else(|| "Paddle".into()),
+        // Typed in: on the web, or in the app (POST /api/v1/shots/manual).
+        _ => match app {
+            Some(a) => format!("By hand · on {a}"),
+            None => "By hand · on the web".into(),
+        },
+    }
+}
+
 /// A nice step (1 / 2 / 5 × 10^k) for about `n` gridlines up to `max`.
 pub(crate) fn nice_step(max: f64, n: f64) -> f64 {
     let raw = (max / n).max(1e-6);
@@ -104,6 +122,26 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
 }
 
 /// 30 → "3", 15 → "1.5".
+#[cfg(test)]
+mod tests {
+    use super::source_label;
+
+    #[test]
+    fn source_reads_like_the_app() {
+        assert_eq!(source_label(Some("phone"), Some("Manu's Watch"), Some("phone"), Some("watch")), "Apple Watch");
+        assert_eq!(source_label(Some("phone"), Some("Old phone"), Some("phone"), None), "Old phone");
+        assert_eq!(source_label(Some("phone"), None, Some("phone"), None), "Pull app");
+        assert_eq!(source_label(Some("hub"), Some("Kitchen"), Some("hub"), None), "Hub · Kitchen");
+        assert_eq!(source_label(Some("hub"), None, Some("hub"), None), "Hub");
+        assert_eq!(source_label(Some("paddle"), Some("Kitchen"), Some("hub"), None), "Paddle · saved by Kitchen");
+        assert_eq!(source_label(Some("paddle"), None, Some("hub"), None), "Paddle");
+        assert_eq!(source_label(None, None, None, None), "By hand · on the web");
+        assert_eq!(source_label(None, Some("iPhone 16"), Some("phone"), Some("iphone")), "By hand · on iPhone");
+        assert_eq!(source_label(None, Some("Old phone"), Some("phone"), None), "By hand · on Old phone");
+        assert_eq!(source_label(None, Some("Kitchen"), Some("hub"), None), "Hub · Kitchen");
+    }
+}
+
 pub(crate) fn secs(ds: i64) -> String {
     if ds % 10 == 0 { (ds / 10).to_string() } else { tenths(ds) }
 }
@@ -253,14 +291,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             if let Some(t) = s.boiler_target_c { <span class="secondary">" (target " (format!("{t:.1}")) ")"</span> }
                         </span></div>
                     }
-                    if s.source.is_none() && s.device_id.is_none() {
-                        <div class="r"><span class="l">"Added"</span><span>"By hand, on the web"</span></div>
-                    } else {
-                        if s.source.as_deref() == Some("phone") {
-                            <div class="r"><span class="l">"Started on"</span><span>(crate::ui::apple_platform_label(s.device_platform.as_deref()).unwrap_or("PULL app"))</span></div>
-                        }
+                    <div class="r"><span class="l">"Source"</span><span>(source_label(s.source.as_deref(), s.device_id.as_ref().and(s.device_name.as_deref()), s.device_kind.as_deref(), s.device_platform.as_deref()))</span></div>
+                    if s.source.is_some() || s.device_kind.as_deref() == Some("hub") {
                         <div class="r"><span class="l">"Ended"</span><span>(ended_label(s.source.as_deref(), s.ended.as_deref()))</span></div>
-                        <div class="r"><span class="l">"Saved by"</span><span>(s.device_name.clone().unwrap_or_else(|| "Web".into()))</span></div>
                     }
                 </div>
                 if !s.note.is_empty() {

@@ -1,4 +1,4 @@
-//! Edit a shot: bean, yield, dose, grind, puck prep, rating, note.
+//! Edit a shot: bean, yield, dose, grind, boiler, puck prep, rating, note.
 
 use serde::Deserialize;
 use topcoat::{
@@ -72,6 +72,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
                         </div>
                         crate::app::shots::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
+                        crate::app::shots::machine_fields(current: s.boiler_current_c, target: s.boiler_target_c)
                     </section>
                     <section class="card form">
                         crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
@@ -108,6 +109,10 @@ pub struct ShotForm {
     note: String,
     #[serde(default)]
     grinder_id: String,
+    #[serde(default)]
+    boiler_c: String,
+    #[serde(default)]
+    boiler_target_c: String,
     /// prep_tool_0, prep_setting_0, …
     #[serde(flatten)]
     rest: std::collections::HashMap<String, String>,
@@ -128,6 +133,11 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
         Ok(y) => y,
         Err(e) => return Ok(back(&edit_here, "error", &e)),
     };
+    let boiler = match crate::app::shots::parse_boiler(&f.boiler_c, &f.boiler_target_c) {
+        Ok(b) => b,
+        Err(e) => return Ok(back(&edit_here, "error", &e)),
+    };
+    let cur_boiler = (cur.boiler_current_c.is_some() || cur.boiler_target_c.is_some()).then_some((cur.boiler_current_c, cur.boiler_target_c));
     let bean = (!f.bean_id.is_empty() && cur.bean_id.as_deref() != Some(f.bean_id.as_str()))
         .then_some(Some(f.bean_id));
     let rating = f.rating.parse::<i64>().ok().filter(|r| *r > 0);
@@ -147,6 +157,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
             let g = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
             (g != cur.grinder_id).then_some(g)
         },
+        boiler: (boiler != cur_boiler).then_some(boiler),
     };
     match p.edit_shot(&id, &edit, None).await {
         Ok(_) => Ok(back(&format!("/shots/{id}"), "saved", "Saved")),

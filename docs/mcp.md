@@ -62,7 +62,7 @@ honour `destructiveHint` ask anyway.
 |---|---|
 | `list_shots` | newest first; filter by bean or date range |
 | `get_shot` | one shot |
-| `update_shot` | rating, note, grind, dose, bean correction (same rules as the phone and web) |
+| `update_shot` | rating, note, grind, grinder, dose, puck prep, bean correction, `boiler_c` `{current, target}` (replaces both parts, null clears; each 0–150 °C, rounded to 0.1) — same rules as the phone and web |
 | `delete_shot` | soft delete (the web can undo it for a while); `destructiveHint: true` |
 | `shot_stats` | per bag: shots, mean time, mean ratio, ratings, grinds over the days since roast (later, with the stats page) |
 
