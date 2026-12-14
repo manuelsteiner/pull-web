@@ -87,6 +87,7 @@ fn shot(bean: Option<&str>, started: Option<i64>, stopped_by: StoppedBy) -> (Sho
         target_g: Some(36),
         bean_id: bean.map(str::to_owned),
         stopped_by,
+        source: None,
         pre_brew: None,
         boiler: None,
     });
