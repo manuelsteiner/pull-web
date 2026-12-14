@@ -7,7 +7,8 @@
 //!   (fewest days left first), then resting (ready soonest first), then in
 //!   the freezer, then past their best, then bags without a roast date or
 //!   window (added last first).
-//! - **Finished**: archived bags, after both, in the order they came.
+//! - **Finished**: archived bags, after both, the one finished last first
+//!   (then by last pull, latest first).
 //!
 //! Ties: roast date (older first, none last), then name.
 
@@ -25,7 +26,8 @@ pub enum Group {
 /// What the order needs to know about a bag.
 #[derive(Debug, Clone)]
 pub struct Bag<'a> {
-    pub archived: bool,
+    /// When it was finished (unix s); None while in use.
+    pub archived_at: Option<i64>,
     pub shots: i64,
     /// The latest shot's start (unix s).
     pub last_pulled_at: Option<i64>,
@@ -40,7 +42,7 @@ pub struct Bag<'a> {
 
 impl Bag<'_> {
     pub fn group(&self) -> Group {
-        if self.archived {
+        if self.archived_at.is_some() {
             Group::Finished
         } else if self.shots > 0 {
             Group::Open
@@ -72,13 +74,16 @@ fn ties(a: &Bag, b: &Bag) -> Ordering {
     roast.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
 }
 
-/// The list's order. Finished bags compare equal among themselves, so a
-/// stable sort keeps the order they came in.
+/// The list's order.
 pub fn compare(a: &Bag, b: &Bag) -> Ordering {
     a.group().cmp(&b.group()).then_with(|| match a.group() {
         Group::Open => b.last_pulled_at.cmp(&a.last_pulled_at).then_with(|| ties(a, b)),
         Group::UpNext => readiness(a).cmp(&readiness(b)).then_with(|| ties(a, b)),
-        Group::Finished => Ordering::Equal,
+        Group::Finished => b
+            .archived_at
+            .cmp(&a.archived_at)
+            .then_with(|| b.last_pulled_at.cmp(&a.last_pulled_at))
+            .then_with(|| ties(a, b)),
     })
 }
 
@@ -92,7 +97,7 @@ mod tests {
     use super::*;
 
     fn bag(name: &'static str) -> Bag<'static> {
-        Bag { archived: false, shots: 0, last_pulled_at: None, rest: None, roast_date: None, created_at: 0, name }
+        Bag { archived_at: None, shots: 0, last_pulled_at: None, rest: None, roast_date: None, created_at: 0, name }
     }
     fn names<'a>(v: &[Bag<'a>]) -> Vec<&'a str> {
         v.iter().map(|b| b.name).collect()
@@ -142,15 +147,16 @@ mod tests {
     }
 
     #[test]
-    fn finished_last_in_the_order_they_came() {
+    fn finished_last_newest_finish_first() {
         let mut v = vec![
-            Bag { archived: true, shots: 9, last_pulled_at: Some(1), ..bag("fin1") },
+            Bag { archived_at: Some(50), shots: 9, last_pulled_at: Some(40), ..bag("fin-old") },
             Bag { rest: Some(Rest::Resting { ready_in: 4 }), ..bag("new") },
-            Bag { archived: true, ..bag("fin2") },
+            Bag { archived_at: Some(90), ..bag("fin-new") },
             Bag { shots: 1, last_pulled_at: Some(1), ..bag("open") },
+            Bag { archived_at: Some(50), shots: 2, last_pulled_at: Some(45), ..bag("fin-same-later-pull") },
         ];
         sort(&mut v, |b| b.clone());
-        assert_eq!(names(&v), ["open", "new", "fin1", "fin2"]);
-        assert_eq!(v[3].group(), Group::Finished);
+        assert_eq!(names(&v), ["open", "new", "fin-new", "fin-same-later-pull", "fin-old"]);
+        assert_eq!(v[2].group(), Group::Finished);
     }
 }

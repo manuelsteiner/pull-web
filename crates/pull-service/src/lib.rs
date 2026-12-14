@@ -831,7 +831,7 @@ impl Pull {
 /// What [`pull_domain::lineup`] needs of a bag, `today` as days since 1970.
 pub fn lineup_bag(b: &Bean, today: i64) -> pull_domain::lineup::Bag<'_> {
     pull_domain::lineup::Bag {
-        archived: b.row.archived_at.is_some(),
+        archived_at: b.row.archived_at,
         shots: b.shots,
         last_pulled_at: b.last_pulled_at,
         rest: b.rest_at(today),

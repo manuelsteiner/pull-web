@@ -139,14 +139,15 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 }
 
 /// Beans: the open bags (last pulled first), then the new ones (readiest
-/// first; `pull_domain::lineup`), in one list; finished ones folded away.
+/// first; `pull_domain::lineup`), in one list; finished ones folded away,
+/// finished last first.
 #[page]
 async fn home(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
     let p = pull(cx);
     let tz = p.local_tz().await;
     let active = p.beans_in_order(Some(false), &tz).await?;
-    let archived = p.beans(Some(true)).await?;
+    let archived = p.beans_in_order(Some(true), &tz).await?;
     let msg = query_params::<Msg>(cx)?.clone();
     let today = tz.day(pull_service::now());
     let cards: Vec<(pull_store::Bean, (String, Option<&'static str>))> = active.into_iter().map(|b| { let m = crate::ui::bean_status(&b, today); (b, m) }).collect();
