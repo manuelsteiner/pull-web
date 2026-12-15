@@ -625,7 +625,7 @@ impl Store {
     pub async fn delete_bean(&self, id: &str, device: Option<&str>) -> Result<String> {
         let shots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE bean_id = ?").bind(id).fetch_one(&self.pool).await?;
         if shots > 0 {
-            return Err(Error::Conflict("This bag has shots: archive it instead.".into()));
+            return Err(Error::Conflict("This bag has brews: archive it instead.".into()));
         }
         let mut tx = self.pool.begin().await?;
         let name: Option<String> = sqlx::query_scalar("SELECT name FROM beans WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;

@@ -1,4 +1,4 @@
-//! Grinders: a shot's grind is plain text, read as "this setting on this
+//! Grinders: a brew's grind is plain text, read as "this setting on this
 //! grinder". New shots take the last shot's grinder, else the default.
 
 use serde::Deserialize;
@@ -17,7 +17,7 @@ use crate::{
 const HERE: &str = "/settings/grinders";
 
 fn plural(n: i64) -> String {
-    format!("{n} {}", if n == 1 { "shot" } else { "shots" })
+    format!("{n} {}", if n == 1 { "brew" } else { "brews" })
 }
 
 #[page]
@@ -31,7 +31,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
             <div class="page-head"><h1>"Grinders"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <p class="secondary lead">"A shot's grind is the setting on its grinder. New shots take the grinder of your last shot, else the default; the grind is filled in only from earlier shots on the same grinder."</p>
+            <p class="secondary lead">"A brew's grind is the setting on its grinder. A new shot takes the grinder of your last shot, else the default; a filter brew takes your last filter brew's. The grind is filled in only from earlier brews on the same grinder."</p>
             if !grinders.is_empty() {
                 <section class="card">
                     <ul class="list prep-tools">
@@ -153,7 +153,7 @@ pub async fn archive(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let away = f.archived == "1";
     Ok(match pull(cx).archive_grinder(&f.id, away, None).await {
-        Ok(()) => back(HERE, "saved", if away { "Archived; its shots keep it" } else { "Brought back" }),
+        Ok(()) => back(HERE, "saved", if away { "Archived; its brews keep it" } else { "Brought back" }),
         Err(e) => back(HERE, "error", &user_error(e)?),
     })
 }

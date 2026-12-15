@@ -55,7 +55,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             <span>(&t.name) if !t.setting.is_empty() { <span class="muted">" · " (&t.setting)</span> }</span>
                                             <span class="secondary">
                                                 if t.archived_at.is_some() { "Put away · " }
-                                                (plural(t.shots as usize, "shot", "shots"))
+                                                (plural(t.shots as usize, "brew", "brews"))
                                                 if !t.note.is_empty() { " · " (&t.note) }
                                             </span>
                                         </span>

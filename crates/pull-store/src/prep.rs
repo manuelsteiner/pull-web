@@ -170,7 +170,7 @@ impl Store {
         let t = self.prep_tool(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews s, json_each(s.prep) j WHERE j.value->>'tool' = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
-            return Err(Error::Conflict(format!("{} is part of {} shot(s); put it away instead.", t.name, any)));
+            return Err(Error::Conflict(format!("{} is part of {} brew(s); put it away instead.", t.name, any)));
         }
         let mut tx = self.pool.begin().await?;
         let payload = serde_json::json!([crate::trash::step("prep_tools", crate::trash::snapshot(&mut tx, "prep_tools", "id", id).await?)]);

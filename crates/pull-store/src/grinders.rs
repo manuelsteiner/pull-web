@@ -105,7 +105,7 @@ impl Store {
         let g = self.grinder(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE grinder_id = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
-            return Err(Error::Conflict(format!("{} has {} shot(s); archive it instead.", g.name, any)));
+            return Err(Error::Conflict(format!("{} has {} brew(s); archive it instead.", g.name, any)));
         }
         let mut tx = self.pool.begin().await?;
         let payload = serde_json::json!([crate::trash::step("grinders", crate::trash::snapshot(&mut tx, "grinders", "id", id).await?)]);
