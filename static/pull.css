@@ -355,8 +355,8 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 /* A tall cutout's height:100% doesn't hold in the thumb's auto grid row:
    pin images to the box. */
-.row-item.bean .thumb { position: relative; }
-.row-item.bean .thumb img { position: absolute; inset: 0; }
+.row-item .thumb { position: relative; }
+.row-item .thumb img { position: absolute; inset: 0; }
 /* "New bag" (no shots yet): the row's top-right corner on the phone, above
    the grams; the name leaves it room. */
 .row-item .new-pill { position: absolute; top: 7px; right: 16px; z-index: 1; padding: 2px 7px; border-radius: 999px;
@@ -695,7 +695,12 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .shot-detail .lead { font-size: 1.0625rem; }
 .bean-mini { display: flex; gap: 12px; align-items: center; }
 .bean-mini .t { width: 52px; height: 52px; border-radius: 10px; background: var(--background); display: grid; place-items: center; overflow: hidden; flex: none; }
-.bean-mini .t img { max-width: 100%; max-height: 100%; }
+/* Pinned to the box like the list thumbs: a cutout fits inside it, a
+   photo fills it. */
+.bean-mini .t { position: relative; }
+.bean-mini .t img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bean-mini .t img.cutout { padding: 9% 11%; box-sizing: border-box; object-fit: contain; }
+.bean-mini .t img.photo { object-fit: cover; }
 .bean-mini .grow { flex: 1; min-width: 0; }
 .bean-mini .name { font-weight: 500; }
 .bean-mini .grow > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

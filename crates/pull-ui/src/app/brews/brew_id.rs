@@ -119,8 +119,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 if let Some(b) = &bean {
                     <a class="card bean-mini link" href=(format!("/beans/{}", b.row.id))>
                         <div class="t">
-                            if let (Some(cid), Some(sha)) = (&b.cutout_id, &b.cutout_sha) { <img src=(file_url(cid, sha, "hub")) alt=""> }
-                            else if let (Some(cid), Some(sha)) = (&b.cover_id, &b.cover_sha) { <img src=(file_url(cid, sha, "thumb")) alt=""> }
+                            if let (Some(cid), Some(sha)) = (&b.cutout_id, &b.cutout_sha) { <img class="cutout" src=(file_url(cid, sha, "hub")) alt=""> }
+                            else if let (Some(cid), Some(sha)) = (&b.cover_id, &b.cover_sha) { <img class="photo" src=(file_url(cid, sha, "thumb")) alt=""> }
                         </div>
                         <div class="grow">
                             <div class="name">(&b.row.name)</div>
