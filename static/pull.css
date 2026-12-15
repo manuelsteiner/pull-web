@@ -107,7 +107,7 @@ p { margin: 0; }
 .status { display: flex; gap: 12px; align-items: center; font-size: var(--fs-label); color: var(--amber); }
 .icon-btn { width: 36px; height: 36px; border-radius: 999px; border: 1.5px solid var(--hairline); background: none; color: var(--muted);
             display: inline-grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
-.icon-btn:hover { color: var(--text); }
+.icon-btn:hover { color: var(--text); border-color: color-mix(in srgb, var(--crema) 60%, var(--hairline)); }
 .icon-btn .icon { width: 17px; height: 17px; }
 .icon-btn.done { color: var(--green); border-color: var(--toast-border); }
 /* The account button: the owner's initial. */
@@ -167,7 +167,7 @@ h2.group + section { margin-top: 0; }
 .signout-big { margin-top: 24px; }
 .pill.wide { width: 100%; justify-content: center; }
 .pill.danger { color: var(--amber); border-color: var(--amber-line); }
-.pill.danger:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.pill.danger:hover { color: var(--amber); border-color: var(--amber-line); background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
 .setting .what { display: grid; gap: 2px; }
 .setting.sep { margin: 18px 0 0; padding-top: 18px; border-top: 1px solid var(--divider); }
@@ -212,7 +212,7 @@ h2.group + section { margin-top: 0; }
 .pill { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 999px; box-sizing: border-box; line-height: 1;
         border: 1.5px solid var(--hairline); background: none; color: var(--muted); font: 400 var(--fs-pill) var(--font); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .pill .icon { width: 18px; height: 18px; }
-.pill:hover { color: var(--text); }
+.pill:hover { color: var(--text); border-color: color-mix(in srgb, var(--crema) 60%, var(--hairline)); }
 .pill.main { padding: 0 20px; background: var(--text); border-color: var(--text); color: var(--background); font-weight: 500; }
 .pill.main:hover { color: var(--background); opacity: 0.92; }
 .pill.small { height: 34px; padding: 0 13px; font-size: var(--fs-label); }
@@ -951,6 +951,8 @@ fieldset.scopes .scope code { line-height: 1.3; }
 .prep-tools details.tool > summary::-webkit-details-marker { display: none; }
 .prep-tools details.tool > summary > .icon { color: var(--dim); width: 18px; height: 18px; flex: none; }
 .prep-tools details.tool[open] > summary > .icon { color: var(--text); }
+/* Settings rows: the edit pencil warms to Crema under the pointer. */
+.prep-tools details.tool > summary:hover > .icon, .prep-tools details.tool > summary:focus-visible > .icon { color: var(--crema); }
 .prep-tools details.tool > .form { padding: 4px 0 8px; }
 .prep-tools details.tool > .actions { display: flex; gap: 8px; padding-bottom: 14px; }
 .prep-steps { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -1030,7 +1032,7 @@ fieldset.rest-window > legend { padding: 0; margin-bottom: 6px; }
 .button-row:empty { display: none; }
 /* Destructive icon buttons (trash): amber, like .pill.danger. */
 .icon-btn.danger { color: var(--amber); border-color: var(--amber-line); }
-.icon-btn.danger:hover { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.icon-btn.danger:hover { color: var(--amber); border-color: var(--amber-line); background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .actions .push-end { margin-left: auto; }
 /* A folded part of a card (reference text). */
 details.fold { border-top: 1px solid var(--divider); padding: 12px 0 2px; }
