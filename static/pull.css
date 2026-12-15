@@ -385,7 +385,7 @@ list card steps back to a plain grid and each row carries the surface. */
                                transition: border-color 160ms, transform 160ms var(--ease-css); }
   .list-card.beans .row-item .lines { display: contents; }
   .list-card.beans .row-item .thumb { grid-area: art; align-self: start; position: relative; width: 100%; height: auto; aspect-ratio: 1;
-                                     border-radius: 0; background: var(--track); margin-bottom: 12px; }
+                                     border-radius: 0; background: var(--track); margin-bottom: 12px; } /* the band, cutout or not */
   .list-card.beans .row-item .thumb img { position: absolute; inset: 0; }
   .list-card.beans .row-item .thumb img.cutout { padding: 12%; }
   .list-card.beans .row-item .thumb .drop { width: 30px; height: 34px; }
@@ -597,8 +597,9 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 .thumb { width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--background); display: grid; place-items: center; overflow: hidden; }
 .thumb img.cutout { width: 100%; height: 100%; padding: 9% 11%; box-sizing: border-box; object-fit: contain; }
 .thumb img.photo { width: 100%; height: 100%; object-fit: cover; }
-/* A cutout stands on the card itself, as on the bean gallery; the tile
-   stays behind photos and placeholders. */
+/* In lists a cutout stands on the card itself; the tile stays behind photos
+   and placeholders. The bean gallery's own rule outranks this one on purpose:
+   its picture area keeps the --track band, a shade off the text block below. */
 .thumb:has(img.cutout), .bean-mini .t:has(img.cutout) { background: none; }
 .thumb .drop { width: 16px; height: 18px; }
 .shot-note { font-size: var(--fs-secondary); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: -4px; }
