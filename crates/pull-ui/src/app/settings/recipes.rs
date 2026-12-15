@@ -2,6 +2,8 @@
 //! calls out while brewing; the rest are notes. Assistants fill them in
 //! (MCP `save_recipe`); a brew keeps the text it was made with.
 
+pub mod recipe_id;
+
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -15,12 +17,12 @@ use crate::{
     ui::{back, guard, icon, notices, pull, tenths, user_error},
 };
 
-const HERE: &str = "/settings/recipes";
+pub(crate) const HERE: &str = "/settings/recipes";
 const CUE_HINT: &str = "One step per line. Start a line with a time, like 0:45 to 150 g, slow spiral, and the app calls it out while you brew; \"to 150 g\" is the scale weight to reach. Other lines are notes.";
 
 /// The fields of a recipe, on Add and on each recipe.
 #[topcoat::view::component]
-async fn recipe_fields(cx: &Cx, key: String, r: Option<pull_store::Recipe>) -> Result<impl View> {
+pub(crate) async fn recipe_fields(cx: &Cx, key: String, r: Option<pull_store::Recipe>) -> Result<impl View> {
     let r = r.unwrap_or_else(|| pull_store::Recipe { method: "pourover".into(), ..Default::default() });
     let num = |d: Option<i64>| d.map(tenths).unwrap_or_default();
     let cues = pull_domain::brew::cues(&r.text);
@@ -85,52 +87,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <ul class="list prep-tools">
                         for r in &recipes {
                             <li>
-                                <details class="tool" data-sheet=(&r.name)>
-                                    <summary>
-                                        <span class="what">
-                                            <span>(&r.name) <span class="muted">" · " (r.method().label())</span></span>
-                                            <span class="secondary">
-                                                if r.archived_at.is_some() { "Put away · " }
-                                                if let (Some(d), Some(w)) = (r.dose_dg, r.water_dg) { (tenths(d)) " g to " (tenths(w).trim_end_matches(".0").to_owned()) " g · " }
-                                                (format!("{} {}", r.brews, if r.brews == 1 { "brew" } else { "brews" }))
-                                            </span>
+                                <a class="tool" href=(format!("{HERE}/{}", r.id))>
+                                    <span class="what">
+                                        <span>(&r.name) <span class="muted">" · " (r.method().label())</span></span>
+                                        <span class="secondary">
+                                            if r.archived_at.is_some() { "Archived · " }
+                                            if let (Some(d), Some(w)) = (r.dose_dg, r.water_dg) { (tenths(d)) " g to " (tenths(w).trim_end_matches(".0").to_owned()) " g · " }
+                                            (format!("{} {}", r.brews, if r.brews == 1 { "brew" } else { "brews" }))
                                         </span>
-                                        icon(name: "edit")
-                                    </summary>
-                                    <form class="form" method="post" action="/settings/recipes/save">
-                                        <input type="hidden" name="id" value=(&r.id)>
-                                        recipe_fields(key: r.id.clone(), r: Some(r.clone()))
-                                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                                    </form>
-                                    <div class="actions">
-                                        <form method="post" action="/settings/recipes/archive">
-                                            <input type="hidden" name="id" value=(&r.id)>
-                                            if r.archived_at.is_some() {
-                                                <input type="hidden" name="archived" value="0">
-                                                <button class="pill small" type="submit">icon(name: "unarchive") "Bring back"</button>
-                                            } else {
-                                                <input type="hidden" name="archived" value="1">
-                                                <button class="pill small" type="submit">icon(name: "archive") "Put away"</button>
-                                            }
-                                        </form>
-                                        <form method="post" action="/settings/recipes/delete">
-                                            <input type="hidden" name="id" value=(&r.id)>
-                                            <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
-                                        </form>
-                                    </div>
-                                </details>
+                                    </span>
+                                    icon(name: "edit")
+                                </a>
                             </li>
                         }
                     </ul>
                 </section>
             }
-            <details class="add new-item" data-sheet="New recipe">
-                <summary class="pill">icon(name: "plus") "New recipe"</summary>
-                <form class="form" method="post" action="/settings/recipes/add">
-                    recipe_fields(key: "new".to_owned(), r: None)
-                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add recipe"</button></div>
-                </form>
-            </details>
+            <div class="actions"><a class="pill" href=(format!("{HERE}/new"))>icon(name: "plus") "New recipe"</a></div>
         </main>
     })
 }
@@ -174,26 +147,28 @@ fn input(f: &RecipeForm) -> std::result::Result<pull_store::RecipeInput, String>
 #[route(POST "./add")]
 pub async fn add(cx: &Cx, Form(f): Form<RecipeForm>) -> Result<SeeOther> {
     guard(cx).await?;
+    let new = format!("{HERE}/new");
     let i = match input(&f) {
         Ok(i) => i,
-        Err(e) => return Ok(back(HERE, "error", &e)),
+        Err(e) => return Ok(back(&new, "error", &e)),
     };
     Ok(match pull(cx).add_recipe(&i, None).await {
         Ok(r) => back(HERE, "saved", &format!("Added {}", r.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&new, "error", &user_error(e)?),
     })
 }
 
 #[route(POST "./save")]
 pub async fn save(cx: &Cx, Form(f): Form<RecipeForm>) -> Result<SeeOther> {
     guard(cx).await?;
+    let item = format!("{HERE}/{}", f.id);
     let i = match input(&f) {
         Ok(i) => i,
-        Err(e) => return Ok(back(HERE, "error", &e)),
+        Err(e) => return Ok(back(&item, "error", &e)),
     };
     Ok(match pull(cx).edit_recipe(&f.id, &i, None).await {
         Ok(r) => back(HERE, "saved", &format!("Saved {}", r.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&item, "error", &user_error(e)?),
     })
 }
 
@@ -202,8 +177,8 @@ pub async fn archive(cx: &Cx, Form(f): Form<RecipeForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let away = f.archived == "1";
     Ok(match pull(cx).archive_recipe(&f.id, away, None).await {
-        Ok(()) => back(HERE, "saved", if away { "Put away; brews keep their text" } else { "Brought back" }),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Ok(()) => back(HERE, "saved", if away { "Archived; brews keep their text" } else { "Brought back" }),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -212,6 +187,6 @@ pub async fn delete(cx: &Cx, Form(f): Form<RecipeForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).delete_recipe(&f.id, None).await {
         Ok(t) => crate::ui::undoable(HERE, &t),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }

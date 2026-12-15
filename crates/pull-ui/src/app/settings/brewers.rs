@@ -2,6 +2,8 @@
 //! with. Each has a method; the next brew with it carries over its dose,
 //! water, grind, recipe and prep.
 
+pub mod brewer_id;
+
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -15,9 +17,9 @@ use crate::{
     ui::{back, guard, icon, notices, pull, user_error},
 };
 
-const HERE: &str = "/settings/brewers";
+pub(crate) const HERE: &str = "/settings/brewers";
 
-fn plural(n: i64) -> String {
+pub(crate) fn plural(n: i64) -> String {
     format!("{n} {}", if n == 1 { "brew" } else { "brews" })
 }
 
@@ -30,6 +32,28 @@ async fn method_select(cx: &Cx, id: String, selected: String) -> Result<impl Vie
                 <option value=(m.as_str()) selected=(selected == m.as_str()) data-secondary=(m.examples())>(m.label())</option>
             }
         </select>
+    })
+}
+
+/// A brewer's fields, on its page and on New brewer.
+#[topcoat::view::component]
+pub(crate) async fn brewer_fields(cx: &Cx, w: Option<pull_store::Brewer>) -> Result<impl View> {
+    let (name, method, note) = w.map(|w| (w.name, w.method, w.note)).unwrap_or_else(|| (String::new(), "pourover".into(), String::new()));
+    Ok(view! {
+        <div class="field-row two">
+            <div class="field">
+                <label for="w-name">"Name"</label>
+                <input id="w-name" name="name" required="" maxlength="60" value=(&name) placeholder="Origami">
+            </div>
+            <div class="field">
+                <label for="w-method">"Method"</label>
+                method_select(id: "w-method".to_owned(), selected: method.clone())
+            </div>
+        </div>
+        <div class="field">
+            <label for="w-note">"Note"</label>
+            <input id="w-note" name="note" maxlength="200" value=(&note) placeholder="Size 2, with the wave papers">
+        </div>
     })
 }
 
@@ -50,80 +74,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <ul class="list prep-tools">
                         for w in &brewers {
                             <li>
-                                <details class="tool" data-sheet=(&w.name)>
-                                    <summary>
-                                        <span class="what">
-                                            <span>(&w.name) <span class="muted">" · " (w.method().label())</span></span>
-                                            <span class="secondary">
-                                                if w.archived_at.is_some() { "Put away · " }
-                                                (plural(w.brews))
-                                                if !w.note.is_empty() { " · " (&w.note) }
-                                            </span>
+                                <a class="tool" href=(format!("{HERE}/{}", w.id))>
+                                    <span class="what">
+                                        <span>(&w.name) <span class="muted">" · " (w.method().label())</span></span>
+                                        <span class="secondary">
+                                            if w.archived_at.is_some() { "Archived · " }
+                                            (plural(w.brews))
+                                            if !w.note.is_empty() { " · " (&w.note) }
                                         </span>
-                                        icon(name: "edit")
-                                    </summary>
-                                    <form class="form" method="post" action="/settings/brewers/save">
-                                        <input type="hidden" name="id" value=(&w.id)>
-                                        <div class="field-row two">
-                                            <div class="field">
-                                                <label for=(format!("n-{}", w.id))>"Name"</label>
-                                                <input id=(format!("n-{}", w.id)) name="name" required="" maxlength="60" value=(&w.name)>
-                                            </div>
-                                            <div class="field">
-                                                <label for=(format!("m-{}", w.id))>"Method"</label>
-                                                method_select(id: format!("m-{}", w.id), selected: w.method.clone())
-                                            </div>
-                                        </div>
-                                        <div class="field">
-                                            <label for=(format!("o-{}", w.id))>"Note"</label>
-                                            <input id=(format!("o-{}", w.id)) name="note" maxlength="200" value=(&w.note)>
-                                        </div>
-                                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                                    </form>
-                                    <div class="actions">
-                                        <form method="post" action="/settings/brewers/archive">
-                                            <input type="hidden" name="id" value=(&w.id)>
-                                            if w.archived_at.is_some() {
-                                                <input type="hidden" name="archived" value="0">
-                                                <button class="pill small" type="submit">icon(name: "unarchive") "Bring back"</button>
-                                            } else {
-                                                <input type="hidden" name="archived" value="1">
-                                                <button class="pill small" type="submit">icon(name: "archive") "Put away"</button>
-                                            }
-                                        </form>
-                                        if w.brews == 0 {
-                                            <form method="post" action="/settings/brewers/delete">
-                                                <input type="hidden" name="id" value=(&w.id)>
-                                                <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
-                                            </form>
-                                        }
-                                    </div>
-                                </details>
+                                    </span>
+                                    icon(name: "edit")
+                                </a>
                             </li>
                         }
                     </ul>
                 </section>
             }
-            <details class="add new-item" data-sheet="New brewer">
-                <summary class="pill">icon(name: "plus") "New brewer"</summary>
-                <form class="form" method="post" action="/settings/brewers/add">
-                    <div class="field-row two">
-                        <div class="field">
-                            <label for="w-name">"Name"</label>
-                            <input id="w-name" name="name" required="" maxlength="60" placeholder="Origami">
-                        </div>
-                        <div class="field">
-                            <label for="w-method">"Method"</label>
-                            method_select(id: "w-method".to_owned(), selected: "pourover".to_owned())
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="w-note">"Note"</label>
-                        <input id="w-note" name="note" maxlength="200" placeholder="Size 2, with the wave papers">
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add brewer"</button></div>
-                </form>
-            </details>
+            <div class="actions"><a class="pill" href=(format!("{HERE}/new"))>icon(name: "plus") "New brewer"</a></div>
         </main>
     })
 }
@@ -147,7 +114,7 @@ pub async fn add(cx: &Cx, Form(f): Form<BrewerForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).add_brewer(&f.name, &f.method, &f.note, None).await {
         Ok(w) => back(HERE, "saved", &format!("Added {}", w.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/new"), "error", &user_error(e)?),
     })
 }
 
@@ -156,7 +123,7 @@ pub async fn save(cx: &Cx, Form(f): Form<BrewerForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).edit_brewer(&f.id, &f.name, &f.method, &f.note, None).await {
         Ok(w) => back(HERE, "saved", &format!("Saved {}", w.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -165,8 +132,8 @@ pub async fn archive(cx: &Cx, Form(f): Form<BrewerForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let away = f.archived == "1";
     Ok(match pull(cx).archive_brewer(&f.id, away, None).await {
-        Ok(()) => back(HERE, "saved", if away { "Put away; its brews keep it" } else { "Brought back" }),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Ok(()) => back(HERE, "saved", if away { "Archived; its brews keep it" } else { "Brought back" }),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -175,6 +142,6 @@ pub async fn delete(cx: &Cx, Form(f): Form<BrewerForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).delete_brewer(&f.id, None).await {
         Ok(t) => crate::ui::undoable(HERE, &t),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }

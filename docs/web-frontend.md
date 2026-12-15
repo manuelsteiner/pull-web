@@ -155,7 +155,11 @@ Details and CSS in [../design/](../design/README.md). The short version:
 - Settings on wide screens is one shell (the `settings::shell` layout):
   the side nav stays on every /settings page with its section marked, the
   page fills the slot beside it, and a sub-page gets "Section ›" in place
-  of "‹ Settings". Two-column sub-pages (machine, hub, firmware) keep two
+  of "‹ Settings". The gear lists (grinders, prep tools, brewers, recipes)
+  open each item, and New, as a page in the same slot, like a hub or a
+  machine: "Section › List ›" on wide screens, "‹ List" on the phone, and
+  Save, Archive (or Make default, Bring back) and Delete in one row; Delete
+  shows only while nothing uses the item. Two-column sub-pages (machine, hub, firmware) keep two
   columns in the slot from 1280 px, one below. The phone drills down as
   before.
 - Sheets: small, focused tasks open in one component (pull.js `Sheet`), a

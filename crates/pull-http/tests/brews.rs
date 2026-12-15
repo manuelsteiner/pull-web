@@ -143,7 +143,7 @@ async fn a_filter_brew_stays_out_of_the_espresso_surfaces() {
     assert_eq!(d["grind"], "18");
     assert_eq!(d["recipe_id"], json!(recipe));
 
-    // A used brewer can't be deleted, only put away.
+    // A used brewer can't be deleted, only archived.
     assert_eq!(call(&app, "DELETE", &format!("/api/v1/brewers/{brewer}"), t, None).await.0, 409);
     let (_, w) = call(&app, "PATCH", &format!("/api/v1/brewers/{brewer}"), t, Some(json!({"archived": true}))).await;
     assert!(w["archived_at"].as_i64().is_some());

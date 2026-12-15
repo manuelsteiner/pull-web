@@ -156,7 +156,7 @@ impl Store {
         self.prep_tool(id).await
     }
 
-    /// Put away (no longer offered for new steps) or bring back. Shots keep it.
+    /// Archive (no longer offered for new steps) or bring back. Shots keep it.
     pub async fn archive_prep_tool(&self, id: &str, archived: bool) -> Result<()> {
         let r = sqlx::query("UPDATE prep_tools SET archived_at = ?, updated_at = ? WHERE id = ?").bind(archived.then(now)).bind(now()).bind(id).execute(&self.pool).await?;
         if r.rows_affected() == 0 {
@@ -165,12 +165,12 @@ impl Store {
         self.change("prep_tool", id, "upsert", None).await
     }
 
-    /// Only a tool no shot used; otherwise put it away.
+    /// Only a tool no shot used; otherwise archive it.
     pub async fn delete_prep_tool(&self, id: &str) -> Result<String> {
         let t = self.prep_tool(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews s, json_each(s.prep) j WHERE j.value->>'tool' = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
-            return Err(Error::Conflict(format!("{} is part of {} brew(s); put it away instead.", t.name, any)));
+            return Err(Error::Conflict(format!("{} is part of {} brew(s); archive it instead.", t.name, any)));
         }
         let mut tx = self.pool.begin().await?;
         let payload = serde_json::json!([crate::trash::step("prep_tools", crate::trash::snapshot(&mut tx, "prep_tools", "id", id).await?)]);

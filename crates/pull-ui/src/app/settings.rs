@@ -41,6 +41,24 @@ fn section_of(path: &str) -> Option<&'static str> {
     })
 }
 
+/// A list's item page (`/settings/recipes/{id}`, or `new`): the list it
+/// belongs to, for a second "List ›" crumb that stands in for its back link.
+fn list_of(path: &str) -> Option<(&'static str, &'static str)> {
+    let mut parts = path.strip_prefix("/settings/")?.trim_end_matches('/').split('/');
+    let list = parts.next()?;
+    parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(match list {
+        "grinders" => ("/settings/grinders", "Grinders"),
+        "prep" => ("/settings/prep", "Prep tools"),
+        "brewers" => ("/settings/brewers", "Brewers"),
+        "recipes" => ("/settings/recipes", "Recipes"),
+        _ => return None,
+    })
+}
+
 /// Every settings page on wide screens: the side nav, the current section
 /// marked, and the page in the slot (a sub-page gets "Section ›" above it).
 /// On the phone only the slot shows, as before.
@@ -50,8 +68,14 @@ async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let cur = section_of(path);
     // A page that is its section (Firmware) needs no "Firmware ›" above its title.
     let label = cur.filter(|_| path.trim_end_matches('/') != "/settings/firmware").and_then(|c| SECTIONS.iter().find(|(id, _)| *id == c)).map(|(_, l)| *l);
+    let list = list_of(path);
+    let shell_class = match (label.is_some(), list.is_some()) {
+        (true, true) => "settings-shell has-crumb in-list",
+        (true, false) => "settings-shell has-crumb",
+        _ => "settings-shell",
+    };
     Ok(view! {
-        <div class=(if label.is_some() { "settings-shell has-crumb" } else { "settings-shell" })>
+        <div class=(shell_class)>
             <nav class="settings-nav" aria-label="Settings sections">
                 for (id, l) in SECTIONS {
                     // Firmware is a page of its own: the nav opens it in the slot.
@@ -61,6 +85,9 @@ async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
             <div class="settings-slot">
                 if let (Some(c), Some(l)) = (cur, label) {
                     <a class="crumb" href=(format!("/settings#{c}"))>(l) icon(name: "next")</a>
+                }
+                if let Some((href, l)) = list {
+                    <a class="crumb" href=(href)>(l) icon(name: "next")</a>
                 }
                 (slot)
             </div>

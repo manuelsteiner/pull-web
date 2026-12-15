@@ -159,7 +159,7 @@ impl Store {
         self.brewer(id).await
     }
 
-    /// Put away (not offered for new brews) or bring back.
+    /// Archive (not offered for new brews) or bring back.
     pub async fn archive_brewer(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
         let r = sqlx::query("UPDATE brewers SET archived_at = ?, updated_at = ? WHERE id = ?").bind(archived.then(now)).bind(now()).bind(id).execute(&self.pool).await?;
         if r.rows_affected() == 0 {
@@ -168,12 +168,12 @@ impl Store {
         self.change("brewer", id, "upsert", device).await
     }
 
-    /// Only a brewer no brew used; otherwise put it away.
+    /// Only a brewer no brew used; otherwise archive it.
     pub async fn delete_brewer(&self, id: &str, device: Option<&str>) -> Result<String> {
         let w = self.brewer(id).await?;
         let any: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brews WHERE brewer_id = ?").bind(id).fetch_one(&self.pool).await?;
         if any > 0 {
-            return Err(Error::Conflict(format!("{} has {} brew(s); put it away instead.", w.name, any)));
+            return Err(Error::Conflict(format!("{} has {} brew(s); archive it instead.", w.name, any)));
         }
         let mut tx = self.pool.begin().await?;
         let payload = serde_json::json!([crate::trash::step("brewers", crate::trash::snapshot(&mut tx, "brewers", "id", id).await?)]);

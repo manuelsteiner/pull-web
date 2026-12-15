@@ -1,6 +1,8 @@
 //! Grinders: a brew's grind is plain text, read as "this setting on this
 //! grinder". New shots take the last shot's grinder, else the default.
 
+pub mod grinder_id;
+
 use serde::Deserialize;
 use topcoat::{
     Result,
@@ -14,10 +16,26 @@ use crate::{
     ui::{back, guard, icon, notices, pull, user_error},
 };
 
-const HERE: &str = "/settings/grinders";
+pub(crate) const HERE: &str = "/settings/grinders";
 
-fn plural(n: i64) -> String {
+pub(crate) fn plural(n: i64) -> String {
     format!("{n} {}", if n == 1 { "brew" } else { "brews" })
+}
+
+/// A grinder's fields, on its page and on New grinder.
+#[topcoat::view::component]
+pub(crate) async fn grinder_fields(cx: &Cx, g: Option<pull_store::Grinder>) -> Result<impl View> {
+    let (name, note) = g.map(|g| (g.name, g.note)).unwrap_or_default();
+    Ok(view! {
+        <div class="field">
+            <label for="g-name">"Name"</label>
+            <input id="g-name" name="name" required="" maxlength="60" value=(&name) placeholder="Hand grinder">
+        </div>
+        <div class="field">
+            <label for="g-note">"Note"</label>
+            <input id="g-note" name="note" maxlength="500" value=(&note)>
+        </div>
+    })
 }
 
 #[page]
@@ -37,74 +55,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <ul class="list prep-tools">
                         for g in &grinders {
                             <li>
-                                <details class="tool" data-sheet=(&g.name)>
-                                    <summary>
-                                        <span class="what">
-                                            <span>(&g.name) if g.default_for_new { <span class="muted">" · default"</span> }</span>
-                                            <span class="secondary">
-                                                if g.archived_at.is_some() { "Archived · " }
-                                                (plural(g.shots))
-                                                if !g.note.is_empty() { " · " (&g.note) }
-                                            </span>
+                                <a class="tool" href=(format!("{HERE}/{}", g.id))>
+                                    <span class="what">
+                                        <span>(&g.name) if g.default_for_new { <span class="muted">" · default"</span> }</span>
+                                        <span class="secondary">
+                                            if g.archived_at.is_some() { "Archived · " }
+                                            (plural(g.shots))
+                                            if !g.note.is_empty() { " · " (&g.note) }
                                         </span>
-                                        icon(name: "edit")
-                                    </summary>
-                                    <form class="form" method="post" action="/settings/grinders/save">
-                                        <input type="hidden" name="id" value=(&g.id)>
-                                        <div class="field">
-                                            <label for=(format!("n-{}", g.id))>"Name"</label>
-                                            <input id=(format!("n-{}", g.id)) name="name" required="" maxlength="60" value=(&g.name)>
-                                        </div>
-                                        <div class="field">
-                                            <label for=(format!("o-{}", g.id))>"Note"</label>
-                                            <input id=(format!("o-{}", g.id)) name="note" maxlength="500" value=(&g.note)>
-                                        </div>
-                                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                                    </form>
-                                    <div class="actions">
-                                        if g.archived_at.is_none() && !g.default_for_new {
-                                            <form method="post" action="/settings/grinders/default">
-                                                <input type="hidden" name="id" value=(&g.id)>
-                                                <button class="pill small" type="submit">icon(name: "check") "Make default"</button>
-                                            </form>
-                                        }
-                                        <form method="post" action="/settings/grinders/archive">
-                                            <input type="hidden" name="id" value=(&g.id)>
-                                            if g.archived_at.is_some() {
-                                                <input type="hidden" name="archived" value="0">
-                                                <button class="pill small" type="submit">icon(name: "unarchive") "Bring back"</button>
-                                            } else {
-                                                <input type="hidden" name="archived" value="1">
-                                                <button class="pill small" type="submit">icon(name: "archive") "Archive"</button>
-                                            }
-                                        </form>
-                                        if g.shots == 0 {
-                                            <form method="post" action="/settings/grinders/delete">
-                                                <input type="hidden" name="id" value=(&g.id)>
-                                                <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
-                                            </form>
-                                        }
-                                    </div>
-                                </details>
+                                    </span>
+                                    icon(name: "edit")
+                                </a>
                             </li>
                         }
                     </ul>
                 </section>
             }
-            <details class="add new-item" data-sheet="New grinder">
-                <summary class="pill">icon(name: "plus") "New grinder"</summary>
-                <form class="form" method="post" action="/settings/grinders/add">
-                    <div class="field">
-                        <label for="g-name">"Name"</label>
-                        <input id="g-name" name="name" required="" maxlength="60" placeholder="Hand grinder">
-                    </div>
-                    <div class="field">
-                        <label for="g-note">"Note"</label>
-                        <input id="g-note" name="note" maxlength="500">
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add grinder"</button></div>
-                </form>
-            </details>
+            <div class="actions"><a class="pill" href=(format!("{HERE}/new"))>icon(name: "plus") "New grinder"</a></div>
         </main>
     })
 }
@@ -126,7 +93,7 @@ pub async fn add(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).add_grinder(&f.name, &f.note, None).await {
         Ok(g) => back(HERE, "saved", &format!("Added {}", g.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/new"), "error", &user_error(e)?),
     })
 }
 
@@ -135,7 +102,7 @@ pub async fn save(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).edit_grinder(&f.id, &f.name, &f.note, None).await {
         Ok(g) => back(HERE, "saved", &format!("Saved {}", g.name)),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -144,7 +111,7 @@ pub async fn make_default(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOthe
     guard(cx).await?;
     Ok(match pull(cx).set_default_grinder(&f.id, true, None).await {
         Ok(()) => back(HERE, "saved", "Default set"),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -154,7 +121,7 @@ pub async fn archive(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     let away = f.archived == "1";
     Ok(match pull(cx).archive_grinder(&f.id, away, None).await {
         Ok(()) => back(HERE, "saved", if away { "Archived; its brews keep it" } else { "Brought back" }),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
 
@@ -163,6 +130,6 @@ pub async fn delete(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).delete_grinder(&f.id, None).await {
         Ok(t) => crate::ui::undoable(HERE, &t),
-        Err(e) => back(HERE, "error", &user_error(e)?),
+        Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }

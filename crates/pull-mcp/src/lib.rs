@@ -899,7 +899,7 @@ impl PullMcp {
     }
 
     #[tool(
-        description = "Rename a brewer, change its method or note, or put it away (archived).",
+        description = "Rename a brewer, change its method or note, or archive it.",
         annotations(read_only_hint = false, destructive_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn update_brewer(&self, parts: Parts, Parameters(p): Parameters<UpdateBrewer>) -> CallToolResult {

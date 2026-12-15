@@ -72,7 +72,7 @@ impl Store {
         self.grinder(id).await
     }
 
-    /// Put away (not offered for new shots, no longer the default) or bring back.
+    /// Archive (not offered for new shots, no longer the default) or bring back.
     pub async fn archive_grinder(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
         self.grinder(id).await?;
         sqlx::query("UPDATE grinders SET archived_at = ?, default_for_new = CASE WHEN ? THEN 0 ELSE default_for_new END, updated_at = ? WHERE id = ?")

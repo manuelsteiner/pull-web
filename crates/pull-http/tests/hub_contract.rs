@@ -843,7 +843,7 @@ async fn puck_prep_carries_forward() {
     // Renaming shows everywhere; the shot keeps its own setting.
     t.pull.edit_prep_tool(&dist.id, "Cera+", "6", "").await.unwrap();
     assert_eq!(pull_store::prep_label(&t.pull.shot(third.as_str()).await.unwrap().prep()), "Cera+ 5");
-    // A used tool is put away, not deleted; an unknown tool is refused.
+    // A used tool is archived, not deleted; an unknown tool is refused.
     assert!(t.pull.delete_prep_tool(&dist.id).await.is_err());
     assert!(t.pull.edit_shot(third.as_str(), &BrewEdit { prep: Some(vec![PrepEntry { tool: "nope".into(), setting: String::new() }]), ..Default::default() }, None).await.is_err());
     // An empty list clears it, and that carries forward too.
