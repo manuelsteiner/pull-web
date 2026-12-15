@@ -604,7 +604,9 @@ curve, `/shots/match`, `/stats`, the bean fields `shots`, `last_pulled_at`,
 carry-over, pick expiry, machine care counts and `/hub/state` count and
 show espresso only. A filter brew's id answers 404 on `/shots/{id}`.
 `shots_left` and the bag's weight still count every gram used. `/hub/state`
-leaves out bags with `roasting_type: "filter"` (espresso, omni and untyped
+leaves out bags with `roasting_type: "filter"`. Beans add `brews` and
+`last_brewed_at` (filter brews only), the counterparts of `shots` and
+`last_pulled_at`; `/hub/state` (espresso, omni and untyped
 bags stay).
 
 ```

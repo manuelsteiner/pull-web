@@ -107,6 +107,8 @@ async fn a_filter_brew_stays_out_of_the_espresso_surfaces() {
     for k in ["shots", "last_pulled_at", "last_grind", "last_shot_ds"] {
         assert_eq!(after_bean[k], before_bean[k], "{k}");
     }
+    assert_eq!(after_bean["brews"], 1);
+    assert!(after_bean["last_brewed_at"].as_i64().is_some());
     let (_, stats) = call(&app, "GET", "/api/v1/stats", t, None).await;
     assert_eq!(stats["summary"]["shots"], 1);
     assert_eq!(stats["filter"]["summary"]["brews"], 1);
