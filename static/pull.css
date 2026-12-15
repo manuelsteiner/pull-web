@@ -519,6 +519,8 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 .pick-pop li .icon { width: 18px; height: 18px; visibility: hidden; }
 .pick-pop li[aria-selected="true"] .icon { visibility: visible; }
 .pick-pop li.active { background: var(--selected); }
+/* An option marked data-muted (a finished bean): faded like archived rows. */
+.pick-pop li.muted .v, .pick-pop li.muted .s { opacity: 0.6; }
 .pick-pop .none { padding: 14px; color: var(--muted); font-size: var(--fs-secondary); }
 .pick-scrim { position: fixed; inset: 0; z-index: 49; background: transparent; }
 @media (max-width: 599px) {

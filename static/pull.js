@@ -152,6 +152,7 @@
         li.id = sel.id + "-o" + i;
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", o.selected ? "true" : "false");
+        if (o.hasAttribute("data-muted")) li.className = "muted";
         li.innerHTML = CHECK + '<span class="v">' + esc(o.text) + "</span>" + (o.dataset.secondary ? '<span class="s">' + esc(o.dataset.secondary) + "</span>" : "");
         li.addEventListener("click", function () { choose(i); });
         li.addEventListener("mousemove", function () { if (active !== i) setActive(i); });

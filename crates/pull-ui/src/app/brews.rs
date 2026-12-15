@@ -115,7 +115,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <select class="pick" id="bean-filter" name="bean" data-autosubmit="" data-search="Search beans">
                             <option value="">"All beans"</option>
                             for b in &beans {
-                                <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
+                                <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default()) data-muted=(b.row.archived_at.is_some().then_some(""))>(&b.row.name)</option>
                             }
                         </select>
                         <noscript><button class="pill small" type="submit">icon(name: "search") "Filter"</button></noscript>
