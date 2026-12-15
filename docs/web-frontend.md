@@ -51,7 +51,7 @@ looking at it. It replaces the PocketBase admin UI.
 - **Rate in place** (built 14 Dec): the shot page and the bag page show
   five drops (faint when not rated) next to the date / in the Rating row.
   Tap one to rate, tap the set one again to clear. Each drop is a submit
-  button posting `rating` (0 clears) to `/shots/{id}/rating` or
+  button posting `rating` (0 clears) to `/brews/{id}/rating` or
   `/beans/{id}/rating`; with JS the drops repaint at once, the post runs in
   the background, the tapped drop pops, a short "✓ Saved" appears to their
   left, and a failed save puts the old value back. Hovering previews the
@@ -117,7 +117,7 @@ the bean's history) and is where you fix it.
 |---|---|
 | `/` | Beans (the default page; history is one click away) |
 | `/beans/new`, `/beans/{id}` | Bean editor |
-| `/shots`, `/shots?bean={id}`, `/shots/{id}` | History, with the edit panel |
+| `/brews`, `/brews?mode=espresso&bean={id}`, `/brews/{id}` | History of shots and filter brews; one brew |
 | `/roasters` | Roasters |
 | `/hubs`, `/devices` | Hubs; phones, assistants (MCP), sign-in methods |
 | `/login` | Sign-in: username + password, passkey, or the OIDC provider |
@@ -191,19 +191,26 @@ Details and CSS in [../design/](../design/README.md). The short version:
 
 ## Brews (built 15 Dec)
 
-The nav says **Brews**: one history of shots and filter brews at `/brews`,
-with All · Pull · Brew as a segmented switch and the bean filter beside it.
-`/shots` redirects there with `mode=pull` and its query (old links, the
-undo toast). In All, each row's figures start with a small mark: the drop
-for a shot, the dripper for a filter brew. Pull and Brew rows look as
-before, so the espresso list is unchanged. Shots keep their pages under
-`/shots/{id}`.
+The nav says **Brews**: one history of shots and filter brews at `/brews`.
+The header holds two pickers, kind (All brews · Espresso · Filter,
+`mode=espresso|filter`) and bean, and one Add button. In All, each row's
+figures start with a small mark: the drop for a shot, the dripper for a
+filter brew. Espresso rows look as before.
+
+Every brew lives under `/brews`; there are no `/shots` pages any more (old
+links 404). `/brews/{id}` shows a shot or a filter brew, `./edit` edits
+either (the shot form posts to `./edit/shot`), `./rating` and `./delete`
+take both, and shots compare at `./compare/{other}`. Add a brew is
+`/brews/new` with an Espresso · Filter switch at the top (`kind=`); without
+one the bean's roast type picks, else the kind of the last brew. The
+espresso form posts to `/brews/new/shot`. Push notifications open
+`/brews/{id}`. The JSON API keeps `/api/v1/shots`.
 
 A filter brew has its own page at `/brews/{id}`: big time (`m:ss`), water,
 ratio (water to coffee), the curve of water poured and the pour rate with
 the pours shaded and the taps marked, and bloom, pours, drawdown and pour
-rates (`pull_domain::brew::facts`). Add and edit at `/brews/new` and
-`/brews/{id}/edit`. Fields left blank on Add take the carry-over (the last
+rates (`pull_domain::brew::facts`). Add and edit at `/brews/new?kind=filter`
+and `/brews/{id}/edit`. Fields left blank on Add take the carry-over (the last
 brew with that brewer and bag). The recipe field carries the cue hint; no
 step editor.
 

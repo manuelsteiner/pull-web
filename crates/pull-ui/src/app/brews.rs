@@ -1,7 +1,8 @@
 //! Brews: shots and filter brews in one history, grouped by day, newest
-//! first. All · Pull (espresso) · Brew (filter).
+//! first. All brews · Espresso · Filter.
 
 pub mod brew_id;
+pub mod fields;
 pub mod new;
 
 use pull_store::{BrewMode, BrewQuery};
@@ -37,11 +38,6 @@ pub fn brew_figures(s: &pull_store::Brew) -> String {
     parts.join(" · ")
 }
 
-/// Where a list row goes: shots keep their own pages.
-pub fn brew_href(s: &pull_store::Brew) -> String {
-    if s.is_shot() { format!("/shots/{}", s.id) } else { format!("/brews/{}", s.id) }
-}
-
 #[page]
 pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
@@ -49,9 +45,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let f = query_params::<Filter>(cx)?.clone();
     let mode = f.mode.as_deref().and_then(BrewMode::parse).unwrap_or_default();
     let mode_key = match mode {
-        BrewMode::All => "all",
-        BrewMode::Shots => "pull",
-        BrewMode::Filter => "brew",
+        BrewMode::All => "",
+        BrewMode::Shots => "espresso",
+        BrewMode::Filter => "filter",
     };
     let tz = p.local_tz().await;
     let before = f.before.as_deref().and_then(|c| c.split_once(':')).and_then(|(w, id)| Some((w.parse().ok()?, id.to_owned())));
@@ -90,18 +86,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         .collect();
     let bean_amp = f.bean.as_ref().map(|b| format!("&bean={b}")).unwrap_or_default();
     let bean_qm = f.bean.as_ref().map(|b| format!("?bean={b}")).unwrap_or_default();
-    let mode_links: Vec<(String, &'static str, bool)> = [("all", "All"), ("pull", "Pull"), ("brew", "Brew")]
-        .into_iter()
-        .map(|(k, l)| (if k == "all" { format!("/brews{bean_qm}") } else { format!("/brews?mode={k}{bean_amp}") }, l, k == mode_key))
-        .collect();
-    let new_shot = format!("/shots/new{bean_qm}");
-    let new_brew = format!("/brews/new{bean_qm}");
+    // Add a brew of the kind in view; in All, the form picks (the bean's
+    // roast type, else the last brew's kind).
+    let new_brew = if mode == BrewMode::All { format!("/brews/new{bean_qm}") } else { format!("/brews/new?kind={mode_key}{bean_amp}") };
     let all_beans = if mode == BrewMode::All { "/brews".to_owned() } else { format!("/brews?mode={mode_key}") };
     let older = next.as_ref().map(|n| format!("/brews?before={n}{}{bean_amp}", if mode == BrewMode::All { String::new() } else { format!("&mode={mode_key}") }));
     let (unit_one, unit_many) = if mode == BrewMode::Shots { (" shot", " shots") } else { (" brew", " brews") };
     let (empty_title, empty_line) = match mode {
-        BrewMode::Shots => ("No shots yet", "Pull one on the machine, or log it with Add shot."),
-        BrewMode::Filter => ("No brews yet", "Brew with the app and your scale, or log one with Add brew."),
+        BrewMode::Shots => ("No shots yet", "Pull one on the machine, or log it with Add."),
+        BrewMode::Filter => ("No brews yet", "Brew with the app and your scale, or log one with Add."),
         BrewMode::All => ("Nothing brewed yet", "Pull a shot or brew a coffee, or log one by hand."),
     };
     let all = mode == BrewMode::All;
@@ -111,7 +104,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <h1>"Brews"</h1>
                 <div class="head-actions">
                     <form method="get" action="/brews" class="filter">
-                        if mode != BrewMode::All { <input type="hidden" name="mode" value=(mode_key)> }
+                        if let Some(w) = &f.brewer { <input type="hidden" name="brewer" value=(w)> }
+                        <label class="visually-hidden" for="mode-filter">"Kind"</label>
+                        <select class="pick" id="mode-filter" name="mode" data-autosubmit="">
+                            for (k, l) in [("", "All brews"), ("espresso", "Espresso"), ("filter", "Filter")] {
+                                <option value=(k) selected=(k == mode_key)>(l)</option>
+                            }
+                        </select>
                         <label class="visually-hidden" for="bean-filter">"Bean"</label>
                         <select class="pick" id="bean-filter" name="bean" data-autosubmit="" data-search="Search beans">
                             <option value="">"All beans"</option>
@@ -121,19 +120,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </select>
                         <noscript><button class="pill small" type="submit">icon(name: "search") "Filter"</button></noscript>
                     </form>
-                    if mode != BrewMode::Filter {
-                        <a class="pill main" href=(&new_shot) aria-label="Add a shot">icon(name: if all { "shots" } else { "plus" }) <span class="lbl">"Add shot"</span></a>
-                    }
-                    if mode != BrewMode::Shots {
-                        <a class=(if all { "pill" } else { "pill main" }) href=(&new_brew) aria-label="Add a brew">icon(name: if all { "dripper" } else { "plus" }) <span class="lbl">"Add brew"</span></a>
-                    }
+                    <a class="pill main" href=(&new_brew) aria-label="Add a brew">icon(name: "plus") <span class="lbl">"Add"</span></a>
                 </div>
             </div>
-            <nav class="seg mode-switch" aria-label="Which brews">
-                for (href, l, on) in &mode_links {
-                    <a href=(href) aria-current=(on.then_some("page"))>(*l)</a>
-                }
-            </nav>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if bean.is_some() {
                 <p class="secondary sub"><a href=(&all_beans)>"Show all beans"</a></p>
@@ -150,27 +139,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </h2>
                     <div class="card list-card shots">
                         for s in list {
-                            <a class="row-item shot" href=(brew_href(s)) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| if s.is_shot() { "Shot".into() } else { "Brew".into() }), crate::dates::clock_text(&tz, s.when())))>
+                            <a class="row-item shot" href=(format!("/brews/{}", s.id)) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| if s.is_shot() { "Shot".into() } else { "Brew".into() }), crate::dates::clock_text(&tz, s.when())))>
                                 <template>
-                                    if s.is_shot() {
-                                        <a href=(format!("/shots/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
-                                        if let Some(b) = &s.bean_id {
-                                            <a href=(format!("/beans/{b}"))>icon(name: "beans") "Open the bean"</a>
-                                            <a href=(format!("/shots/new?bean={b}"))>icon(name: "plus") "Add a shot of this bean"</a>
-                                        }
-                                        <form method="post" action=(format!("/shots/{}/delete", s.id))>
-                                            <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
-                                        </form>
-                                    } else {
-                                        <a href=(format!("/brews/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
-                                        if let Some(b) = &s.bean_id {
-                                            <a href=(format!("/beans/{b}"))>icon(name: "beans") "Open the bean"</a>
-                                            <a href=(format!("/brews/new?bean={b}"))>icon(name: "plus") "Add a brew of this bean"</a>
-                                        }
-                                        <form method="post" action=(format!("/brews/{}/delete", s.id))>
-                                            <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
-                                        </form>
+                                    <a href=(format!("/brews/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
+                                    if let Some(b) = &s.bean_id {
+                                        <a href=(format!("/beans/{b}"))>icon(name: "beans") "Open the bean"</a>
+                                        <a href=(format!("/brews/new?kind={}&bean={b}", if s.is_shot() { "espresso" } else { "filter" }))>icon(name: "plus") "Brew this bean again"</a>
                                     }
+                                    <form method="post" action=(format!("/brews/{}/delete", s.id))>
+                                        <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
+                                    </form>
                                 </template>
                                 <span class="thumb">
                                     if let Some((i, sha, cut)) = s.bean_id.as_ref().and_then(|b| pics.get(b)) {
@@ -196,7 +174,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     </span>
                                     <span class="l3 nums">
                                         if all { mode_glyph(shot: s.is_shot()) }
-                                        (if s.is_shot() { crate::app::shots::shot_figures(s) } else { brew_figures(s) })
+                                        (if s.is_shot() { crate::app::brews::fields::shot_figures(s) } else { brew_figures(s) })
                                     </span>
                                 </span>
                                 if let Some(r) = s.rating { <span class="end rating" role="img" aria-label=(format!("Rating {r} of 5"))>(r) "/5"</span> }

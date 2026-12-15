@@ -1,10 +1,12 @@
-//! Edit a filter brew.
+//! Edit a brew: a filter brew here, a shot in `shot`.
+
+pub mod shot;
 
 use topcoat::{
     Result,
     context::Cx,
     router::{content::Form, error::SeeOther, page, query_params, route},
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use super::brew_id;
@@ -21,7 +23,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
     let p = pull(cx);
     let id = brew_id(cx)?.clone();
-    let s = match p.filter_brew(&id).await {
+    let s = match p.brew(&id).await {
+        Ok(s) if s.deleted_at.is_none() && s.is_shot() => return Ok(shot::page(cx, id).await?.boxed()),
         Ok(s) if s.deleted_at.is_none() => s,
         _ => return Err(topcoat::router::error::not_found().into()),
     };
@@ -61,7 +64,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         brew_fields(v: v.clone(), beans: beans.clone(), brewers: brewers.clone(), recipes: recipes.clone(), grinders: grinders.clone(), bean_extra: bean_extra.clone())
                     </section>
                     <section class="card form">
-                        crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone(), filter: true)
+                        crate::app::brews::fields::prep_fields(tools: tools.clone(), steps: steps.clone(), filter: true)
                         crate::ui::rating_input(rating: s.rating.unwrap_or(0))
                         <div class="field">
                             <label for="note">"Note"</label>
@@ -76,7 +79,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
             </form>
         </main>
-    })
+    }
+    .boxed())
 }
 
 #[route(POST)]
@@ -93,7 +97,7 @@ pub async fn save(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
     let Some(duration_ds) = n.duration_ds else { return Ok(back(&here, "error", "The time is missing.")) };
     let opt = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
     let tools = p.prep_tools().await?;
-    let prep = crate::app::shots::parse_prep(&f.rest, &tools);
+    let prep = crate::app::brews::fields::parse_prep(&f.rest, &tools);
     let cur_prep: Vec<pull_store::PrepEntry> = cur.prep().into_iter().map(|s| pull_store::PrepEntry { tool: s.tool_id, setting: s.setting }).collect();
     let brewer = opt(&f.brewer_id);
     // "The brewer's" method: the (new) brewer's, else what the brew had.

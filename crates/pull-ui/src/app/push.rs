@@ -35,7 +35,7 @@ pub async fn subscribe(cx: &Cx, Json(s): Json<Subscribe>) -> Result<Json<Value>>
     let p = pull(cx);
     match p.push_subscribe(&s.endpoint, &s.keys.p256dh, &s.keys.auth, s.name.as_deref().unwrap_or("")).await {
         Ok(_) => {
-            let _ = p.push_all(&pull_service::Notice { title: "Notifications are on".into(), body: "You'll hear about each shot the hub saves.".into(), url: "/shots".into(), tag: "hello".into() }).await;
+            let _ = p.push_all(&pull_service::Notice { title: "Notifications are on".into(), body: "You'll hear about each shot the hub saves.".into(), url: "/brews".into(), tag: "hello".into() }).await;
             Ok(Json(json!({ "to": "/settings?saved=Notifications%20on" })))
         }
         Err(e) => Ok(Json(json!({ "error": user_error(e)? }))),
@@ -69,7 +69,7 @@ pub async fn remove(cx: &Cx, Form(f): Form<IdForm>) -> Result<SeeOther> {
 #[route(POST "./test")]
 pub async fn test(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
-    let n = pull_service::Notice { title: "36.2 g · Test".into(), body: "This is how a shot will look.".into(), url: "/shots".into(), tag: "test".into() };
+    let n = pull_service::Notice { title: "36.2 g · Test".into(), body: "This is how a shot will look.".into(), url: "/brews".into(), tag: "test".into() };
     match pull(cx).push_all(&n).await {
         Ok(0) => Ok(back("/settings", "error", "No device took it. Turn notifications off and on again there.")),
         Ok(k) => Ok(back("/settings", "saved", &format!("Sent to {k} device{}", if k == 1 { "" } else { "s" }))),

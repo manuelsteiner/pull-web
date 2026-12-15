@@ -9,7 +9,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use super::shot_id;
+use crate::app::brews::brew_id::brew_id as shot_id;
 use crate::ui::{guard, icon, pull, tenths};
 
 #[query_params(error = bad_request)]
@@ -48,9 +48,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let groups: Vec<_> = groups.into_iter().map(|(title, shots)| (title, rows(&shots))).collect();
     Ok(view! {
         <main id="main" class="narrow">
-            <a class="back" href=(format!("/shots/{id}"))>icon(name: "back") "Shot"</a>
+            <a class="back" href=(format!("/brews/{id}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Compare with"</h1></div>
-            <form class="actions compare-search" data-compare-search="" method="get" action=(format!("/shots/{id}/compare"))>
+            <form class="actions compare-search" data-compare-search="" method="get" action=(format!("/brews/{id}/compare"))>
                 <label class="label" for="compare-q">"Find a shot"</label>
                 <input id="compare-q" type="search" name="q" value=(&term) placeholder="Bean, roaster, note or day: 9 Dec" autocomplete="off">
                 <button class="pill" type="submit">icon(name: "search") "Search"</button>
@@ -65,7 +65,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="section-head"><h2>(title)</h2></div>
                         <ul class="list">
                             for (oid, when, time, bean) in list {
-                                <li><a href=(format!("/shots/{id}/compare/{oid}"))>
+                                <li><a href=(format!("/brews/{id}/compare/{oid}"))>
                                     <span class="what"><span>crate::dates::when(d: when.clone())</span><span class="secondary">(bean) " · " (time)</span></span>
                                     icon(name: "next")
                                 </a></li>

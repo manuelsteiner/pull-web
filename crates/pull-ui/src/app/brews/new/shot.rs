@@ -1,10 +1,11 @@
 //! Add a shot by hand: for a shot pulled without the hub, or one it missed.
+//! The espresso side of `/brews/new`; the form posts here.
 
 use serde::Deserialize;
 use topcoat::{
     Result,
     context::Cx,
-    router::{content::Form, error::{SeeOther, see_other}, href, page, query_params, route},
+    router::{content::Form, error::{SeeOther, see_other}, href, query_params, route},
     view::{View, view},
 };
 
@@ -13,18 +14,9 @@ use crate::{
     ui::{back, guard, icon, notices, pull, user_error},
 };
 
-#[query_params(error = bad_request)]
-#[derive(Clone)]
-pub struct NewQuery {
-    pub bean: Option<String>,
-}
-
-#[page]
-pub async fn page(cx: &Cx) -> Result<impl View> {
-    guard(cx).await?;
+pub async fn page(cx: &Cx, bean: Option<String>) -> Result<impl View> {
     let p = pull(cx);
     let msg = query_params::<Msg>(cx)?.clone();
-    let q = query_params::<NewQuery>(cx)?.clone();
     let tz = p.local_tz().await;
     let beans = p.beans_in_order(Some(false), &tz).await?;
     // The requested active bag, then the last shot's active bag, then the first active bag.
@@ -36,7 +28,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let tools = p.prep_tools().await?;
     let steps = last.as_ref().map(|s| s.prep()).unwrap_or_default();
     let active = |id: &String| beans.iter().any(|b| &b.row.id == id);
-    let pick = q.bean.filter(active)
+    let pick = bean.clone().filter(active)
         .or_else(|| last.and_then(|s| s.bean_id).filter(active))
         .or_else(|| beans.first().map(|b| b.row.id.clone()));
     let now = pull_service::now();
@@ -45,7 +37,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main">
             <a class="back" href="/brews">icon(name: "back") "Brews"</a>
-            <div class="page-head"><h1>"Add a shot"</h1></div>
+            <div class="page-head"><h1>"Add a brew"</h1></div>
+            super::kind_switch(espresso: true, bean: bean.clone())
             notices(saved: None, error: msg.error.clone())
             <form class="form" method="post" action=(href!(create))>
                 <div class="editor">
@@ -83,8 +76,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </div>
                         </div>
                         <p class="help">"Leave dose blank to use the bag’s dose. Leave grind blank to use the last setting on this grinder."</p>
-                        crate::app::shots::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
-                        crate::app::shots::machine_fields(current: None, target: None)
+                        crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
+                        crate::app::brews::fields::machine_fields(current: None, target: None)
                         <div class="field-row two">
                             <div class="field">
                                 <label for="day">"Day"</label>
@@ -97,7 +90,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                     <section class="card form">
-                        crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone())
+                        crate::app::brews::fields::prep_fields(tools: tools.clone(), steps: steps.clone())
                         crate::ui::rating_input(rating: 0)
                         <div class="field">
                             <label for="note">"Note"</label>
@@ -105,7 +98,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                 </div>
-                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add shot"</button><a class="pill" href="/brews">icon(name: "close") "Cancel"</a></div>
+                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add brew"</button><a class="pill" href="/brews">icon(name: "close") "Cancel"</a></div>
             </form>
         </main>
     })
@@ -160,7 +153,7 @@ pub(crate) fn local_to_unix(tz: &pull_domain::tz::Tz, day: &str, at: &str) -> Op
 pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let p = pull(cx);
-    let here = "/shots/new";
+    let here = "/brews/new?kind=espresso";
     if f.bean_id.is_empty() {
         return Ok(back(here, "error", "Choose a bean."));
     }
@@ -170,7 +163,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
         (Ok(y), Ok(t), Ok(d)) => (y, t, d),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return Ok(back(here, "error", &e)),
     };
-    let boiler = match crate::app::shots::parse_boiler(&f.boiler_c, &f.boiler_target_c) {
+    let boiler = match crate::app::brews::fields::parse_boiler(&f.boiler_c, &f.boiler_target_c) {
         Ok(b) => b,
         Err(e) => return Ok(back(here, "error", &e)),
     };
@@ -195,7 +188,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     // what the new shot got by itself.
     let grinder = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
     let tools = p.prep_tools().await?;
-    let prep = crate::app::shots::parse_prep(&f.rest, &tools);
+    let prep = crate::app::brews::fields::parse_prep(&f.rest, &tools);
     let cur_prep: Vec<pull_store::PrepEntry> = s.prep().into_iter().map(|x| pull_store::PrepEntry { tool: x.tool_id, setting: x.setting }).collect();
     let edit = pull_store::BrewEdit {
         grinder_id: (grinder != s.grinder_id).then_some(grinder),
@@ -205,7 +198,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     if (edit.grinder_id.is_some() || edit.prep.is_some())
         && let Err(e) = p.edit_shot(&s.id, &edit, None).await
     {
-        return Ok(back(&format!("/shots/{}/edit", s.id), "error", &user_error(e)?));
+        return Ok(back(&format!("/brews/{}/edit", s.id), "error", &user_error(e)?));
     }
-    Ok(see_other(format!("/shots/{}?saved=Shot+added", s.id)))
+    Ok(see_other(format!("/brews/{}?saved=Shot+added", s.id)))
 }

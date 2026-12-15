@@ -124,8 +124,16 @@ main.narrow { max-width: 640px; }
 .page-head h1 { font-size: var(--fs-title); letter-spacing: -0.01em; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
 .head-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
 .page-head:has(.filter) h1 { flex: none; }
-.head-actions:has(.filter) { flex: 0 1 380px; min-width: 0; justify-content: flex-end; }
-.head-actions .filter { min-width: 0; flex: 1 1 auto; max-width: 260px; }
+.head-actions:has(.filter) { flex: 0 1 520px; min-width: 0; justify-content: flex-end; }
+/* Brews: kind and bean, side by side; the kind as wide as its words. */
+.head-actions .filter { min-width: 0; flex: 1 1 auto; max-width: 420px; display: flex; gap: 8px; }
+.head-actions .filter #mode-filter-btn { flex: none; width: auto; }
+.head-actions .filter #bean-filter-btn { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 599px) {
+  .page-head:has(.filter) { flex-wrap: wrap; row-gap: 12px; }
+  .page-head:has(.filter) .head-actions { flex: 1 1 100%; }
+  .head-actions .filter { max-width: none; }
+}
 .sub { margin: -12px 0 20px; }
 .back { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); text-decoration: none; font-size: var(--fs-secondary); margin: 0 0 8px -4px; }
 .back .icon { width: 18px; height: 18px; }
@@ -314,7 +322,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .seg a { padding: 7px 14px; border-radius: 999px; color: var(--muted); font-size: var(--fs-secondary); text-decoration: none; }
 .seg a[aria-current] { background: var(--selected); color: var(--text); }
 .seg a:hover { color: var(--text); }
-.mode-switch { margin: -8px 0 20px; }
+.kind-switch { margin: -8px 0 20px; }
 .mode-brew .chart .marker { stroke: var(--straw); }
 .chart.curve rect.band.pour { fill: var(--straw); opacity: 0.12; }
 .mode-brew .num-unit .pre { color: var(--muted); }

@@ -1,29 +1,12 @@
-//! Shots: the forms' shared fields. The history is `/brews`.
-
-pub mod new;
-pub mod shot_id;
+//! The fields the shot and filter brew forms share.
 
 use topcoat::{
     Result,
     context::Cx,
-    router::page,
     view::{View, view},
 };
 
-use crate::ui::{guard, icon, tenths};
-
-/// The list moved to `/brews` (Pull is its espresso filter); old links and
-/// bookmarks keep working, with their query (bean, cursor, notices, undo).
-#[page]
-pub async fn page(cx: &Cx) -> Result<impl View> {
-    guard(cx).await?;
-    let q = topcoat::router::request::uri(cx).query().unwrap_or("").to_owned();
-    let mode = if q.split('&').any(|kv| kv.starts_with("mode=")) { String::new() } else { "mode=pull".to_owned() };
-    let joined = [mode, q].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("&");
-    let moved: Result<()> = Err(topcoat::router::error::see_other(format!("/brews?{joined}")).into());
-    moved?;
-    Ok(view! {})
-}
+use crate::ui::{icon, tenths};
 
 /// "26.2 s · 39.8 g": time and yield, a missing yield left out. Ratio
 /// and grind live on the shot's page.

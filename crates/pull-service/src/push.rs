@@ -155,7 +155,7 @@ impl Pull {
         if let Some(n) = s.device_name.as_deref() {
             body.push(n.to_owned());
         }
-        Ok(Notice { title, body: body.join(" · "), url: format!("/shots/{id}"), tag: "shot".into() })
+        Ok(Notice { title, body: body.join(" · "), url: format!("/brews/{id}"), tag: "shot".into() })
     }
 
     /// Run forever: one notification per shot a hub saves. Shots the phone

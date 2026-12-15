@@ -10,7 +10,7 @@ use topcoat::{
 };
 
 use crate::{
-    app::shots::shot_id::{nice_step, secs as secs_label, shot_id},
+    app::brews::brew_id::{brew_id as shot_id, shot::{nice_step, secs as secs_label}},
     ui::{guard, icon, pull, tenths},
 };
 
@@ -186,17 +186,17 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     .filter(|(_, x, y)| !x.is_empty() || !y.is_empty())
     .collect();
 
-    let here = format!("/shots/{aid}/compare/{bid}");
+    let here = format!("/brews/{aid}/compare/{bid}");
     let (when_a, when_b) = (when(&a), when(&b));
     Ok(view! {
         <main id="main" class="compare-page">
-            <a class="back" href=(format!("/shots/{aid}"))>icon(name: "back") "Shot"</a>
+            <a class="back" href=(format!("/brews/{aid}"))>icon(name: "back") "Shot"</a>
             <div class="page-head"><h1>"Compare"</h1>
-                <div class="head-actions"><a class="pill" href=(format!("/shots/{aid}/compare")) data-sheet-url=(format!("/shots/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
+                <div class="head-actions"><a class="pill" href=(format!("/brews/{aid}/compare")) data-sheet-url=(format!("/brews/{aid}/compare"))>icon(name: "compare") <span class="lbl">"Another shot"</span></a></div>
             </div>
             <div class="compare-legend">
-                <a href=(format!("/shots/{aid}"))><span class="swatch this"></span>crate::dates::when(d: when_a.clone()) " · " (tenths(a.duration_ds)) " s"</a>
-                <a href=(format!("/shots/{bid}"))><span class="swatch other"></span>crate::dates::when(d: when_b.clone()) " · " (tenths(b.duration_ds)) " s"</a>
+                <a href=(format!("/brews/{aid}"))><span class="swatch this"></span>crate::dates::when(d: when_a.clone()) " · " (tenths(a.duration_ds)) " s"</a>
+                <a href=(format!("/brews/{bid}"))><span class="swatch other"></span>crate::dates::when(d: when_b.clone()) " · " (tenths(b.duration_ds)) " s"</a>
             </div>
             if has_curves {
                 <section class="card">

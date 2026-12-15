@@ -455,7 +455,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
               </div>
               <div class="col-b">
                 <section class="card">
-                    <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/brews?mode=pull&bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
+                    <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/brews?mode=espresso&bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
                     if shots.len() >= 2 {
                         time_chart(shots: shots.clone(), tz: tz.clone())
                     }
@@ -474,7 +474,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 for s in &recent {
                                     <tr>
                                         <td class="c-when">crate::dates::when(d: crate::dates::Dated::at(&tz, s.when()))</td>
-                                        <td class="c-time"><a href=(format!("/shots/{}", s.id))>(tenths(s.duration_ds)) " s"</a></td>
+                                        <td class="c-time"><a href=(format!("/brews/{}", s.id))>(tenths(s.duration_ds)) " s"</a></td>
                                         <td class=(if s.yield_dg.is_some() { "c-yield" } else { "c-yield empty" })>if let Some(y) = s.yield_dg { (tenths(y)) " g" } else { "–" }</td>
                                         <td class=(if s.yield_dg.is_some() && s.dose_dg.is_some() { "c-ratio" } else { "c-ratio empty" })>(crate::ui::ratio(s.yield_dg, s.dose_dg).unwrap_or_else(|| "–".into()))</td>
                                         <td class=(if s.grind.is_empty() { "c-grind is-empty" } else { "c-grind" })>if s.grind.is_empty() { "–" } else { <span class="pre">"grind "</span> (&s.grind) }</td>
@@ -488,7 +488,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
                 if !filter_brews.is_empty() {
                     <section class="card">
-                        <div class="section-head"><h2>"Brews"</h2><a class="quiet" href=(format!("/brews?mode=brew&bean={id}"))>"All " (b.brews) icon(name: "next")</a></div>
+                        <div class="section-head"><h2>"Brews"</h2><a class="quiet" href=(format!("/brews?mode=filter&bean={id}"))>"All " (b.brews) icon(name: "next")</a></div>
                         <table class="shot-table">
                             <thead><tr>
                                 <th scope="col">"When"</th><th scope="col">"Time"</th><th scope="col">"Water"</th>

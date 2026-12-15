@@ -1,17 +1,19 @@
-//! One filter brew, to look at. Editing is on `./edit`; shots have their
-//! own page (`/shots/{id}`).
+//! One brew, to look at: a filter brew here, a shot in `shot`. Editing
+//! is on `./edit`; shots compare on `./compare`.
 
+pub mod compare;
 pub mod edit;
+pub mod shot;
 
 use topcoat::{
     Result,
     context::Cx,
     router::{content::Form, error::SeeOther, module_param, page, query_params, route},
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use crate::{
-    app::{Msg, shots::shot_id::curve_chart},
+    app::{Msg, brews::brew_id::shot::curve_chart},
     ui::{back, file_url, guard, icon, notices, pull, quick_rating, tenths, user_error},
 };
 
@@ -28,8 +30,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let p = pull(cx);
     let id = brew_id(cx)?.clone();
     let s = match p.brew(&id).await {
-        Ok(s) if s.deleted_at.is_none() && !s.is_shot() => s,
-        Ok(s) if s.deleted_at.is_none() => return Err(topcoat::router::error::see_other(format!("/shots/{}", s.id)).into()),
+        Ok(s) if s.deleted_at.is_none() && s.is_shot() => return Ok(shot::page(cx, id).await?.boxed()),
+        Ok(s) if s.deleted_at.is_none() => s,
         _ => return Err(topcoat::router::error::not_found().into()),
     };
     let tz = p.local_tz().await;
@@ -72,11 +74,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         Some(n) => (n.to_owned(), "s"),
         None => (time_text.clone(), ""),
     };
-    let source = crate::app::shots::shot_id::source_label(s.source.as_deref(), s.device_id.as_ref().and(s.device_name.as_deref()), s.device_kind.as_deref(), s.device_platform.as_deref());
+    let source = shot::source_label(s.source.as_deref(), s.device_id.as_ref().and(s.device_name.as_deref()), s.device_kind.as_deref(), s.device_platform.as_deref());
     Ok(view! {
         <main id="main" class="detail-page mode-brew">
             <div class="page-head detail-head">
-                <a class="back" href="/brews?mode=brew">icon(name: "back") "Brews"</a>
+                <a class="back" href="/brews">icon(name: "back") "Brews"</a>
                 <h1 class="visually-hidden">(method.label()) ", " (&when.text)</h1>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(format!("/brews/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
@@ -185,7 +187,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
               </div>
             </div>
         </main>
-    })
+    }
+    .boxed())
 }
 
 #[derive(serde::Deserialize)]
@@ -194,7 +197,7 @@ pub struct RatingForm {
     rating: String,
 }
 
-/// The quick rating on the brew page: 1–5, 0 clears.
+/// The quick rating on a brew's page, shot or filter: 1–5, 0 clears.
 #[route(POST "./rating")]
 pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
     guard(cx).await?;
@@ -205,7 +208,9 @@ pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
     };
     let rating = (r > 0).then_some(r);
     let edit = pull_store::BrewEdit { rating: Some(rating), ..Default::default() };
-    match pull(cx).edit_filter_brew(&id, &edit, None).await {
+    let p = pull(cx);
+    let saved = if p.brew(&id).await?.is_shot() { p.edit_shot(&id, &edit, None).await } else { p.edit_filter_brew(&id, &edit, None).await };
+    match saved {
         Ok(_) => Ok(back(&here, "saved", if rating.is_some() { "Rated" } else { "Rating cleared" })),
         Err(e) => Ok(back(&here, "error", &user_error(e)?)),
     }
@@ -214,6 +219,12 @@ pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
 #[route(POST "./delete")]
 pub async fn delete(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
-    let t = pull(cx).delete_filter_brew_undoable(brew_id(cx)?).await?;
-    Ok(crate::ui::undoable("/brews?mode=brew", &t))
+    let p = pull(cx);
+    let id = brew_id(cx)?;
+    if p.brew(id).await?.is_shot() {
+        let t = p.delete_shot_undoable(id).await?;
+        return Ok(crate::ui::undoable("/brews?mode=espresso", &t));
+    }
+    let t = p.delete_filter_brew_undoable(id).await?;
+    Ok(crate::ui::undoable("/brews?mode=filter", &t))
 }

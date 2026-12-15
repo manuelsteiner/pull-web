@@ -1,21 +1,17 @@
-//! One shot, to look at. Editing is on `./edit`.
-
-pub mod compare;
-pub mod edit;
+//! One shot, to look at: the espresso side of `/brews/{id}`. Editing is
+//! on `./edit`.
 
 use topcoat::{
     Result,
     context::Cx,
-    router::{content::Form, error::SeeOther, module_param, page, query_params, route},
+    router::query_params,
     view::{View, view},
 };
 
 use crate::{
     app::Msg,
-    ui::{back, file_url, guard, icon, notices, pull, quick_rating, tenths, user_error},
+    ui::{file_url, icon, notices, pull, quick_rating, tenths},
 };
-
-module_param!(pub shot_id: String else bad_request);
 
 /// How the shot ended. The hub only knows how it stopped (pull-hub's
 /// `stopped_by`: stopper, paddle, hub); `source` paddle/hub on a hub shot
@@ -148,11 +144,8 @@ pub(crate) fn secs(ds: i64) -> String {
     if ds % 10 == 0 { (ds / 10).to_string() } else { tenths(ds) }
 }
 
-#[page]
-pub async fn page(cx: &Cx) -> Result<impl View> {
-    guard(cx).await?;
+pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
     let p = pull(cx);
-    let id = shot_id(cx)?.clone();
     let s = match p.shot(&id).await {
         Ok(s) if s.deleted_at.is_none() => s,
         _ => return Err(topcoat::router::error::not_found().into()),
@@ -211,8 +204,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         previous = p.shots(&pull_store::ShotQuery { bean_id: None, before, limit: 1 }).await?.into_iter().next();
     }
     let compare_href = match &previous {
-        Some(prev) => format!("/shots/{id}/compare/{}", prev.id),
-        None => format!("/shots/{id}/compare"),
+        Some(prev) => format!("/brews/{id}/compare/{}", prev.id),
+        None => format!("/brews/{id}/compare"),
     };
     Ok(view! {
         <main id="main" class="detail-page">
@@ -220,8 +213,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <a class="back" href="/brews">icon(name: "back") "Brews"</a>
                 <h1 class="visually-hidden">"Shot, " (&when.text)</h1>
                 <div class="head-actions">
-                    <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
-                    <a class="pill keep-label" href=(format!("/shots/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
+                    <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/brews/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
+                    <a class="pill keep-label" href=(format!("/brews/{id}/edit"))>icon(name: "edit") <span class="lbl">"Edit"</span></a>
                 </div>
             </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
@@ -255,7 +248,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="shot-meta">
                         <span class="secondary">crate::dates::when(d: when.clone())</span>
-                        quick_rating(action: format!("/shots/{}/rating", s.id), rating: s.rating.unwrap_or(0))
+                        quick_rating(action: format!("/brews/{}/rating", s.id), rating: s.rating.unwrap_or(0))
                     </div>
                 </div>
                 if let Some(b) = &bean {
@@ -334,34 +327,4 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </div>
         </main>
     })
-}
-
-#[derive(serde::Deserialize)]
-pub struct RatingForm {
-    #[serde(default)]
-    rating: String,
-}
-
-/// The quick rating on the shot page: 1–5, 0 clears.
-#[route(POST "./rating")]
-pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
-    guard(cx).await?;
-    let id = shot_id(cx)?.clone();
-    let here = format!("/shots/{id}");
-    let Ok(r) = f.rating.trim().parse::<i64>() else {
-        return Ok(back(&here, "error", "Pick a rating from 1 to 5"));
-    };
-    let rating = (r > 0).then_some(r);
-    let edit = pull_store::BrewEdit { rating: Some(rating), ..Default::default() };
-    match pull(cx).edit_shot(&id, &edit, None).await {
-        Ok(_) => Ok(back(&here, "saved", if rating.is_some() { "Rated" } else { "Rating cleared" })),
-        Err(e) => Ok(back(&here, "error", &user_error(e)?)),
-    }
-}
-
-#[route(POST "./delete")]
-pub async fn delete(cx: &Cx) -> Result<SeeOther> {
-    guard(cx).await?;
-    let t = pull(cx).delete_shot_undoable(shot_id(cx)?).await?;
-    Ok(crate::ui::undoable("/brews", &t))
 }

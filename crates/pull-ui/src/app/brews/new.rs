@@ -1,4 +1,7 @@
-//! Add a filter brew by hand, and the fields Add and Edit share.
+//! Add a brew by hand: Espresso (a shot, in `shot`) or Filter, and the
+//! filter fields Add and Edit share.
+
+pub mod shot;
 
 use serde::Deserialize;
 use topcoat::{
@@ -9,7 +12,7 @@ use topcoat::{
         error::{SeeOther, see_other},
         page, query_params, route,
     },
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use crate::{
@@ -20,8 +23,25 @@ use crate::{
 #[query_params(error = bad_request)]
 #[derive(Clone)]
 pub struct NewQuery {
+    /// espresso or filter; missing, the bean's roast type says, else the
+    /// kind of the last brew.
+    pub kind: Option<String>,
     pub bean: Option<String>,
     pub brewer: Option<String>,
+}
+
+/// Espresso · Filter at the top of Add a brew. Each kind has its own
+/// fields, so switching loads the other form (keeping the bean).
+#[topcoat::view::component]
+pub async fn kind_switch(cx: &Cx, espresso: bool, bean: Option<String>) -> Result<impl View> {
+    let b = bean.map(|b| format!("&bean={b}")).unwrap_or_default();
+    let (to_espresso, to_filter) = (format!("/brews/new?kind=espresso{b}"), format!("/brews/new?kind=filter{b}"));
+    Ok(view! {
+        <nav class="seg kind-switch" aria-label="Kind of brew">
+            <a href=(to_espresso) aria-current=(espresso.then_some("page"))>"Espresso"</a>
+            <a href=(to_filter) aria-current=((!espresso).then_some("page"))>"Filter"</a>
+        </nav>
+    })
 }
 
 /// "3:22", "3:22.5" or "202" (seconds) → tenths of a second.
@@ -139,7 +159,7 @@ pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, b
                 <div class="with-unit"><input id="yield_g" name="yield_g" inputmode="decimal" value=(num(v.yield_dg)) placeholder="Optional"><span class="u">"g"</span></div>
             </div>
         </div>
-        crate::app::shots::grinder_field(grinders: grinders.clone(), selected: v.grinder_id.clone())
+        crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: v.grinder_id.clone())
         <div class="field">
             <label for="recipe_id">"Recipe"</label>
             <select class="pick" id="recipe_id" name="recipe_id">
@@ -169,6 +189,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let p = pull(cx);
     let msg = query_params::<Msg>(cx)?.clone();
     let q = query_params::<NewQuery>(cx)?.clone();
+    let espresso = match q.kind.as_deref().and_then(pull_store::BrewMode::parse) {
+        Some(pull_store::BrewMode::Shots) => true,
+        Some(pull_store::BrewMode::Filter) => false,
+        // A filter or espresso bag says which; else the kind of the last brew.
+        _ => match q.bean.as_deref() {
+            Some(b) if let Ok(bean) = p.bean(b).await && bean.row.roasting_type.as_deref().is_some_and(|t| t == "filter" || t == "espresso") => bean.row.roasting_type.as_deref() == Some("espresso"),
+            _ => p.brews(&pull_store::BrewQuery { limit: 1, ..Default::default() }).await?.first().is_none_or(|b| b.is_shot()),
+        },
+    };
+    if espresso {
+        return Ok(shot::page(cx, q.bean.clone()).await?.boxed());
+    }
     let tz = p.local_tz().await;
     let beans = p.beans_in_order(Some(false), &tz).await?;
     let active = |id: &String| beans.iter().any(|b| &b.row.id == id);
@@ -206,8 +238,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (h, min) = tz.hm(now);
     Ok(view! {
         <main id="main" class="mode-brew">
-            <a class="back" href="/brews?mode=brew">icon(name: "back") "Brews"</a>
+            <a class="back" href="/brews">icon(name: "back") "Brews"</a>
             <div class="page-head"><h1>"Add a brew"</h1></div>
+            kind_switch(espresso: false, bean: q.bean.clone())
             notices(saved: None, error: msg.error.clone())
             <form class="form" method="post" action="/brews/new">
                 <div class="editor">
@@ -225,7 +258,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                     <section class="card form">
-                        crate::app::shots::prep_fields(tools: tools.clone(), steps: steps.clone(), filter: true)
+                        crate::app::brews::fields::prep_fields(tools: tools.clone(), steps: steps.clone(), filter: true)
                         crate::ui::rating_input(rating: 0)
                         <div class="field">
                             <label for="note">"Note"</label>
@@ -233,10 +266,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                 </div>
-                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add brew"</button><a class="pill" href="/brews?mode=brew">icon(name: "close") "Cancel"</a></div>
+                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add brew"</button><a class="pill" href="/brews">icon(name: "close") "Cancel"</a></div>
             </form>
         </main>
-    })
+    }
+    .boxed())
 }
 
 #[derive(Deserialize)]
@@ -311,7 +345,7 @@ fn some(s: &str) -> Option<String> {
 pub async fn create(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let p = pull(cx);
-    let here = "/brews/new";
+    let here = "/brews/new?kind=filter";
     let n = match parse_numbers(&f) {
         Ok(n) => n,
         Err(e) => return Ok(back(here, "error", &e)),
@@ -321,7 +355,7 @@ pub async fn create(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
         return Ok(back(here, "error", "Choose a brewer or a method."));
     }
     let tz = p.local_tz().await;
-    let Some(started_at) = crate::app::shots::new::local_to_unix(&tz, &f.day, &f.at) else { return Ok(back(here, "error", "That day or time isn't valid.")) };
+    let Some(started_at) = crate::app::brews::new::shot::local_to_unix(&tz, &f.day, &f.at) else { return Ok(back(here, "error", "That day or time isn't valid.")) };
     let tools = p.prep_tools().await?;
     let new = pull_store::NewFilterBrew {
         id: pull_domain::new_id(),
@@ -338,7 +372,7 @@ pub async fn create(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
         water_temp_c: n.water_temp_c,
         recipe_id: Some(some(&f.recipe_id)),
         recipe: some(&f.recipe),
-        prep: crate::app::shots::parse_prep(&f.rest, &tools),
+        prep: crate::app::brews::fields::parse_prep(&f.rest, &tools),
         rating: f.rating.parse::<i64>().ok().filter(|r| *r > 0),
         note: Some(f.note.clone()),
         ..Default::default()

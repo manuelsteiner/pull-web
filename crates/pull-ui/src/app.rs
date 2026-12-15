@@ -11,7 +11,6 @@ pub mod passkeys;
 pub mod push;
 pub mod settings;
 pub mod setup;
-pub mod shots;
 pub mod stats;
 pub mod undo;
 
@@ -51,7 +50,7 @@ pub struct Msg {
 
 /// Which main section a path belongs to (for the navigation).
 fn section(path: &str) -> &'static str {
-    if path.starts_with("/shots") || path.starts_with("/brews") {
+    if path.starts_with("/brews") {
         "shots"
     } else if path.starts_with("/stats") {
         "stats"
@@ -203,7 +202,7 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
         <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else if is_new { "row-item bean is-new" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
             <template>
                 <a href=(format!("/beans/{}/edit", b.row.id))>icon(name: "edit") "Edit"</a>
-                <a href=(format!("/shots/new?bean={}", b.row.id))>icon(name: "plus") "Add a shot"</a>
+                <a href=(format!("/brews/new?bean={}", b.row.id))>icon(name: "plus") "Add a brew"</a>
                 <a href=(format!("/brews?bean={}", b.row.id))>icon(name: "shots") "Brews"</a>
                 <form method="post" action=(format!("/beans/{}/archive", b.row.id))>
                     <input type="hidden" name="archived" value=(if b.row.archived_at.is_some() { "0" } else { "1" })>

@@ -24,7 +24,7 @@ pub async fn undo(cx: &Cx, Form(f): Form<UndoForm>) -> Result<SeeOther> {
     Ok(match pull(cx).undo(&f.id).await {
         Ok(t) => {
             let to = match (t.kind.as_str(), t.entity.as_deref(), t.entity_id.as_deref()) {
-                ("shot", _, Some(id)) => format!("/shots/{id}"),
+                ("shot", _, Some(id)) => format!("/brews/{id}"),
                 (_, Some("bean"), Some(id)) => format!("/beans/{id}"),
                 _ => here,
             };

@@ -324,7 +324,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         icon(name: "next")
                                     </a>
                                 } else {
-                                    <a href="/brews?mode=pull">
+                                    <a href="/brews?mode=espresso">
                                         <span class="thumb">drop_icon(class: "drop faint")</span>
                                         bean_line(line: b.clone(), max: max_bean)
                                         icon(name: "next")
@@ -373,7 +373,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         } else {
                             <ul class="list bean-stats">
                                 for g in &f.brewers {
-                                    <li><a href=(format!("/brews?mode=brew&brewer={}", g.id.clone().unwrap_or_default()))>
+                                    <li><a href=(format!("/brews?mode=filter&brewer={}", g.id.clone().unwrap_or_default()))>
                                         gear_line(line: g.clone(), max: max_brewer)
                                         icon(name: "next")
                                     </a></li>
