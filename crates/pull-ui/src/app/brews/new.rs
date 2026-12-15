@@ -76,6 +76,7 @@ pub struct BrewValues {
 #[topcoat::view::component]
 pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, brewers: Vec<pull_store::Brewer>, recipes: Vec<pull_store::Recipe>, grinders: Vec<pull_store::Grinder>, bean_extra: Option<(String, String)>) -> Result<impl View> {
     let num = |d: Option<i64>| d.map(tenths).unwrap_or_default();
+    let cues = pull_domain::brew::cues(&v.recipe);
     Ok(view! {
         <div class="field">
             <label for="bean_id">"Bean"</label>
@@ -153,6 +154,11 @@ pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, b
             <label for="recipe">"Recipe as brewed"</label>
             <textarea id="recipe" name="recipe" rows="5" maxlength="4000" placeholder="0:00 to 45 g, bloom&#10;0:45 to 150 g, slow spiral&#10;1:30 to 250 g">(&v.recipe)</textarea>
             <span class="help">"One step per line. Start a line with a time, like 0:45 to 150 g, and the app calls it out while you brew."</span>
+            <ol class="cue-list cue-preview" data-cues-for="recipe" aria-label="Cues">
+                for c in &cues {
+                    <li><span class="at">(clock_field(c.at_s * 10))</span><span>(&c.text)</span></li>
+                }
+            </ol>
         </div>
     })
 }

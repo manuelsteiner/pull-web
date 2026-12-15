@@ -109,6 +109,8 @@ async fn a_filter_brew_stays_out_of_the_espresso_surfaces() {
     }
     let (_, stats) = call(&app, "GET", "/api/v1/stats", t, None).await;
     assert_eq!(stats["summary"]["shots"], 1);
+    assert_eq!(stats["filter"]["summary"]["brews"], 1);
+    assert_eq!(stats["filter"]["brewers"][0]["name"], "Origami");
 
     // The brew lists.
     let ids = |v: &Value| v["brews"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();

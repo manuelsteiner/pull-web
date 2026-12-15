@@ -170,6 +170,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let days = RANGES.iter().find(|(k, _, _)| *k == key).and_then(|(_, _, d)| *d);
     let tz = p.local_tz().await;
     let o = p.overview(days, &tz).await?;
+    let f = p.brew_overview(days, &tz).await?;
+    let fs = f.summary.clone();
+    let max_brewer = f.brewers.first().map(|b| b.summary.brews).unwrap_or(1).max(1);
+    let max_recipe = f.recipes.first().map(|b| b.summary.brews).unwrap_or(1).max(1);
+    let (fcoffee, fcoffee_unit) = fmt_coffee(fs.coffee_g);
     let s = o.summary.clone();
     let span_days = (o.to_day - o.from_day + 1).max(1);
     let per_week = s.shots as f64 * 7.0 / span_days as f64;
@@ -330,7 +335,93 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     </ul>
                 </section>
             }
+
+            if fs.brews > 0 {
+                <h2 class="group">"Filter brews"</h2>
+                <div class="kpis">
+                    <div class="kpi">
+                        <span class="label">"Brews"</span>
+                        <span class="num-unit mid"><span class="n">(fs.brews)</span></span>
+                        <span class="secondary">(format!("{:.1}", fs.brews as f64 * 7.0 / ((o.to_day - o.from_day + 1).max(1)) as f64)) " a week"</span>
+                    </div>
+                    <div class="kpi">
+                        <span class="label">"Rating"</span>
+                        <span class="num-unit mid"><span class="n">(fs.rating.map(|r| format!("{r:.1}")).unwrap_or_else(|| "–".into()))</span>if fs.rating.is_some() { <span class="unit">"/5"</span> }</span>
+                        <span class="secondary">(plural(fs.rated, "brew", "brews")) " rated"</span>
+                    </div>
+                    <div class="kpi">
+                        <span class="label">"Ratio"</span>
+                        <span class="num-unit mid"><span class="n">(fs.ratio.map(|r| format!("1:{r:.1}")).unwrap_or_else(|| "–".into()))</span></span>
+                        <span class="secondary">"Mean, coffee to water"</span>
+                    </div>
+                    <div class="kpi">
+                        <span class="label">"Time"</span>
+                        <span class="num-unit mid"><span class="n">(fs.time_ds.map(pull_domain::brew::clock).unwrap_or_else(|| "–".into()))</span></span>
+                        <span class="secondary">"Mean brew time"</span>
+                    </div>
+                    <div class="kpi">
+                        <span class="label">"Coffee"</span>
+                        <span class="num-unit mid"><span class="n">(&fcoffee)</span><span class="unit">(fcoffee_unit)</span></span>
+                        <span class="secondary">(format!("{:.1}", fs.water_g / 1000.0)) " l of water"</span>
+                    </div>
+                </div>
+                <div class="stats-two">
+                    <section class="card">
+                        <div class="section-head"><h2>"Brewers"</h2><span class="secondary">"Most brews first"</span></div>
+                        if f.brewers.is_empty() {
+                            <p class="secondary">"Pick a brewer on your brews to see them here."</p>
+                        } else {
+                            <ul class="list bean-stats">
+                                for g in &f.brewers {
+                                    <li><a href=(format!("/brews?mode=brew&brewer={}", g.id.clone().unwrap_or_default()))>
+                                        gear_line(line: g.clone(), max: max_brewer)
+                                        icon(name: "next")
+                                    </a></li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                    <section class="card">
+                        <div class="section-head"><h2>"Recipes"</h2><span class="secondary">"Most brews first"</span></div>
+                        if f.recipes.is_empty() {
+                            <p class="secondary">"Brews with a recipe show up here."</p>
+                        } else {
+                            <ul class="list bean-stats">
+                                for g in &f.recipes {
+                                    <li><a href="/settings/recipes">
+                                        gear_line(line: g.clone(), max: max_recipe)
+                                        icon(name: "next")
+                                    </a></li>
+                                }
+                            </ul>
+                        }
+                    </section>
+                </div>
+            }
         </main>
+    })
+}
+
+/// A brewer or recipe: brews, ratio and time, a share bar, the rating.
+#[topcoat::view::component]
+async fn gear_line(cx: &Cx, line: pull_service::GearLine, max: usize) -> Result<impl View> {
+    let s = line.summary.clone();
+    Ok(view! {
+        <span class="what">
+            <span>(&line.name)</span>
+            <span class="secondary">
+                (plural(s.brews, "brew", "brews"))
+                if let Some(r) = s.ratio { " · 1:" (format!("{r:.1}")) }
+                if let Some(t) = s.time_ds { " · " (pull_domain::brew::clock(t)) }
+            </span>
+            <span class="share" aria-hidden="true"><span style=(format!("width:{:.1}%", 100.0 * s.brews as f64 / max as f64))></span></span>
+        </span>
+        if let Some(r) = s.rating {
+            <span class="score" aria-label=(format!("Rated {r:.1} of 5"))>
+                <svg viewBox="0 0 64 72" aria-hidden="true"><path d=(DROP_OUTLINE)></path></svg>
+                (format!("{r:.1}"))
+            </span>
+        }
     })
 }
 

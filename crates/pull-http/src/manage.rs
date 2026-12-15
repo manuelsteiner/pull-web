@@ -860,6 +860,9 @@ struct OverviewQuery {
 async fn overview(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<OverviewQuery>) -> Result<Json<Value>, ApiError> {
     let tz = pull.local_tz().await;
     let o = pull.overview(q.days.map(|d| d.clamp(1, 36_500)), &tz).await?;
+    let f = pull.brew_overview(q.days.map(|d| d.clamp(1, 36_500)), &tz).await?;
+    let brew_summary = |s: &pull_service::BrewSummary| json!({ "brews": s.brews, "rated": s.rated, "rating": s.rating, "ratio": s.ratio.map(|r| (r * 10.0).round() / 10.0), "duration_ds": s.time_ds, "coffee_g": s.coffee_g, "water_g": s.water_g });
+    let gear = |l: &[pull_service::GearLine]| l.iter().map(|g| json!({ "id": g.id, "name": g.name, "summary": brew_summary(&g.summary) })).collect::<Vec<_>>();
     let date = |d: i64| {
         let (y, m, dd) = pull_domain::rules::civil_from_days(d);
         format!("{y:04}-{m:02}-{dd:02}")
@@ -874,6 +877,8 @@ async fn overview(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Overv
         "hours": o.hours,
         "days_off_roast": o.ages.iter().map(|a| json!({ "from": a.from, "to": a.to, "summary": summary_json(&a.summary), "flow": flow_json(&a.flow) })).collect::<Vec<_>>(),
         "beans": o.beans.iter().map(|b| json!({ "bean_id": b.bean.as_ref().map(|x| x.row.id.clone()), "name": b.name, "last_at": b.last_at, "summary": summary_json(&b.summary) })).collect::<Vec<_>>(),
+        // Filter brews (Brew mode); everything above is espresso.
+        "filter": { "summary": brew_summary(&f.summary), "brewers": gear(&f.brewers), "methods": gear(&f.methods), "recipes": gear(&f.recipes) },
     })))
 }
 

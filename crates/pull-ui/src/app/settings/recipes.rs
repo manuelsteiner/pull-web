@@ -60,16 +60,11 @@ async fn recipe_fields(cx: &Cx, key: String, r: Option<pull_store::Recipe>) -> R
             <textarea id=(format!("x-{key}")) name="text" rows="7" maxlength="4000" placeholder="0:00 to 45 g, bloom&#10;0:45 to 150 g, slow spiral&#10;1:30 to 250 g&#10;Swirl once, let it drain.">(&r.text)</textarea>
             <span class="help">(CUE_HINT)</span>
         </div>
-        if !cues.is_empty() {
-            <div class="field">
-                <span class="label">"Cues"</span>
-                <ol class="cue-list">
-                    for c in &cues {
-                        <li><span class="at">(crate::app::brews::new::clock_field(c.at_s * 10))</span><span>(&c.text)</span></li>
-                    }
-                </ol>
-            </div>
-        }
+        <ol class="cue-list cue-preview" data-cues-for=(format!("x-{key}")) aria-label="Cues">
+            for c in &cues {
+                <li><span class="at">(crate::app::brews::new::clock_field(c.at_s * 10))</span><span>(&c.text)</span></li>
+            }
+        </ol>
     })
 }
 

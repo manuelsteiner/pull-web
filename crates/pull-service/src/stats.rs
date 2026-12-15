@@ -236,6 +236,79 @@ impl Pull {
     }
 }
 
+/// Means over filter brews (ratings over the rated ones; the ratio is
+/// water to coffee).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BrewSummary {
+    pub brews: usize,
+    pub rated: usize,
+    pub rating: Option<f64>,
+    pub ratio: Option<f64>,
+    pub time_ds: Option<i64>,
+    pub coffee_g: f64,
+    pub water_g: f64,
+}
+
+pub fn summarize_brews(v: &[Brew]) -> BrewSummary {
+    let rated: Vec<f64> = v.iter().filter_map(|b| b.rating).map(|r| r as f64).collect();
+    let ratios: Vec<f64> = v.iter().filter_map(|b| pull_domain::brew::water_ratio(b.water_dg, b.dose_dg)).collect();
+    BrewSummary {
+        brews: v.len(),
+        rated: rated.len(),
+        rating: mean(rated.into_iter()),
+        ratio: mean(ratios.into_iter()),
+        time_ds: (!v.is_empty()).then(|| v.iter().map(|b| b.duration_ds).sum::<i64>() / v.len() as i64),
+        coffee_g: v.iter().filter_map(|b| b.dose_dg).sum::<i64>() as f64 / 10.0,
+        water_g: v.iter().filter_map(|b| b.water_dg).sum::<i64>() as f64 / 10.0,
+    }
+}
+
+/// One brewer (or method, or recipe) in the filter stats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GearLine {
+    pub id: Option<String>,
+    pub name: String,
+    pub summary: BrewSummary,
+}
+
+/// Filter brews over a range: the summary, and by brewer, method and
+/// recipe (most brews first). Espresso has [`Overview`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BrewOverview {
+    pub summary: BrewSummary,
+    pub brewers: Vec<GearLine>,
+    pub methods: Vec<GearLine>,
+    pub recipes: Vec<GearLine>,
+}
+
+fn lines(v: &[Brew], key: impl Fn(&Brew) -> Option<(String, String)>) -> Vec<GearLine> {
+    let mut by: std::collections::HashMap<Option<String>, (String, Vec<Brew>)> = Default::default();
+    for b in v {
+        let k = key(b);
+        let e = by.entry(k.as_ref().map(|(id, _)| id.clone())).or_insert_with(|| (k.map(|(_, n)| n).unwrap_or_default(), Vec::new()));
+        e.1.push(b.clone());
+    }
+    let mut out: Vec<GearLine> = by.into_iter().filter(|(id, _)| id.is_some()).map(|(id, (name, v))| GearLine { id, name, summary: summarize_brews(&v) }).collect();
+    out.sort_by(|a, b| b.summary.brews.cmp(&a.summary.brews).then(a.name.cmp(&b.name)));
+    out
+}
+
+impl Pull {
+    /// Filter brews over the last `days` days (today included), or all.
+    pub async fn brew_overview(&self, days: Option<i64>, tz: &pull_domain::tz::Tz) -> Result<BrewOverview> {
+        let today = tz.day(crate::now());
+        let from = days.map(|d| today - d.max(1) + 1);
+        let all = self.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, limit: 100_000, ..Default::default() }).await?;
+        let v: Vec<Brew> = all.into_iter().filter(|s| from.is_none_or(|f| tz.day(s.when()) >= f)).collect();
+        Ok(BrewOverview {
+            summary: summarize_brews(&v),
+            brewers: lines(&v, |b| b.brewer_id.clone().map(|id| (id, b.brewer_name.clone().unwrap_or_default()))),
+            methods: lines(&v, |b| pull_domain::brew::Method::parse(&b.method).map(|m| (m.as_str().to_owned(), m.label().to_owned()))),
+            recipes: lines(&v, |b| b.recipe_id.clone().map(|id| (id, b.recipe_name.clone().unwrap_or_default()))),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

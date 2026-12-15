@@ -815,6 +815,34 @@
     update();
   });
 
+  // ---- Recipe cues: the timed lines as the app will call them out ----
+  // Same rule as pull_domain::brew::cues: a line that starts with m:ss
+  // (a bullet before it is fine) is a cue; "to 150 g" is the weight.
+  document.querySelectorAll("[data-cues-for]").forEach(function (list) {
+    var area = document.getElementById(list.dataset.cuesFor);
+    if (!area) return;
+    function cues(text) {
+      var out = [];
+      text.split(/\r?\n/).forEach(function (line) {
+        var l = line.trim().replace(/^[-*•·]+\s*/, "");
+        var m = /^(\d{1,2}):(\d{2})[,.:\-–]*(?:\s+(.*))?$/.exec(l);
+        if (!m || +m[2] >= 60) return;
+        var rest = (m[3] || "").replace(/^[\s\-–:]+/, "").trim();
+        out.push({ at: +m[1] * 60 + +m[2], clock: m[1].replace(/^0(?=\d)/, "") + ":" + m[2], text: rest });
+      });
+      return out.sort(function (a, b) { return a.at - b.at; });
+    }
+    function render() {
+      list.textContent = "";
+      cues(area.value).forEach(function (c) {
+        var li = document.createElement("li"), at = document.createElement("span"), tx = document.createElement("span");
+        at.className = "at"; at.textContent = c.clock; tx.textContent = c.text;
+        li.appendChild(at); li.appendChild(tx); list.appendChild(li);
+      });
+    }
+    area.addEventListener("input", render);
+  });
+
   // ---- Live: reload the shot list when a shot arrives ----
   if (document.getElementById("shot-days") && window.EventSource) {
     var es = new EventSource("/events");

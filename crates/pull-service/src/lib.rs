@@ -42,7 +42,7 @@ pub use pre_extraction::{InOut as PreInOut, OutOnly as PreOutOnly, PreChange, Pr
 pub use firmware::{FirmwareOverview, signature_ok};
 pub use pull_store::{Channel as FirmwareChannel, Release};
 pub use pull_store::{CurveFacts, CurveRow, Machine};
-pub use stats::{AgeBucket, BeanLine, BeanStats, Day, FlowSummary, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
+pub use stats::{AgeBucket, BeanLine, BeanStats, BrewOverview, BrewSummary, GearLine, summarize_brews, Day, FlowSummary, Overview, Period, Summary, grind_number, month_start, summarize, week_start};
 pub use pull_store::OidcIdentity;
 pub use pull_store::{ACCESS_TTL, TokenPair};
 /// WebAuthn types the web pages exchange with the browser.

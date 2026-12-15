@@ -674,6 +674,10 @@ inlined as `GET /brews/{id}`), brewers and recipes are `brewer` and
 never `shot.*`. Brewers and recipes send `gear.changed`. Prep tools carry
 `mode` (below).
 
+`GET /stats` keeps its espresso numbers and adds `filter`: `{summary:
+{brews, rated, rating, ratio, duration_ds, coffee_g, water_g}, brewers,
+methods, recipes}`, each line `{id, name, summary}`, most brews first.
+
 **Compatibility shims: none.** `/shots` being espresso-only is what it
 means, not a stopgap, and `/prep-tools` returns every tool with its `mode`.
 

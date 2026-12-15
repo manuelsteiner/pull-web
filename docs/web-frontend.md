@@ -212,3 +212,9 @@ mode (espresso, filter, both) and the page groups them; shot forms offer
 the espresso ones under "Puck prep", brew forms the filter ones under
 "Prep". Brew pages use Straw (`--straw`) where espresso uses Crema: the
 chart markers and the dripper's drop.
+
+Stats keeps the espresso view and adds a Filter brews section when there
+are any in the range: brews, rating, ratio, time, coffee and water, then
+brewers and recipes by count. Recipe fields show their cues live as you
+type (pull.js, the same rule as `pull_domain::brew::cues`); without JS the
+saved cues show after saving.

@@ -19,6 +19,8 @@ use crate::ui::{drop_icon, dripper_icon, file_url, guard, icon, mode_glyph, noti
 pub struct Filter {
     pub mode: Option<String>,
     pub bean: Option<String>,
+    /// Only this brewer's brews (from Stats).
+    pub brewer: Option<String>,
     pub before: Option<String>,
 }
 
@@ -53,7 +55,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     let tz = p.local_tz().await;
     let before = f.before.as_deref().and_then(|c| c.split_once(':')).and_then(|(w, id)| Some((w.parse().ok()?, id.to_owned())));
-    let brews = p.brews(&BrewQuery { mode, bean_id: f.bean.clone(), brewer_id: None, before, limit: 100 }).await?;
+    let brews = p.brews(&BrewQuery { mode, bean_id: f.bean.clone(), brewer_id: f.brewer.clone(), before, limit: 100 }).await?;
     let bean = match &f.bean {
         Some(b) => p.bean(b).await.ok(),
         None => None,
