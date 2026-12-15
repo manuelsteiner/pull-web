@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bean;
+pub mod brew;
 pub mod care;
 pub mod curve;
 pub mod firmware;

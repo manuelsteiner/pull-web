@@ -32,16 +32,26 @@ pub struct Curve {
 /// `samples` and `samples_total` from a body. `Ok(None)`: no `samples` key.
 /// `Err(reason)`: present but unusable, so the curve is ignored.
 pub fn parse(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -> Result<Option<Curve>, String> {
+    parse_up_to(samples, total, duration_ds, MAX_SAMPLES, T_MAX)
+}
+
+/// A filter brew's curve: up to [`crate::brew::MAX_SAMPLES`] samples (10
+/// minutes at 10 Hz) over at most an hour.
+pub fn parse_brew(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -> Result<Option<Curve>, String> {
+    parse_up_to(samples, total, duration_ds, crate::brew::MAX_SAMPLES, 36000)
+}
+
+fn parse_up_to(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64, max_samples: usize, t_cap: i64) -> Result<Option<Curve>, String> {
     let Some(v) = samples else { return Ok(None) };
     let arr = v.as_array().ok_or("samples is not an array")?;
     if arr.len() < 2 {
         return Err(format!("{} samples; a curve needs 2", arr.len()));
     }
-    if arr.len() > MAX_SAMPLES {
-        return Err(format!("{} samples; at most {MAX_SAMPLES}", arr.len()));
+    if arr.len() > max_samples {
+        return Err(format!("{} samples; at most {max_samples}", arr.len()));
     }
     // The shot clock may run a little past the saved duration (drips).
-    let t_max = if duration_ds > 0 { duration_ds + 100 } else { T_MAX };
+    let t_max = if duration_ds > 0 { duration_ds + 100 } else { t_cap };
     let mut out = Vec::with_capacity(arr.len());
     let mut last_t = 0;
     for (i, p) in arr.iter().enumerate() {
@@ -66,7 +76,7 @@ pub fn parse(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -
     let total = match total {
         None | Some(Value::Null) => n,
         Some(v) => match v.as_i64() {
-            Some(t) if t >= n && t <= 100 * MAX_SAMPLES as i64 => t,
+            Some(t) if t >= n && t <= 100 * max_samples as i64 => t,
             _ => return Err(format!("samples_total must be an integer ≥ {n}")),
         },
     };

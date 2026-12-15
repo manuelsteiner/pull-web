@@ -66,6 +66,18 @@ honour `destructiveHint` ask anyway.
 | `delete_shot` | soft delete (the web can undo it for a while); `destructiveHint: true` |
 | `shot_stats` | per bag: shots, mean time, mean ratio, ratings, grinds over the days since roast (later, with the stats page) |
 
+### Filter brews (built 15 Dec)
+
+| Tool | Does |
+|---|---|
+| `list_brews` | shots and filter brews, newest first; `mode` all, pull or brew; by bag or brewer |
+| `get_brew` | one shot or filter brew |
+| `update_brew` | a filter brew: rating, note, grind, grinder, dose, water, beverage, temperature, bag, brewer, method, recipe, prep |
+| `delete_brew` | soft delete; `destructiveHint: true` |
+| `list_brewers` / `create_brewer` / `update_brewer` | the brewers and their method; archive instead of delete |
+| `list_recipes` / `save_recipe` / `delete_recipe` | free-text recipes; a line starting with a time is a cue. `save_recipe` adds without `id`, changes with one. No recipe list ships: the assistant fills them on request |
+| `set_prep_tool_mode` | espresso, filter or both; `list_prep_tools` shows `mode` |
+
 ### Hubs
 
 | Tool | Does |

@@ -63,6 +63,11 @@ pub enum Event {
     BeanChanged(String),
     ShotCreated(String),
     ShotChanged(String),
+    /// A filter brew was saved, edited or deleted (never a shot event: the
+    /// hub and today's app only know shots).
+    BrewChanged(String),
+    /// A brewer or recipe changed.
+    GearChanged,
     PickChanged(String),
     PickSeen(String),
     HubOnline(String, bool),
@@ -249,7 +254,9 @@ impl Pull {
 
     pub fn hub_stream(&self, hub: &str, open: bool) {
         let changed = {
-            let Ok(mut m) = self.0.online.lock() else { return };
+            let Ok(mut m) = self.0.online.lock() else {
+                return;
+            };
             let n = m.entry(hub.to_owned()).or_insert(0);
             let before = *n > 0;
             if open {
@@ -358,6 +365,10 @@ impl Pull {
 
     pub async fn edit_prep_tool(&self, id: &str, name: &str, setting: &str, note: &str) -> Result<pull_store::PrepTool> {
         Ok(self.0.store.edit_prep_tool(id, name, setting, note).await?)
+    }
+
+    pub async fn set_prep_tool_mode(&self, id: &str, mode: &str) -> Result<pull_store::PrepTool> {
+        Ok(self.0.store.set_prep_tool_mode(id, mode).await?)
     }
 
     pub async fn archive_prep_tool(&self, id: &str, archived: bool) -> Result<()> {
@@ -479,7 +490,7 @@ impl Pull {
 
     /// Delete a shot from the web, keeping an undo entry.
     pub async fn delete_shot_undoable(&self, id: &str) -> Result<String> {
-        let s = self.0.store.brew(id).await?;
+        let s = self.shot(id).await?;
         self.delete_shot(id, false, None).await?;
         Ok(self.0.store.trash_note("shot", "Shot", Some(&s.id), &s.id).await?)
     }
@@ -624,7 +635,18 @@ impl Pull {
         Ok(self.0.store.search_comparison_shots(exclude_id, term, day).await?)
     }
 
+    /// An espresso shot. A filter brew is not a shot (`NotFound`): every
+    /// shot endpoint and page stays espresso-only, as today's app expects.
     pub async fn shot(&self, id: &str) -> Result<Brew> {
+        let b = self.0.store.brew(id).await?;
+        if !b.is_shot() {
+            return Err(Error::NotFound);
+        }
+        Ok(b)
+    }
+
+    /// Any brew, shot or filter.
+    pub async fn brew(&self, id: &str) -> Result<Brew> {
         Ok(self.0.store.brew(id).await?)
     }
 
@@ -643,7 +665,9 @@ impl Pull {
             return Err(Error::Invalid("Use up to 2000 characters for the note and 40 for the grind.".into()));
         }
         match self.shot(&id).await {
-            Ok(shot) if shot.source.is_none() && shot.device_id.as_deref() == Some(device.as_str()) => return Ok((false, shot)),
+            Ok(shot) if shot.source.is_none() && shot.device_id.as_deref() == Some(device.as_str()) => {
+                return Ok((false, shot));
+            }
             Ok(_) => return Err(Error::Conflict("Shot id already in use.".into())),
             Err(Error::NotFound) => {}
             Err(e) => return Err(e),
@@ -697,6 +721,7 @@ impl Pull {
     }
 
     pub async fn edit_shot(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {
+        self.shot(id).await?;
         let b = self.0.store.edit_brew(id, e, device).await?;
         self.emit(Event::ShotChanged(id.to_owned()));
         self.expire_picks().await;
@@ -704,6 +729,7 @@ impl Pull {
     }
 
     pub async fn delete_shot(&self, id: &str, undo: bool, device: Option<&str>) -> Result<()> {
+        self.shot(id).await?;
         self.0.store.delete_brew(id, undo, device).await?;
         self.emit(Event::ShotChanged(id.to_owned()));
         // An undone delete brings a shot back.
@@ -731,7 +757,120 @@ impl Pull {
         Ok(self.0.store.match_shots(duration_ds, started_at, ended_after, window_s).await?)
     }
 
-    /// The web's time zone (Settings), as an IANA name.
+    // --- Filter brews ------------------------------------------------------
+
+    /// Brews of a mode (all, shots, filter), newest first.
+    pub async fn brews(&self, q: &pull_store::BrewQuery) -> Result<Vec<Brew>> {
+        Ok(self.0.store.brews(q).await?)
+    }
+
+    /// A filter brew. A shot is not a filter brew (`NotFound`).
+    pub async fn filter_brew(&self, id: &str) -> Result<Brew> {
+        let b = self.0.store.brew(id).await?;
+        if b.is_shot() {
+            return Err(Error::NotFound);
+        }
+        Ok(b)
+    }
+
+    pub async fn brew_defaults(&self, bean: Option<&str>, brewer: Option<&str>) -> Result<pull_store::BrewDefaults> {
+        Ok(self.0.store.brew_defaults(bean, brewer, "").await?)
+    }
+
+    /// Save a filter brew (app upload or typed in). `(created, brew)`.
+    pub async fn add_filter_brew(&self, b: &pull_store::NewFilterBrew) -> Result<(pull_store::Created, Brew)> {
+        let created = self.0.store.create_filter_brew(b).await?;
+        if matches!(created, pull_store::Created::New { .. }) {
+            self.emit(Event::BrewChanged(b.id.clone()));
+        }
+        Ok((created, self.filter_brew(&b.id).await?))
+    }
+
+    pub async fn edit_filter_brew(&self, id: &str, e: &BrewEdit, device: Option<&str>) -> Result<Brew> {
+        self.filter_brew(id).await?;
+        let b = self.0.store.edit_brew(id, e, device).await?;
+        self.emit(Event::BrewChanged(id.to_owned()));
+        Ok(b)
+    }
+
+    pub async fn delete_filter_brew(&self, id: &str, undo: bool, device: Option<&str>) -> Result<()> {
+        self.filter_brew(id).await?;
+        self.0.store.delete_brew(id, undo, device).await?;
+        self.emit(Event::BrewChanged(id.to_owned()));
+        Ok(())
+    }
+
+    /// Delete a filter brew from the web, keeping an undo entry.
+    pub async fn delete_filter_brew_undoable(&self, id: &str) -> Result<String> {
+        let b = self.filter_brew(id).await?;
+        self.delete_filter_brew(id, false, None).await?;
+        Ok(self.0.store.trash_note("shot", "Brew", Some(&b.id), &b.id).await?)
+    }
+
+    pub async fn brewers(&self) -> Result<Vec<pull_store::Brewer>> {
+        Ok(self.0.store.brewers().await?)
+    }
+
+    pub async fn brewer(&self, id: &str) -> Result<pull_store::Brewer> {
+        Ok(self.0.store.brewer(id).await?)
+    }
+
+    pub async fn add_brewer(&self, name: &str, method: &str, note: &str, device: Option<&str>) -> Result<pull_store::Brewer> {
+        let w = self.0.store.add_brewer(name, method, note, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(w)
+    }
+
+    pub async fn edit_brewer(&self, id: &str, name: &str, method: &str, note: &str, device: Option<&str>) -> Result<pull_store::Brewer> {
+        let w = self.0.store.edit_brewer(id, name, method, note, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(w)
+    }
+
+    pub async fn archive_brewer(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
+        self.0.store.archive_brewer(id, archived, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(())
+    }
+
+    pub async fn delete_brewer(&self, id: &str, device: Option<&str>) -> Result<String> {
+        let t = self.0.store.delete_brewer(id, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(t)
+    }
+
+    pub async fn recipes(&self) -> Result<Vec<pull_store::Recipe>> {
+        Ok(self.0.store.recipes().await?)
+    }
+
+    pub async fn recipe(&self, id: &str) -> Result<pull_store::Recipe> {
+        Ok(self.0.store.recipe(id).await?)
+    }
+
+    pub async fn add_recipe(&self, r: &pull_store::RecipeInput, device: Option<&str>) -> Result<pull_store::Recipe> {
+        let x = self.0.store.add_recipe(r, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(x)
+    }
+
+    pub async fn edit_recipe(&self, id: &str, r: &pull_store::RecipeInput, device: Option<&str>) -> Result<pull_store::Recipe> {
+        let x = self.0.store.edit_recipe(id, r, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(x)
+    }
+
+    pub async fn archive_recipe(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
+        self.0.store.archive_recipe(id, archived, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(())
+    }
+
+    pub async fn delete_recipe(&self, id: &str, device: Option<&str>) -> Result<String> {
+        let t = self.0.store.delete_recipe(id, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(t)
+    }
+
     pub async fn rest_windows(&self) -> Result<pull_domain::roast::Windows> {
         Ok(self.0.store.rest_windows().await?)
     }
@@ -744,6 +883,7 @@ impl Pull {
         Ok(())
     }
 
+    /// The web's time zone (Settings), as an IANA name.
     pub async fn time_zone(&self) -> String {
         match self.0.store.setting("time_zone").await.ok().flatten() {
             Some(z) if pull_domain::zone::rule(&z).is_some() => z,

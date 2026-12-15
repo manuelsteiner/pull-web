@@ -15,6 +15,7 @@ mod grinders;
 mod brews;
 mod curves;
 mod devices;
+mod equipment;
 mod firmware;
 mod hub_logs;
 mod hub_runs;
@@ -36,8 +37,9 @@ use sqlx::{
 };
 
 pub use beans::{Bean, BeanInput, BeanRow, Roaster};
-pub use brews::{Brew, BrewEdit, Created, NewBrew, ShotQuery};
+pub use brews::{Brew, BrewDefaults, BrewEdit, BrewMode, BrewQuery, Created, NewBrew, NewFilterBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
+pub use equipment::{Brewer, Recipe, RecipeInput};
 pub use firmware::{Channel, Release};
 pub use api_keys::{ApiKey, Connector};
 pub use hub_logs::HubLog;
@@ -50,7 +52,7 @@ pub use sync::Change;
 pub use trash::{TRASH_TTL, Trashed};
 pub use care::{CareAdded, CareEntry, NewCare};
 pub use grinders::Grinder;
-pub use prep::{PrepEntry, PrepStep, PrepTool, prep_label};
+pub use prep::{PREP_MODES, PrepEntry, PrepStep, PrepTool, prep_label};
 pub use push::PushSubscription;
 pub use oauth::{ACCESS_TTL, CODE_TTL, OAuthClient, OAuthCode, OAuthGrant, REFRESH_TTL, TokenPair};
 

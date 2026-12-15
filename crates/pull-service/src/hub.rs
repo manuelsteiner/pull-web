@@ -188,6 +188,9 @@ impl Pull {
             None => self.local_tz().await.day(now()),
         };
         beans.retain(|b| !b.frozen(today));
+        // The hub is espresso: bags roasted for filter only stay off it
+        // (espresso, omni and untyped ones are shown, as in the app's Pull).
+        beans.retain(|b| b.row.roasting_type.as_deref() != Some("filter"));
         // The hub's carousel expects PocketBase's order: oldest first.
         beans.sort_by(|a, b| a.row.created_at.cmp(&b.row.created_at).then(a.row.id.cmp(&b.row.id)));
         let beans: Vec<StateBean> = beans

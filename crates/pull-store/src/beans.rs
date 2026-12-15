@@ -63,9 +63,16 @@ pub struct Bean {
     #[sqlx(flatten)]
     pub row: BeanRow,
     pub roaster_name: Option<String>,
+    /// Espresso shots of this bag (not deleted).
     pub shots: i64,
+    /// Filter brews of this bag (not deleted).
+    pub brews: i64,
+    /// Coffee used by every method, 0.1 g.
     pub used_dg: i64,
+    /// The latest espresso shot.
     pub last_pulled_at: Option<i64>,
+    /// The latest filter brew.
+    pub last_brewed_at: Option<i64>,
     pub cover_id: Option<String>,
     pub cover_sha: Option<String>,
     pub cutout_id: Option<String>,
@@ -185,16 +192,18 @@ impl BeanInput {
 
 const BEAN_SELECT: &str = "
 SELECT b.*, r.name AS roaster_name,
-  (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS shots,
+  (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso') AS shots,
+  (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso') AS brews,
   (SELECT COALESCE(SUM(s.dose_dg), 0) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS used_dg,
-  (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS last_pulled_at,
+  (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso') AS last_pulled_at,
+  (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso') AS last_brewed_at,
   (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'photo' ORDER BY i.position, i.created_at LIMIT 1) AS cover_id,
   (SELECT i.sha256 FROM images i WHERE i.bean_id = b.id AND i.role = 'photo' ORDER BY i.position, i.created_at LIMIT 1) AS cover_sha,
   (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_id,
   (SELECT i.sha256 FROM images i WHERE i.bean_id = b.id AND i.role = 'cutout') AS cutout_sha,
-  (SELECT s.grind FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.grind != ''
+  (SELECT s.grind FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.grind != '' AND s.method = 'espresso'
      ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 1) AS last_grind,
-  (SELECT s.duration_ds FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL
+  (SELECT s.duration_ds FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso'
      ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS last_shot_ds
 FROM beans b LEFT JOIN roasters r ON r.id = b.roaster_id";
 
@@ -620,7 +629,9 @@ impl Store {
         }
         let mut tx = self.pool.begin().await?;
         let name: Option<String> = sqlx::query_scalar("SELECT name FROM beans WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
-        let Some(name) = name else { return Err(Error::NotFound) };
+        let Some(name) = name else {
+            return Err(Error::NotFound);
+        };
         let shas: Vec<String> = sqlx::query_scalar("SELECT sha256 FROM images WHERE bean_id = ?").bind(id).fetch_all(&mut *tx).await?;
         let payload = serde_json::json!([
             crate::trash::step("beans", crate::trash::snapshot(&mut tx, "beans", "id", id).await?),

@@ -114,7 +114,9 @@ async fn changes(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Change
         if q.include == Some(1) && c.op == "upsert" {
             v["data"] = match c.entity.as_str() {
                 "bean" => pull.bean(&c.entity_id).await.map(|b| bean_json(&b)).unwrap_or(Value::Null),
-                "brew" => pull.shot(&c.entity_id).await.map(|s| shot_json(&s)).unwrap_or(Value::Null),
+                "brew" => pull.brew(&c.entity_id).await.map(|s| crate::brews_api::brew_json(&s)).unwrap_or(Value::Null),
+                "brewer" => pull.brewer(&c.entity_id).await.map(|w| crate::brews_api::brewer_json(&w)).unwrap_or(Value::Null),
+                "recipe" => pull.recipe(&c.entity_id).await.map(|r| crate::brews_api::recipe_json(&r)).unwrap_or(Value::Null),
                 "roaster" => pull.roaster(&c.entity_id).await.map(|r| json!({ "id": r.id, "name": r.name, "url": r.url })).unwrap_or(Value::Null),
                 "prep_tool" => pull.prep_tool(&c.entity_id).await.map(|t| prep_tool_json(&t)).unwrap_or(Value::Null),
                 "grinder" => pull.grinder(&c.entity_id).await.map(|g| grinder_json(&g)).unwrap_or(Value::Null),
@@ -158,6 +160,12 @@ async fn events(State(pull): State<Pull>, _: ClientAuth) -> Response {
                             // Never the token: the app fetches it again.
                             Event::MachineChanged(id) => ("machine.changed", json!({ "id": id })),
                             Event::HubLogs(h) => ("hub.logs", json!({ "hub_id": h })),
+                            // Filter brews: never "shot.*", the app before brews ignores these.
+                            Event::BrewChanged(id) => match pull.brew(&id).await {
+                                Ok(b) if b.deleted_at.is_none() => ("brew.changed", crate::brews_api::brew_json(&b)),
+                                _ => ("brew.deleted", json!({ "id": id })),
+                            },
+                            Event::GearChanged => ("gear.changed", json!({})),
                         };
                         let seq = pull.store().last_change_seq().await.unwrap_or(0);
                         format!("id: {seq}\nevent: {name}\ndata: {data}\n\n")
@@ -268,6 +276,8 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
         (["shots", "manual"], false) if *method == Method::POST => Access::Phone,
         (["shots"] | ["shots", _] | ["shots", _, "delete" | "restore"], false) => Access::Scopes(&["shots:write"]),
         (["prep-tools"] | ["grinders"], true) => Access::Scopes(&["shots:read"]),
+        (["brews", ..] | ["brewers", ..] | ["recipes", ..], true) => Access::Scopes(&["shots:read"]),
+        (["brews", ..] | ["brewers", ..] | ["recipes", ..], false) => Access::Scopes(&["shots:write"]),
         (["grinders", ..], false) => Access::Scopes(&["shots:write"]),
         (["prep-tools", ..], false) => Access::Scopes(&["shots:write"]),
         (["changes"] | ["events"], true) => Access::Scopes(&["beans:read", "shots:read"]),
@@ -292,7 +302,9 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
 pub fn bean_json(b: &Bean) -> Value {
     let r = &b.row;
     let img = |id: &Option<String>, sha: &Option<String>| match (id, sha) {
-        (Some(id), Some(sha)) => json!({ "id": id, "url": format!("/files/{id}?v={}", &sha[..12]) }),
+        (Some(id), Some(sha)) => {
+            json!({ "id": id, "url": format!("/files/{id}?v={}", &sha[..12]) })
+        }
         _ => Value::Null,
     };
     json!({
@@ -430,11 +442,11 @@ pub fn grinder_json(g: &pull_store::Grinder) -> Value {
 }
 
 pub fn prep_tool_json(t: &pull_store::PrepTool) -> Value {
-    json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots })
+    json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots, "mode": t.mode })
 }
 
 /// `null` clears, a missing key leaves it.
-fn patch_field<T: serde::de::DeserializeOwned>(b: &serde_json::Map<String, Value>, k: &str) -> Result<Option<Option<T>>, ApiError> {
+pub(crate) fn patch_field<T: serde::de::DeserializeOwned>(b: &serde_json::Map<String, Value>, k: &str) -> Result<Option<Option<T>>, ApiError> {
     match b.get(k) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -469,6 +481,7 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         prep: prep_field(b)?,
         grinder_id: patch_field(b, "grinder_id")?,
         boiler: boiler_field(b)?,
+        ..Default::default()
     };
     let mut out = shot_json(&pull.edit_shot(&id, &edit, Some(&d.id)).await?);
     // A curve only from the device that saved the shot (its owner).

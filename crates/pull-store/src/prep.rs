@@ -1,4 +1,6 @@
-//! Puck prep: the owner's tools and each shot's steps (migration 0020).
+//! Prep: the owner's tools and each brew's steps (migration 0020). Tools
+//! serve espresso (puck prep), filter (papers, rinse, water) or both
+//! (migration 0033).
 
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -17,7 +19,24 @@ pub struct PrepTool {
     pub archived_at: Option<i64>,
     /// Shots that used it.
     pub shots: i64,
+    /// `espresso`, `filter` or `both`.
+    pub mode: String,
 }
+
+impl PrepTool {
+    /// Offered for espresso shots (puck prep).
+    pub fn for_espresso(&self) -> bool {
+        self.mode != "filter"
+    }
+
+    /// Offered for filter brews.
+    pub fn for_filter(&self) -> bool {
+        self.mode != "espresso"
+    }
+}
+
+/// The modes a prep tool can serve.
+pub const PREP_MODES: [&str; 3] = ["espresso", "filter", "both"];
 
 /// One step of a shot's prep, as stored: the tool and its setting then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +74,7 @@ pub(crate) fn check_text(what: &str, v: &str, max: usize) -> Result<()> {
     Ok(())
 }
 
-const TOOL: &str = "SELECT t.id, t.name, t.setting, t.note, t.archived_at,
+const TOOL: &str = "SELECT t.id, t.name, t.setting, t.note, t.archived_at, t.mode,
   (SELECT COUNT(*) FROM brews s, json_each(s.prep) j WHERE s.deleted_at IS NULL AND j.value->>'tool' = t.id) AS shots
 FROM prep_tools t";
 
@@ -124,6 +143,19 @@ impl Store {
         self.prep_tool(id).await
     }
 
+    /// Which brews it is offered for: `espresso`, `filter` or `both`.
+    pub async fn set_prep_tool_mode(&self, id: &str, mode: &str) -> Result<PrepTool> {
+        if !PREP_MODES.contains(&mode) {
+            return Err(pull_domain::Invalid::new("mode must be espresso, filter or both").into());
+        }
+        let r = sqlx::query("UPDATE prep_tools SET mode = ?, updated_at = ? WHERE id = ?").bind(mode).bind(now()).bind(id).execute(&self.pool).await?;
+        if r.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        self.change("prep_tool", id, "upsert", None).await?;
+        self.prep_tool(id).await
+    }
+
     /// Put away (no longer offered for new steps) or bring back. Shots keep it.
     pub async fn archive_prep_tool(&self, id: &str, archived: bool) -> Result<()> {
         let r = sqlx::query("UPDATE prep_tools SET archived_at = ?, updated_at = ? WHERE id = ?").bind(archived.then(now)).bind(now()).bind(id).execute(&self.pool).await?;
@@ -156,7 +188,9 @@ impl Store {
         for s in steps {
             let tool = match self.prep_tool(&s.tool).await {
                 Ok(t) => t,
-                Err(Error::NotFound) => return Err(pull_domain::Invalid::new("unknown prep tool").into()),
+                Err(Error::NotFound) => {
+                    return Err(pull_domain::Invalid::new("unknown prep tool").into());
+                }
                 Err(e) => return Err(e),
             };
             let setting = s.setting.trim();
@@ -171,7 +205,7 @@ impl Store {
     /// is the shot itself.
     pub async fn default_prep(&self, except: &str) -> Result<String> {
         let last: Option<String> = sqlx::query_scalar(
-            "SELECT prep FROM brews WHERE id != ? AND deleted_at IS NULL ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
+            "SELECT prep FROM brews WHERE id != ? AND deleted_at IS NULL AND method = 'espresso' ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
         )
         .bind(except)
         .fetch_optional(&self.pool)

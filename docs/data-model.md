@@ -378,6 +378,34 @@ older curve again at startup from the stored samples. Curves come for every
 shot the hub records, paddle-stopped ones included. No live relay: the
 phone may subscribe to the ShotStopper itself.
 
+### Filter brews (built 15 Dec, migration 0033)
+
+`brews.method` also allows `pourover`, `aeropress`, `immersion`, `hybrid`,
+`moka`, `siphon`, `turkish`, `coldbrew` and `other` (espresso is Pull mode,
+the rest Brew mode). New columns on `brews`: `brewer_id` (→ `brewers`, set
+null on delete), `water_dg`, `water_temp_c`, `recipe_id` (→ `recipes`, set
+null) and `recipe` (the text as brewed). A filter brew leaves the shot
+columns (`target_g`, `ended`, pre-brew, boiler) empty and uses `yield_dg`
+for the beverage when it was weighed.
+
+```sql
+CREATE TABLE brewers (id, name UNIQUE NOCASE, method, note, archived_at, created_at, updated_at) STRICT;
+CREATE TABLE recipes (id, name UNIQUE NOCASE, method, dose_dg, water_dg, water_temp_c,
+                      text, source_url, archived_at, created_at, updated_at) STRICT;
+ALTER TABLE prep_tools ADD COLUMN mode TEXT NOT NULL DEFAULT 'espresso';  -- espresso | filter | both
+```
+
+`shot_curves` holds filter curves too (up to 6000 samples, 60 minutes) and
+gains `marks`, JSON `[[t_ds, kind]]` for taps during a brew. For a filter
+brew `mean_flow` and `peak_flow` are the pour rates and `first_drops_ds` is
+empty; the espresso re-derivation at startup skips filter curves.
+
+Every espresso rule filters on `method = 'espresso'`: the bean's shot
+count, last pull, last grind and last shot time; a new shot's grinder,
+grind and prep; pick expiry; machine care counts; curve stats; hub run
+matching. The bag's grams used count every method. Brewers and recipes go
+to the trash like grinders.
+
 ### Firmware releases (built 27 Nov)
 
 ```sql

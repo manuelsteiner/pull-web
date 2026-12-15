@@ -264,7 +264,7 @@ impl Store {
             "UPDATE hubs SET pick_bean_id = NULL, pick_seen_at = NULL
              WHERE pick_bean_id IS NOT NULL
                AND pick_at <= (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s JOIN beans b ON b.id = s.bean_id
-                               WHERE s.deleted_at IS NULL AND b.archived_at IS NULL)
+                               WHERE s.deleted_at IS NULL AND s.method = 'espresso' AND b.archived_at IS NULL)
              RETURNING device_id",
         )
         .fetch_all(&self.pool)

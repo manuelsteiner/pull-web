@@ -308,8 +308,22 @@ async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn prep_tools(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!({ "prep_tools": pull.prep_tools().await?.iter().map(crate::api::prep_tool_json).collect::<Vec<_>>() })))
+#[derive(Deserialize, Default)]
+struct PrepToolsQuery {
+    /// `espresso`, `filter` or `all` (the default).
+    mode: Option<String>,
+}
+
+/// Every tool with its `mode`; `?mode=espresso` or `?mode=filter` narrows
+/// to the tools offered there (`both` counts for each).
+async fn prep_tools(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<PrepToolsQuery>) -> Result<Json<Value>, ApiError> {
+    let keep: fn(&pull_store::PrepTool) -> bool = match q.mode.as_deref() {
+        None | Some("all") => |_| true,
+        Some("espresso") => pull_store::PrepTool::for_espresso,
+        Some("filter") => pull_store::PrepTool::for_filter,
+        Some(_) => return Err(ApiError::bad("mode is espresso, filter or all")),
+    };
+    Ok(Json(json!({ "prep_tools": pull.prep_tools().await?.iter().filter(|t| keep(t)).map(crate::api::prep_tool_json).collect::<Vec<_>>() })))
 }
 
 #[derive(Deserialize)]
@@ -319,10 +333,14 @@ struct PrepToolBody {
     setting: String,
     #[serde(default)]
     note: String,
+    mode: Option<String>,
 }
 
 async fn create_prep_tool(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<PrepToolBody>) -> Result<Response, ApiError> {
-    let t = pull.add_prep_tool(&b.name, &b.setting, &b.note).await?;
+    let mut t = pull.add_prep_tool(&b.name, &b.setting, &b.note).await?;
+    if let Some(m) = b.mode.as_deref().filter(|m| *m != "espresso") {
+        t = pull.set_prep_tool_mode(&t.id, m).await?;
+    }
     Ok((StatusCode::CREATED, Json(crate::api::prep_tool_json(&t))).into_response())
 }
 
@@ -337,6 +355,9 @@ async fn update_prep_tool(State(pull): State<Pull>, _: ClientAuth, Path(id): Pat
     }
     if let Some(Some(a)) = field::<bool>(b, "archived")? {
         pull.archive_prep_tool(&id, a).await?;
+    }
+    if let Some(Some(m)) = field::<String>(b, "mode")? {
+        pull.set_prep_tool_mode(&id, &m).await?;
     }
     Ok(Json(crate::api::prep_tool_json(&pull.prep_tool(&id).await?)))
 }
@@ -451,8 +472,12 @@ struct DeviceBody {
 async fn create_device(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<DeviceBody>) -> Result<Response, ApiError> {
     let kind = match b.kind.as_str() {
         "phone" => DeviceKind::Phone,
-        "agent" => return Err(ApiError::bad("Assistants and scripts use API keys now (Settings → API keys), with only the scopes they need.")),
-        _ => return Err(ApiError::bad("kind is \"phone\" (hubs: POST /hubs; scripts: an API key).")),
+        "agent" => {
+            return Err(ApiError::bad("Assistants and scripts use API keys now (Settings → API keys), with only the scopes they need."));
+        }
+        _ => {
+            return Err(ApiError::bad("kind is \"phone\" (hubs: POST /hubs; scripts: an API key)."));
+        }
     };
     let (d, token) = pull.create_device(kind, &b.name).await?;
     Ok((StatusCode::CREATED, Json(json!({ "id": d.id, "kind": d.kind, "name": d.name, "token": token }))).into_response())
@@ -743,7 +768,9 @@ async fn put_machine_settings(State(pull): State<Pull>, _: ClientAuth, Path(id):
     // Keys reach this only with the right scope (api::access).
     let change: pull_service::MachineChange = match serde_json::from_slice(&body) {
         Ok(c) => c,
-        Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a settings change: {e}")))),
+        Err(e) => {
+            return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a settings change: {e}"))));
+        }
     };
     Ok(cloud_answer(pull.set_machine_settings(&id, &change).await))
 }
@@ -757,7 +784,9 @@ async fn add_wake_up(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Str
     // Keys reach this only with the right scope (api::access).
     let w: pull_service::WakeUp = match serde_json::from_slice(&body) {
         Ok(w) => w,
-        Err(e) => return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a schedule: {e}")))),
+        Err(e) => {
+            return Ok(crate::hub::pre_error(pull_service::PreError::Invalid("range", format!("Not a schedule: {e}"))));
+        }
     };
     Ok(cloud_answer(pull.add_wake_up(&id, &w).await))
 }

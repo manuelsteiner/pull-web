@@ -117,10 +117,11 @@ impl Store {
     }
 
     /// The grinder a new shot gets: the last shot's (whatever the bag; the
-    /// grinder is the person's equipment), else the default one.
+    /// grinder is the person's equipment), else the default one. Filter
+    /// brews don't count (they may well use another grinder).
     pub async fn grinder_for_new(&self, except: &str) -> Result<Option<String>> {
         let last: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT grinder_id FROM brews WHERE id != ? AND deleted_at IS NULL AND grinder_id IS NOT NULL
+            "SELECT grinder_id FROM brews WHERE id != ? AND deleted_at IS NULL AND grinder_id IS NOT NULL AND method = 'espresso'
              ORDER BY COALESCE(started_at, created_at) DESC, created_at DESC LIMIT 1",
         )
         .bind(except)

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod brews_api;
 mod error;
 mod firmware_api;
 mod hub;
@@ -29,7 +30,7 @@ pub fn router(pull: Pull) -> Router {
         .merge(hub::router(pull.clone()))
         .merge(updates::router())
         .merge(oauth::router(pull.clone()))
-        .nest("/api/v1", api::router().merge(manage::router()).merge(firmware_api::router()))
+        .nest("/api/v1", api::router().merge(brews_api::router()).merge(manage::router()).merge(firmware_api::router()))
         .route("/files/{id}", get(file))
         .route("/healthz", get(|| async { "ok" }))
         .with_state(pull)

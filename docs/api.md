@@ -575,9 +575,9 @@ carries `prep`: its steps in order, each a tool and the setting it was used
 with (`name` is the tool's current name). Usually one step, but any number.
 
 ```
-GET  /api/v1/prep-tools                 {"prep_tools": [{"id", "name", "setting", "note", "archived_at", "shots"}]}   shots:read
-POST /api/v1/prep-tools                 {"name", "setting"?, "note"?} → 201        shots:write
-PATCH /api/v1/prep-tools/{id}           any of name, setting, note; "archived": true|false
+GET  /api/v1/prep-tools?mode=all|espresso|filter   {"prep_tools": [{"id", "name", "setting", "note", "mode", "archived_at", "shots"}]}   shots:read
+POST /api/v1/prep-tools                 {"name", "setting"?, "note"?, "mode"?} → 201        shots:write
+PATCH /api/v1/prep-tools/{id}           any of name, setting, note, mode; "archived": true|false
 DELETE /api/v1/prep-tools/{id}          only a tool no shot used (409: archive it)
 PATCH /api/v1/shots/{id}                {"prep": [{"tool_id", "setting"?}, …]}   the whole list; [] or null clears
 ```
@@ -590,6 +590,92 @@ forward to the next ones; a bean correction leaves it alone. Renaming a
 tool changes the name on every shot (a `prep_tool` change in the feed);
 the shots keep their own settings. MCP: `list_prep_tools`, `puck_prep` on
 shots and in `update_shot`.
+
+### Filter brews (built 15 Dec)
+
+Pour over, AeroPress, French press, moka and the other methods live in
+`brews` next to the shots, with a filter `method`. Pull mode is espresso,
+Brew mode is filter. The hub and the ShotStopper stay espresso-only. In
+Brew mode the app talks to the scale itself and saves the brew here.
+
+**The espresso surfaces don't change.** `/shots`, `/shots/{id}` and its
+curve, `/shots/match`, `/stats`, the bean fields `shots`, `last_pulled_at`,
+`last_grind`, `last_shot_ds`, a new shot's grind, grinder and prep
+carry-over, pick expiry, machine care counts and `/hub/state` count and
+show espresso only. A filter brew's id answers 404 on `/shots/{id}`.
+`shots_left` and the bag's weight still count every gram used. `/hub/state`
+leaves out bags with `roasting_type: "filter"` (espresso, omni and untyped
+bags stay).
+
+```
+GET  /api/v1/brews?mode=all|pull|brew&bean_id&brewer_id&before&limit   {"brews": [...], "next"}   shots:read
+GET  /api/v1/brews/{id}                 a shot or a filter brew
+GET  /api/v1/brews/defaults?bean_id&brewer_id    the carry-over for the next filter brew
+POST /api/v1/brews                      a filter brew → 201 (200 for a repeat of the same id)   shots:write
+PATCH /api/v1/brews/{id}                a filter brew's fields; a missing key leaves it, null clears it
+POST /api/v1/brews/{id}/delete | /restore
+GET  /api/v1/brews/{id}/curve           samples, marks, pours, bloom, drawdown, pour rates; 404 without one
+```
+
+A brew in these answers has every field of a shot (`shot_json`) plus `mode`
+(`"pull"` or `"brew"`), `brewer` `{id, name}`, `water_dg`, `water_temp_c`,
+`recipe` `{id, name}` and `recipe_text` (null or empty on a shot). On a
+filter brew `ratio` is water to coffee (16.67 for 1:16.7), not yield to
+dose. `yield_dg` is the beverage weight when it was weighed.
+
+`POST /brews` takes `id` (15 characters, required from the app; an
+assistant may leave it out), `source: "phone"` from the app only,
+`duration_ds` (required, at most 60 minutes), and any of `method`,
+`brewer_id`, `bean_id`, `started_at`, `water_dg`, `dose_dg` (up to 200 g),
+`yield_dg`, `grinder_id`, `grind`, `water_temp_c`, `recipe_id`,
+`recipe_text`, `prep`, `rating`, `note`. Without `method` the brewer's is
+used; with neither it is a 400. Fields left out take the carry-over: the
+last filter brew with this brewer and bag, else with this brewer, else of
+this bag, else the last filter brew. Water is never carried over. Prep
+comes from the last brew with the same brewer. A `recipe_id` without
+`recipe_text` copies the recipe's text, so a brew keeps what was brewed
+when the recipe changes later. An id that is already a shot is a 409.
+
+The curve comes in the same body: `samples` `[[t_ds, w_dg], …]` (at most
+6000, up to 60 minutes) and `samples_total`, as for shots, plus `marks`
+`[[t_ds, "bloom" | "first_drip" | "press" | "drawdown"], …]` for taps
+during the brew. A bad curve never costs the brew: the answer says
+`samples_ignored: true`. Only the device that saved the brew can send its
+curve later (`PATCH` with `samples` or `marks`).
+
+What the curve says (`pull_domain::brew::facts`): pours are runs of a
+smoothed flow above 1 g/s (blips under 1 s and 3 g dropped, pours less than
+1.5 s apart merged); `bloom` is the first pour's water and the seconds
+until the second pour; `drawdown_ds` runs from the last pour's end to the
+stop; `pour_rate` is the mean flow while pouring, `peak_rate` the highest.
+
+```
+GET    /api/v1/brewers                  {"brewers": [{"id", "name", "method", "method_label", "note", "archived_at", "brews"}]}
+POST   /api/v1/brewers                  {"name", "method", "note"?} → 201
+PATCH  /api/v1/brewers/{id}             any of name, method, note; "archived": true|false
+DELETE /api/v1/brewers/{id}             only a brewer no brew used (409: archive it)
+GET    /api/v1/recipes                  {"recipes": [{"id", "name", "method", "dose_dg", "water_dg", "water_temp_c", "text", "cues", "source_url", "archived_at", "brews"}]}
+POST   /api/v1/recipes                  {"name", "method", "text"?, "dose_dg"?, "water_dg"?, "water_temp_c"?, "source_url"?} → 201
+PATCH  /api/v1/recipes/{id}             any field; "archived": true|false
+DELETE /api/v1/recipes/{id}             brews keep their recipe_text
+```
+
+Methods: `pourover`, `aeropress`, `immersion` (French press, Clever),
+`hybrid`, `moka`, `siphon`, `turkish`, `coldbrew`, `other`. A recipe is free
+text. A line starting with a time (`0:45 to 150 g, slow spiral`, a bullet
+before it is fine) is a cue the app calls out; `to N g` is the scale weight
+to reach. `cues` lists them `{at_s, to_g, text}`, sorted by time. `dose_dg`
+and `water_dg` say what the text is written for, so the app can scale the
+weights to the brew's water.
+
+Changes and events: brews are `brew` in the change feed as before (now
+inlined as `GET /brews/{id}`), brewers and recipes are `brewer` and
+`recipe`. Filter brews send `brew.changed` (the brew) and `brew.deleted`,
+never `shot.*`. Brewers and recipes send `gear.changed`. Prep tools carry
+`mode` (below).
+
+**Compatibility shims: none.** `/shots` being espresso-only is what it
+means, not a stopgap, and `/prep-tools` returns every tool with its `mode`.
 
 ### Finding a hub-saved shot
 
@@ -811,7 +897,7 @@ The phone fetches the changed entities (or `?include=1` inlines them).
 `op: "delete"` / `upsert` with `archived_at`.
 
 As built (26 Nov): each entity appears once, at its latest change. Entities
-are `bean`, `brew`, `roaster`, `hub`, `image`, `prep_tool`; `include=1` inlines `data` for
+are `bean`, `brew`, `roaster`, `hub`, `image`, `prep_tool` (and since 15 Dec `brewer`, `recipe`); `include=1` inlines `data` for
 upserts of beans (as `GET /beans/{id}`), brews (as `GET /shots/{id}`),
 roasters, images and prep tools. Each change also has `at` and `device_id`. `limit`
 defaults to 500 (at most 1000).

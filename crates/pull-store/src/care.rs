@@ -138,10 +138,10 @@ impl Store {
     /// machine, else the shots of the hubs set to it.
     pub async fn machine_shots_since(&self, machine_id: &str, only_machine: bool, since: i64) -> Result<i64> {
         let sql = if only_machine {
-            "SELECT COUNT(*) FROM brews WHERE deleted_at IS NULL AND COALESCE(started_at, created_at) > ?"
+            "SELECT COUNT(*) FROM brews WHERE deleted_at IS NULL AND method = 'espresso' AND COALESCE(started_at, created_at) > ?"
         } else {
             "SELECT COUNT(*) FROM brews b JOIN hubs h ON h.device_id = b.device_id
-             WHERE b.deleted_at IS NULL AND COALESCE(b.started_at, b.created_at) > ? AND h.machine_id = ?"
+             WHERE b.deleted_at IS NULL AND b.method = 'espresso' AND COALESCE(b.started_at, b.created_at) > ? AND h.machine_id = ?"
         };
         let q = sqlx::query_scalar(sql).bind(since);
         let q = if only_machine { q } else { q.bind(machine_id) };

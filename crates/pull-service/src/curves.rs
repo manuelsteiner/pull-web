@@ -39,6 +39,39 @@ impl Pull {
         }
     }
 
+    /// A filter brew's curve and taps from the owner's body (`samples`,
+    /// `samples_total`, `marks`). Like [`Pull::attach_curve`], a bad curve
+    /// never costs the brew: `Some(true)` says it was ignored.
+    pub async fn attach_brew_curve(&self, brew_id: &str, body: &Map<String, Value>) -> Result<Option<bool>> {
+        let brew = self.filter_brew(brew_id).await?;
+        let out = match curve::parse_brew(body.get("samples"), body.get("samples_total"), brew.duration_ds) {
+            Ok(None) => None,
+            Ok(Some(c)) => {
+                let f = pull_domain::brew::facts(&c.samples, brew.duration_ds);
+                // The shot columns hold the brew's pour rates; no first drops.
+                let d = curve::Derived { mean_flow: f.pour_rate, peak_flow: f.peak_rate, ..Default::default() };
+                self.store().put_curve(brew_id, &c, ALGO, &d).await?;
+                Some(false)
+            }
+            Err(why) => {
+                tracing::warn!("brew {brew_id}: curve ignored: {why}");
+                Some(true)
+            }
+        };
+        if let Some(m) = body.get("marks")
+            && self.store().curve(brew_id).await?.is_some()
+        {
+            match pull_domain::brew::marks(m) {
+                Ok(marks) => self.store().set_curve_marks(brew_id, &marks).await?,
+                Err(why) => tracing::warn!("brew {brew_id}: marks ignored: {why}"),
+            }
+        }
+        if out == Some(false) {
+            self.emit(Event::BrewChanged(brew_id.to_owned()));
+        }
+        Ok(out)
+    }
+
     pub async fn curve(&self, shot_id: &str) -> Result<Option<CurveRow>> {
         Ok(self.store().curve(shot_id).await?)
     }
@@ -47,6 +80,10 @@ impl Pull {
     pub async fn refresh_curves(&self) -> Result<usize> {
         let stale = self.store().stale_curves(ALGO).await?;
         for c in &stale {
+            // Filter brews keep their own numbers (pull_domain::brew).
+            if self.store().brew(&c.shot_id).await.is_ok_and(|b| !b.is_shot()) {
+                continue;
+            }
             let (stop, pre) = self.store().brew(&c.shot_id).await.map(|b| (b.duration_ds, b.pre_brew())).unwrap_or((0, None));
             self.store().set_curve_derived(&c.shot_id, ALGO, &curve::derive(&c.points(), stop, pre)).await?;
         }
@@ -60,7 +97,9 @@ impl Pull {
     pub async fn hub_run(&self, hub: &Device, b: &Map<String, Value>) -> Result<(Value, bool)> {
         let run_id = match b.get("run_id") {
             Some(Value::String(s)) if (1..=40).contains(&s.chars().count()) => s.as_str(),
-            _ => return Err(Error::Invalid("run_id is a string of 1 to 40 characters.".into())),
+            _ => {
+                return Err(Error::Invalid("run_id is a string of 1 to 40 characters.".into()));
+            }
         };
         let duration_ds = b.get("duration_ds").and_then(Value::as_i64).filter(|d| (0..=36_000).contains(d))
             .ok_or_else(|| Error::Invalid("duration_ds is a whole number of 0.1 s.".into()))?;

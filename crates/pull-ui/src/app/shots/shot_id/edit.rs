@@ -158,6 +158,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
             (g != cur.grinder_id).then_some(g)
         },
         boiler: (boiler != cur_boiler).then_some(boiler),
+        ..Default::default()
     };
     match p.edit_shot(&id, &edit, None).await {
         Ok(_) => Ok(back(&format!("/shots/{id}"), "saved", "Saved")),

@@ -23,6 +23,8 @@ pub struct CurveRow {
     pub updated_at: i64,
     /// "owner" (sent by whoever saved the shot) or "hub" (a hub that only watched).
     pub origin: String,
+    /// Taps during a filter brew, JSON `[[t_ds, "bloom"], …]`.
+    pub marks: String,
 }
 
 impl CurveRow {
@@ -36,6 +38,10 @@ impl CurveRow {
     pub fn points(&self) -> Vec<(i64, i64)> {
         serde_json::from_str(&self.samples).unwrap_or_default()
     }
+
+    pub fn marks(&self) -> Vec<(i64, String)> {
+        serde_json::from_str(&self.marks).unwrap_or_default()
+    }
 }
 
 /// The derived values only, for stats over many shots.
@@ -48,7 +54,7 @@ pub struct CurveFacts {
     pub end_flow: Option<f64>,
 }
 
-const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, prebrew_dg, updated_at, origin";
+const COLS: &str = "shot_id, samples, n, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow, created_at, prebrew_dg, updated_at, origin, marks";
 
 impl Store {
     /// A shot's curve changed: bump it and note it in the change feed, so
@@ -97,10 +103,17 @@ impl Store {
         Ok(sqlx::query_as::<_, CurveRow>(q!("SELECT {COLS} FROM shot_curves WHERE shot_id = ?")).bind(shot_id).fetch_optional(&self.pool).await?)
     }
 
+    /// Taps during a filter brew, `[[t_ds, kind]]`.
+    pub async fn set_curve_marks(&self, shot_id: &str, marks: &[(i64, String)]) -> Result<()> {
+        let json = serde_json::to_string(&marks.iter().map(|(t, k)| serde_json::json!([t, k])).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+        sqlx::query("UPDATE shot_curves SET marks = ?, updated_at = ? WHERE shot_id = ?").bind(json).bind(now()).bind(shot_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
     /// Derived values of every curve of a live shot.
     pub async fn curve_facts(&self) -> Result<Vec<CurveFacts>> {
         Ok(sqlx::query_as::<_, CurveFacts>(
-            "SELECT c.shot_id, c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow FROM shot_curves c JOIN brews b ON b.id = c.shot_id WHERE b.deleted_at IS NULL",
+            "SELECT c.shot_id, c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow FROM shot_curves c JOIN brews b ON b.id = c.shot_id WHERE b.deleted_at IS NULL AND b.method = 'espresso'",
         )
         .fetch_all(&self.pool)
         .await?)
