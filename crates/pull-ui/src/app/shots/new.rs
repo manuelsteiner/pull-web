@@ -44,7 +44,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (h, min) = tz.hm(now);
     Ok(view! {
         <main id="main">
-            <a class="back" href="/shots">icon(name: "back") "Shots"</a>
+            <a class="back" href="/brews">icon(name: "back") "Brews"</a>
             <div class="page-head"><h1>"Add a shot"</h1></div>
             notices(saved: None, error: msg.error.clone())
             <form class="form" method="post" action=(href!(create))>
@@ -105,7 +105,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </section>
                 </div>
-                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add shot"</button><a class="pill" href="/shots">icon(name: "close") "Cancel"</a></div>
+                <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add shot"</button><a class="pill" href="/brews">icon(name: "close") "Cancel"</a></div>
             </form>
         </main>
     })
@@ -143,7 +143,7 @@ pub struct NewShotForm {
 }
 
 /// "2026-11-26" + "08:14" in the owner's zone → Unix seconds.
-fn local_to_unix(tz: &pull_domain::tz::Tz, day: &str, at: &str) -> Option<i64> {
+pub(crate) fn local_to_unix(tz: &pull_domain::tz::Tz, day: &str, at: &str) -> Option<i64> {
     let mut d = day.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, dd) = (d.next()??, d.next()??, d.next()??);
     let (h, mi) = at.split_once(':')?;

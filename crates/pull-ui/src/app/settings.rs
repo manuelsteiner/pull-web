@@ -2,12 +2,14 @@
 //! appearance). Who you are and how you sign in is in Account.
 
 pub mod firmware;
+pub mod brewers;
 pub mod grinders;
 pub mod hubs;
 pub mod keys;
 pub mod machines;
 pub mod pair;
 pub mod prep;
+pub mod recipes;
 pub mod roast;
 
 use serde::Deserialize;
@@ -32,7 +34,7 @@ fn section_of(path: &str) -> Option<&'static str> {
     let rest = path.strip_prefix("/settings/")?;
     Some(match rest.split('/').next()? {
         "hubs" | "machines" | "pair" => "devices",
-        "grinders" | "prep" | "roast" => "beans",
+        "grinders" | "prep" | "roast" | "brewers" | "recipes" => "beans",
         "keys" => "keys",
         "firmware" => "firmware",
         _ => return None,
@@ -90,6 +92,18 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         let gs = p.grinders().await?;
         let names: Vec<String> = gs.iter().filter(|g| g.archived_at.is_none()).map(|g| if g.default_for_new { format!("{} (default)", g.name) } else { g.name.clone() }).collect();
         if names.is_empty() { "None yet".to_owned() } else { names.join(" · ") }
+    };
+    let brewer_summary = {
+        let names: Vec<String> = p.brewers().await?.into_iter().filter(|w| w.archived_at.is_none()).map(|w| w.name).collect();
+        if names.is_empty() { "Dripper, AeroPress, French press…".to_owned() } else { names.join(" · ") }
+    };
+    let recipe_summary = {
+        let rs: Vec<pull_store::Recipe> = p.recipes().await?.into_iter().filter(|r| r.archived_at.is_none()).collect();
+        match rs.len() {
+            0 => "Free text with timed steps".to_owned(),
+            1 => "1 recipe".to_owned(),
+            n => format!("{n} recipes"),
+        }
     };
     let rest_summary = {
         let w = p.rest_windows().await?;
@@ -268,9 +282,25 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <a href="/settings/prep">
                             <span class="what"><span>"Prep tools"</span>
                                 <span class="secondary">
-                                    if prep_tools.is_empty() { "Distributor, WDT, tamp… with their settings" }
+                                    if prep_tools.is_empty() { "Distributor, WDT, tamp, papers… with their settings" }
                                     (prep_tools.iter().filter(|t| t.archived_at.is_none()).map(|t| t.name.clone()).collect::<Vec<_>>().join(" · "))
                                 </span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/settings/brewers">
+                            <span class="what"><span>"Brewers"</span>
+                                <span class="secondary">(brewer_summary.clone())</span>
+                            </span>
+                            icon(name: "next")
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/settings/recipes">
+                            <span class="what"><span>"Recipes"</span>
+                                <span class="secondary">(recipe_summary.clone())</span>
                             </span>
                             icon(name: "next")
                         </a>

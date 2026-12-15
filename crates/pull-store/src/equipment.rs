@@ -27,7 +27,7 @@ impl Brewer {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, FromRow, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, FromRow, Serialize)]
 pub struct Recipe {
     pub id: String,
     pub name: String,

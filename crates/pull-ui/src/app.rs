@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod beans;
+pub mod brews;
 pub mod login;
 pub mod logout;
 pub mod oauth;
@@ -50,7 +51,7 @@ pub struct Msg {
 
 /// Which main section a path belongs to (for the navigation).
 fn section(path: &str) -> &'static str {
-    if path.starts_with("/shots") {
+    if path.starts_with("/shots") || path.starts_with("/brews") {
         "shots"
     } else if path.starts_with("/stats") {
         "stats"
@@ -78,7 +79,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
         (true, Some(id)) => pull(cx).trashed(&id).await.ok(),
         _ => None,
     };
-    let items: [(&'static str, &'static str, &'static str); 4] = [("beans", "Beans", "/"), ("shots", "Shots", "/shots"), ("stats", "Stats", "/stats"), ("settings", "Settings", "/settings")];
+    let items: [(&'static str, &'static str, &'static str); 4] = [("beans", "Beans", "/"), ("shots", "Brews", "/brews"), ("stats", "Stats", "/stats"), ("settings", "Settings", "/settings")];
     Ok(view! {
         <!DOCTYPE html>
         <html lang="en">
@@ -203,7 +204,7 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
             <template>
                 <a href=(format!("/beans/{}/edit", b.row.id))>icon(name: "edit") "Edit"</a>
                 <a href=(format!("/shots/new?bean={}", b.row.id))>icon(name: "plus") "Add a shot"</a>
-                <a href=(format!("/shots?bean={}", b.row.id))>icon(name: "shots") "Shots"</a>
+                <a href=(format!("/brews?bean={}", b.row.id))>icon(name: "shots") "Brews"</a>
                 <form method="post" action=(format!("/beans/{}/archive", b.row.id))>
                     <input type="hidden" name="archived" value=(if b.row.archived_at.is_some() { "0" } else { "1" })>
                     if b.row.archived_at.is_some() {

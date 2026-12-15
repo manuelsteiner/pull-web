@@ -288,6 +288,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None
     };
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
+    // Filter brews of this bag, when there are any (Brew mode).
+    let filter_brews: Vec<Brew> = if b.brews > 0 {
+        p.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, bean_id: Some(id.clone()), limit: 8, ..Default::default() }).await?
+    } else {
+        Vec::new()
+    };
     // A new bag: roasted today unless picked otherwise.
     let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
     let today_iso = format!("{ty:04}-{tm:02}-{td:02}");
@@ -449,7 +455,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
               </div>
               <div class="col-b">
                 <section class="card">
-                    <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/shots?bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
+                    <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/brews?mode=pull&bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
                     if shots.len() >= 2 {
                         time_chart(shots: shots.clone(), tz: tz.clone())
                     }
@@ -479,6 +485,30 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </table>
                     }
                 </section>
+
+                if !filter_brews.is_empty() {
+                    <section class="card">
+                        <div class="section-head"><h2>"Brews"</h2><a class="quiet" href=(format!("/brews?mode=brew&bean={id}"))>"All " (b.brews) icon(name: "next")</a></div>
+                        <table class="shot-table">
+                            <thead><tr>
+                                <th scope="col">"When"</th><th scope="col">"Time"</th><th scope="col">"Water"</th>
+                                <th scope="col">"Ratio"</th><th scope="col">"Grind"</th><th scope="col">"Rating"</th>
+                            </tr></thead>
+                            <tbody>
+                                for s in &filter_brews {
+                                    <tr>
+                                        <td class="c-when">crate::dates::when(d: crate::dates::Dated::at(&tz, s.when()))</td>
+                                        <td class="c-time"><a href=(format!("/brews/{}", s.id))>(pull_domain::brew::clock(s.duration_ds))</a></td>
+                                        <td class=(if s.water_dg.is_some() { "c-yield" } else { "c-yield empty" })>if let Some(w) = s.water_dg { (crate::app::brews::brew_id::grams(w)) " g" } else { "–" }</td>
+                                        <td class="c-ratio">(pull_domain::brew::water_ratio(s.water_dg, s.dose_dg).map(|r| format!("1:{r:.1}")).unwrap_or_else(|| "–".into()))</td>
+                                        <td class=(if s.grind.is_empty() { "c-grind is-empty" } else { "c-grind" })>if s.grind.is_empty() { "–" } else { <span class="pre">"grind "</span> (&s.grind) }</td>
+                                        <td class="c-rating">drops(rating: s.rating)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </section>
+                }
 
                 if summary.shots >= 2 {
                     <section class="card">

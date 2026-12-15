@@ -1,6 +1,7 @@
-//! Puck prep tools: the owner's own list (a distributor with its setting,
-//! WDT, a tamper, a puck screen…). Shots carry them as ordered steps; a new
-//! shot copies the steps of the last one (see the shot's edit page).
+//! Prep tools: the owner's own list, for espresso (a distributor with its
+//! setting, WDT, a tamper, a puck screen…), for filter (papers, a rinse…)
+//! or both. Shots and brews carry them as ordered steps; a new shot copies
+//! the steps of the last one, a new brew those of the last with its brewer.
 
 use serde::Deserialize;
 use topcoat::{
@@ -27,17 +28,26 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let p = pull(cx);
     let msg = query_params::<Msg>(cx)?.clone();
     let tools = p.prep_tools().await?;
+    // Espresso first, then filter; a tool for both is in each list.
+    let groups: Vec<(&'static str, Vec<pull_store::PrepTool>)> = [
+        ("Espresso", tools.iter().filter(|t| t.for_espresso()).cloned().collect::<Vec<_>>()),
+        ("Filter", tools.iter().filter(|t| t.for_filter()).cloned().collect()),
+    ]
+    .into_iter()
+    .filter(|(_, l)| !l.is_empty())
+    .collect();
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-            <div class="page-head"><h1>"Puck prep"</h1></div>
+            <div class="page-head"><h1>"Prep tools"</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <p class="secondary lead">"Your prep tools and how you set them. A shot lists the steps in order; each new shot copies the steps of your last shot, whatever the bag, so a settled routine needs no typing. Change it on a shot and the next ones follow."</p>
+            <p class="secondary lead">"Your prep tools and how you set them, for espresso, filter or both. A shot lists the steps in order; each new shot copies the steps of your last shot, whatever the bag, and each brew those of your last brew with the same brewer, so a settled routine needs no typing."</p>
 
-            if !tools.is_empty() {
+            for (group, list) in &groups {
+                <h2 class="group">(*group)</h2>
                 <section class="card">
                     <ul class="list prep-tools">
-                        for t in &tools {
+                        for t in list {
                             <li>
                                 <details class="tool" data-sheet=(&t.name)>
                                     <summary>
@@ -63,9 +73,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                                 <input id=(format!("s-{}", t.id)) name="setting" maxlength="40" value=(&t.setting) autocomplete="off">
                                             </div>
                                         </div>
-                                        <div class="field">
-                                            <label for=(format!("o-{}", t.id))>"Note"</label>
-                                            <input id=(format!("o-{}", t.id)) name="note" maxlength="200" value=(&t.note)>
+                                        <div class="field-row two">
+                                            <div class="field">
+                                                <label for=(format!("o-{}", t.id))>"Note"</label>
+                                                <input id=(format!("o-{}", t.id)) name="note" maxlength="200" value=(&t.note)>
+                                            </div>
+                                            <div class="field">
+                                                <label for=(format!("m-{}", t.id))>"For"</label>
+                                                mode_select(id: format!("m-{}", t.id), selected: t.mode.clone())
+                                            </div>
                                         </div>
                                         <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                                     </form>
@@ -107,15 +123,34 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <input id="t-setting" name="setting" maxlength="40" placeholder="4" autocomplete="off">
                         </div>
                     </div>
-                    <div class="field">
-                        <label for="t-note">"Note"</label>
-                        <input id="t-note" name="note" maxlength="200">
-                        <span class="help">"Leave the setting empty for steps like WDT or a puck screen."</span>
+                    <div class="field-row two">
+                        <div class="field">
+                            <label for="t-note">"Note"</label>
+                            <input id="t-note" name="note" maxlength="200">
+                        </div>
+                        <div class="field">
+                            <label for="t-mode">"For"</label>
+                            mode_select(id: "t-mode".to_owned(), selected: "espresso".to_owned())
+                        </div>
                     </div>
+                    <span class="help">"Leave the setting empty for steps like WDT, a puck screen or a rinse."</span>
                     <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add tool"</button></div>
                 </form>
             </details>
         </main>
+    })
+}
+
+/// Where a tool is offered.
+#[topcoat::view::component]
+async fn mode_select(cx: &Cx, id: String, selected: String) -> Result<impl View> {
+    let modes: [(&str, &str); 3] = [("espresso", "Espresso"), ("filter", "Filter"), ("both", "Both")];
+    Ok(view! {
+        <select class="pick" id=(&id) name="mode">
+            for (v, l) in modes {
+                <option value=(v) selected=(selected == v)>(l)</option>
+            }
+        </select>
     })
 }
 
@@ -129,13 +164,23 @@ pub struct ToolForm {
     setting: String,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    mode: String,
 }
 
 #[route(POST "./add")]
 pub async fn add(cx: &Cx, Form(f): Form<ToolForm>) -> Result<SeeOther> {
     guard(cx).await?;
-    match pull(cx).add_prep_tool(&f.name, &f.setting, &f.note).await {
-        Ok(t) => Ok(back(HERE, "saved", &format!("Added {}", t.name))),
+    let p = pull(cx);
+    match p.add_prep_tool(&f.name, &f.setting, &f.note).await {
+        Ok(t) => {
+            if !f.mode.is_empty() && f.mode != t.mode
+                && let Err(e) = p.set_prep_tool_mode(&t.id, &f.mode).await
+            {
+                return Ok(back(HERE, "error", &user_error(e)?));
+            }
+            Ok(back(HERE, "saved", &format!("Added {}", t.name)))
+        }
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }
@@ -143,8 +188,16 @@ pub async fn add(cx: &Cx, Form(f): Form<ToolForm>) -> Result<SeeOther> {
 #[route(POST "./save")]
 pub async fn save(cx: &Cx, Form(f): Form<ToolForm>) -> Result<SeeOther> {
     guard(cx).await?;
-    match pull(cx).edit_prep_tool(&f.id, &f.name, &f.setting, &f.note).await {
-        Ok(t) => Ok(back(HERE, "saved", &format!("Saved {}", t.name))),
+    let p = pull(cx);
+    match p.edit_prep_tool(&f.id, &f.name, &f.setting, &f.note).await {
+        Ok(t) => {
+            if !f.mode.is_empty() && f.mode != t.mode
+                && let Err(e) = p.set_prep_tool_mode(&t.id, &f.mode).await
+            {
+                return Ok(back(HERE, "error", &user_error(e)?));
+            }
+            Ok(back(HERE, "saved", &format!("Saved {}", t.name)))
+        }
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }
@@ -161,7 +214,7 @@ pub async fn archive(cx: &Cx, Form(f): Form<ArchiveForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let away = f.archived == "1";
     match pull(cx).archive_prep_tool(&f.id, away).await {
-        Ok(()) => Ok(back(HERE, "saved", if away { "Put away; shots keep it" } else { "Brought back" })),
+        Ok(()) => Ok(back(HERE, "saved", if away { "Put away; shots and brews keep it" } else { "Brought back" })),
         Err(e) => Ok(back(HERE, "error", &user_error(e)?)),
     }
 }

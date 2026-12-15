@@ -1,149 +1,33 @@
-//! Shot history, grouped by day, newest first.
+//! Shots: the forms' shared fields. The history is `/brews`.
 
 pub mod new;
 pub mod shot_id;
 
-use pull_store::ShotQuery;
 use topcoat::{
     Result,
     context::Cx,
-    router::{href, page, query_params},
+    router::page,
     view::{View, view},
 };
 
-use crate::ui::{drop_icon, file_url, guard, icon, notices, pull, tenths};
+use crate::ui::{guard, icon, tenths};
 
-#[query_params(error = bad_request)]
-#[derive(Clone)]
-pub struct Filter {
-    pub bean: Option<String>,
-    pub before: Option<String>,
-}
-
+/// The list moved to `/brews` (Pull is its espresso filter); old links and
+/// bookmarks keep working, with their query (bean, cursor, notices, undo).
 #[page]
 pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
-    let p = pull(cx);
-    let f = query_params::<Filter>(cx)?.clone();
-    let tz = p.local_tz().await;
-    let before = f.before.as_deref().and_then(|c| c.split_once(':')).and_then(|(w, id)| Some((w.parse().ok()?, id.to_owned())));
-    let shots = p.shots(&ShotQuery { bean_id: f.bean.clone(), before, limit: 100 }).await?;
-    let bean = match &f.bean {
-        Some(b) => p.bean(b).await.ok(),
-        None => None,
-    };
-    let beans = p.beans_in_order(None, &tz).await?;
-    let today = tz.day(pull_service::now());
-    // Group by local day.
-    let mut days: Vec<(i64, Vec<pull_store::Brew>)> = Vec::new();
-    for s in &shots {
-        let d = tz.day(s.when());
-        match days.last_mut() {
-            Some((day, list)) if *day == d => list.push(s.clone()),
-            _ => days.push((d, vec![s.clone()])),
-        }
-    }
-    // Name the place only when the shots in view come from more than one.
-    let many_sources = {
-        let mut seen = std::collections::HashSet::new();
-        for s in &shots {
-            seen.insert(s.device_id.clone().or_else(|| s.source.clone().map(|x| format!("source:{x}"))));
-        }
-        seen.len() > 1
-    };
-    let next = (shots.len() == 100).then(|| shots.last().map(|s| format!("{}:{}", s.when(), s.id))).flatten();
-    let msg = query_params::<crate::app::Msg>(cx)?.clone();
-    // Bag pictures by bean id, for the cards.
-    let pics: std::collections::HashMap<String, (String, String, bool)> = beans
-        .iter()
-        .filter_map(|b| match (&b.cutout_id, &b.cutout_sha, &b.cover_id, &b.cover_sha) {
-            (Some(i), Some(s), _, _) => Some((b.row.id.clone(), (i.clone(), s.clone(), true))),
-            (_, _, Some(i), Some(s)) => Some((b.row.id.clone(), (i.clone(), s.clone(), false))),
-            _ => None,
-        })
-        .collect();
-    let new_href = match &f.bean {
-        Some(b) => format!("/shots/new?bean={b}"),
-        None => "/shots/new".into(),
-    };
-    Ok(view! {
-        <main id="main">
-            <div class="page-head">
-                <h1>"Shots"</h1>
-                <div class="head-actions">
-                    <form method="get" action=(href!(page)) class="filter">
-                        <label class="visually-hidden" for="bean-filter">"Bean"</label>
-                        <select class="pick" id="bean-filter" name="bean" data-autosubmit="" data-search="Search beans">
-                            <option value="">"All beans"</option>
-                            for b in &beans {
-                                <option value=(&b.row.id) selected=(f.bean.as_deref() == Some(b.row.id.as_str())) data-secondary=(b.roaster_name.clone().unwrap_or_default())>(&b.row.name)</option>
-                            }
-                        </select>
-                        <noscript><button class="pill small" type="submit">icon(name: "search") "Filter"</button></noscript>
-                    </form>
-                    <a class="pill main" href=(new_href) aria-label="Add a shot">icon(name: "plus") <span class="lbl">"Add shot"</span></a>
-                </div>
-            </div>
-            notices(saved: msg.saved.clone(), error: msg.error.clone())
-            if bean.is_some() {
-                <p class="secondary sub"><a href=(href!(page))>"Show all beans"</a></p>
-            }
-            if shots.is_empty() {
-                crate::ui::empty_state(art: crate::ui::EMPTY_CUP, title: "No shots yet", line: "Pull one on the machine, or log it with Add shot.")
-            }
-            <div id="shot-days">
-            for (day, list) in &days {
-                <section class="day" aria-labelledby=(format!("d{day}"))>
-                    <h2 class="day-head" id=(format!("d{day}"))>
-                        crate::dates::when(d: crate::dates::Dated::day(*day, today))
-                        <span class="n">" · " (list.len()) (if list.len() == 1 { " shot" } else { " shots" })</span>
-                    </h2>
-                    <div class="card list-card shots">
-                        for s in list {
-                            <a class="row-item shot" href=(href!(shot_id::page, shot_id: s.id.clone())) data-menu=(format!("{} · {}", s.bean_name.clone().unwrap_or_else(|| "Shot".into()), crate::dates::clock_text(&tz, s.when())))>
-                                <template>
-                                    <a href=(format!("/shots/{}/edit", s.id))>icon(name: "edit") "Edit"</a>
-                                    if let Some(b) = &s.bean_id {
-                                        <a href=(format!("/beans/{b}"))>icon(name: "beans") "Open the bean"</a>
-                                        <a href=(format!("/shots/new?bean={b}"))>icon(name: "plus") "Add a shot of this bean"</a>
-                                    }
-                                    <form method="post" action=(format!("/shots/{}/delete", s.id))>
-                                        <button class="danger" type="submit">icon(name: "trash") "Delete"</button>
-                                    </form>
-                                </template>
-                                <span class="thumb">
-                                    if let Some((i, sha, cut)) = s.bean_id.as_ref().and_then(|b| pics.get(b)) {
-                                        <img class=(if *cut { "cutout" } else { "photo" }) src=(file_url(i, sha, if *cut { "hub" } else { "thumb" })) alt="" loading="lazy">
-                                    } else {
-                                        drop_icon(class: "drop faint")
-                                    }
-                                </span>
-                                <span class="lines">
-                                    <span class="l1">(s.bean_name.clone().unwrap_or_else(|| "No bean".into()))</span>
-                                    <span class="l2">crate::dates::when(d: crate::dates::Dated::clock(&tz, s.when()))
-                                        if many_sources {
-                                            if let Some(n) = &s.device_name { " · " (n) } else if s.source.is_none() { " · by hand" }
-                                        }
-                                    </span>
-                                    <span class="l3 nums">(shot_figures(s))</span>
-                                </span>
-                                if let Some(r) = s.rating { <span class="end rating" role="img" aria-label=(format!("Rating {r} of 5"))>(r) "/5"</span> }
-                            </a>
-                        }
-                    </div>
-                </section>
-            }
-            </div>
-            if let Some(n) = &next {
-                <p class="more"><a class="pill" href=(format!("?before={}{}", n, f.bean.as_ref().map(|b| format!("&bean={b}")).unwrap_or_default()))>icon(name: "down") "Older shots"</a></p>
-            }
-        </main>
-    })
+    let q = topcoat::router::request::uri(cx).query().unwrap_or("").to_owned();
+    let mode = if q.split('&').any(|kv| kv.starts_with("mode=")) { String::new() } else { "mode=pull".to_owned() };
+    let joined = [mode, q].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("&");
+    let moved: Result<()> = Err(topcoat::router::error::see_other(format!("/brews?{joined}")).into());
+    moved?;
+    Ok(view! {})
 }
 
 /// "26.2 s · 39.8 g": time and yield, a missing yield left out. Ratio
 /// and grind live on the shot's page.
-fn shot_figures(s: &pull_store::Brew) -> String {
+pub fn shot_figures(s: &pull_store::Brew) -> String {
     match s.yield_dg {
         Some(y) => format!("{} s · {} g", tenths(s.duration_ds), tenths(y)),
         None => format!("{} s", tenths(s.duration_ds)),
@@ -167,21 +51,30 @@ pub async fn grinder_field(cx: &Cx, grinders: Vec<pull_store::Grinder>, selected
     })
 }
 
-/// The puck prep rows, the same on Add a shot and Edit shot: the steps,
-/// then empty rows to add more ("Add step" adds rows without a reload).
+/// The prep rows, the same on the shot and brew forms: the steps, then
+/// empty rows to add more ("Add step" adds rows without a reload). Shots
+/// offer the espresso tools (puck prep), filter brews the filter ones;
+/// `both` counts for each.
 #[topcoat::view::component]
-pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<pull_store::PrepStep>) -> Result<impl View> {
+pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<pull_store::PrepStep>, #[default] filter: bool) -> Result<impl View> {
     // The steps there are, and one empty row to add with (the script drops
     // it again when there are steps: "Add step" adds rows instead).
     let rows = steps.len() + 1;
     let prep_rows: Vec<(usize, Option<pull_store::PrepStep>)> = (0..rows).map(|i| (i, steps.get(i).cloned())).collect();
     // Tools offered: those in use, and a put-away one these steps still have.
-    let offered: Vec<pull_store::PrepTool> = tools.into_iter().filter(|t| t.archived_at.is_none() || steps.iter().any(|st| st.tool_id == t.id)).collect();
+    let in_steps = |t: &pull_store::PrepTool| steps.iter().any(|st| st.tool_id == t.id);
+    let offered: Vec<pull_store::PrepTool> =
+        tools.into_iter().filter(|t| (t.archived_at.is_none() && if filter { t.for_filter() } else { t.for_espresso() }) || in_steps(t)).collect();
+    let (legend, empty, help) = if filter {
+        ("Prep", "Add your papers, a rinse…", "In order. An empty setting takes the tool's usual one. The next brews with this brewer copy this prep. ")
+    } else {
+        ("Puck prep", "Add your distributor, WDT, tamp…", "In order. An empty setting takes the tool's usual one. The next shots copy this prep. ")
+    };
     Ok(view! {
         <fieldset class="field prep-steps" aria-describedby="prep-help">
-            <legend class="label">"Puck prep"</legend>
+            <legend class="label">(legend)</legend>
             if offered.is_empty() {
-                <span class="help">"No prep tools yet. " <a href="/settings/prep">"Add your distributor, WDT, tamp…"</a></span>
+                <span class="help">"No prep tools yet. " <a href="/settings/prep">(empty)</a></span>
             } else {
                 <input type="hidden" name="prep_present" value="1">
                 for (i, st) in &prep_rows {
@@ -200,7 +93,7 @@ pub async fn prep_fields(cx: &Cx, tools: Vec<pull_store::PrepTool>, steps: Vec<p
                     </div>
                 }
                 <button class="pill small add-step" type="button" data-add-step="" hidden="">icon(name: "plus") "Add step"</button>
-                <span class="help" id="prep-help">"In order. An empty setting takes the tool's usual one. The next shots copy this prep. " <a href="/settings/prep">"Prep tools"</a></span>
+                <span class="help" id="prep-help">(help) <a href="/settings/prep">"Prep tools"</a></span>
             }
         </fieldset>
     })

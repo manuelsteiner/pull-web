@@ -188,3 +188,27 @@ Details and CSS in [../design/](../design/README.md). The short version:
 - Live rows: `live!` regions subscribed to the event bus.
 - Assets: `asset!` for CSS, the drop SVG and the self-hosted Inter
   (Topcoat's `font` module).
+
+## Brews (built 15 Dec)
+
+The nav says **Brews**: one history of shots and filter brews at `/brews`,
+with All · Pull · Brew as a segmented switch and the bean filter beside it.
+`/shots` redirects there with `mode=pull` and its query (old links, the
+undo toast). In All, each row's figures start with a small mark: the drop
+for a shot, the dripper for a filter brew. Pull and Brew rows look as
+before, so the espresso list is unchanged. Shots keep their pages under
+`/shots/{id}`.
+
+A filter brew has its own page at `/brews/{id}`: big time (`m:ss`), water,
+ratio (water to coffee), the curve of water poured and the pour rate with
+the pours shaded and the taps marked, and bloom, pours, drawdown and pour
+rates (`pull_domain::brew::facts`). Add and edit at `/brews/new` and
+`/brews/{id}/edit`. Fields left blank on Add take the carry-over (the last
+brew with that brewer and bag). The recipe field carries the cue hint; no
+step editor.
+
+Settings → Beans and prep adds Brewers and Recipes. Prep tools carry a
+mode (espresso, filter, both) and the page groups them; shot forms offer
+the espresso ones under "Puck prep", brew forms the filter ones under
+"Prep". Brew pages use Straw (`--straw`) where espresso uses Crema: the
+chart markers and the dripper's drop.

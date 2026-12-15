@@ -319,7 +319,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         icon(name: "next")
                                     </a>
                                 } else {
-                                    <a href="/shots">
+                                    <a href="/brews?mode=pull">
                                         <span class="thumb">drop_icon(class: "drop faint")</span>
                                         bean_line(line: b.clone(), max: max_bean)
                                         icon(name: "next")

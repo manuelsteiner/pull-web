@@ -146,8 +146,8 @@ async fn serve(pull: Pull, listen: SocketAddr, secure: bool) -> anyhow::Result<(
     Ok(())
 }
 
-/// For the web's shot list: a bare `shot` event whenever a shot arrives or
-/// changes (no data, so it needs no sign-in).
+/// For the web's brew list: a bare `shot` event whenever a shot arrives or a
+/// filter brew arrives or changes (no data, so it needs no sign-in).
 async fn web_shot_events(pull: Pull) -> impl IntoResponse {
     let mut rx = pull.subscribe();
     let (tx, body) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(4);
@@ -156,7 +156,7 @@ async fn web_shot_events(pull: Pull) -> impl IntoResponse {
         loop {
             tokio::select! {
                 ev = rx.recv() => match ev {
-                    Ok(Event::ShotCreated(_)) => { if tx.send(Ok(Bytes::from_static(b"event: shot\ndata: {}\n\n"))).await.is_err() { break } }
+                    Ok(Event::ShotCreated(_) | Event::BrewChanged(_)) => { if tx.send(Ok(Bytes::from_static(b"event: shot\ndata: {}\n\n"))).await.is_err() { break } }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(_) => break,

@@ -7,7 +7,7 @@
 :root {
   color-scheme: dark;
   --background: #000000; --text: #F2EEE7; --muted: #8C877F; --dim: #5F5C57;
-  --track: #1F1E1D; --hairline: #2E2D2B; --crema: #C9A97A; --green: #A9C9A4; --amber: #E3A65B; --dot-green: #4FA846;
+  --track: #1F1E1D; --hairline: #2E2D2B; --crema: #C9A97A; --straw: #D6C08F; --green: #A9C9A4; --amber: #E3A65B; --dot-green: #4FA846;
   --dot-inactive: #3A3936; --card: #141413; --card-border: #2A2927; --sheet-edge: #211F1D;
   --divider: #1A1918; --toast-border: #2E3A2C; --amber-line: #4A3A26;
   --hover: color-mix(in srgb, var(--text) 5%, var(--card));
@@ -33,7 +33,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --background: #F4F1EA; --text: #1C1A17; --muted: #6B665E; --dim: #8F897F;
-  --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
+  --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --straw: #8A6E2E; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
   --dot-inactive: #D2CCC1; --card: #FFFDF8; --card-border: #E3DDD2; --sheet-edge: #E3DDD2;
   --divider: #ECE7DE; --toast-border: #C9D8C5; --amber-line: #E8CFB3; --scrim: rgb(28 26 23 / 0.35);
   --shadow: 0 1px 2px rgb(28 26 23 / 0.06); --float-shadow: 0 10px 30px rgb(28 26 23 / 0.16);
@@ -42,7 +42,7 @@
   :root:not([data-theme="dark"]):not([data-theme="light"]) {
     color-scheme: light;
     --background: #F4F1EA; --text: #1C1A17; --muted: #6B665E; --dim: #8F897F;
-    --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
+    --track: #E6E1D7; --hairline: #D9D3C8; --crema: #9C7440; --straw: #8A6E2E; --green: #4C7547; --amber: #A85F16; --dot-green: #2F6B28;
     --dot-inactive: #D2CCC1; --card: #FFFDF8; --card-border: #E3DDD2; --sheet-edge: #E3DDD2;
     --divider: #ECE7DE; --toast-border: #C9D8C5; --amber-line: #E8CFB3; --scrim: rgb(28 26 23 / 0.35);
     --shadow: 0 1px 2px rgb(28 26 23 / 0.06); --float-shadow: 0 10px 30px rgb(28 26 23 / 0.16);
@@ -301,6 +301,28 @@ ul.list .icon:first-child { color: var(--muted); }
 .drop .c { stroke: var(--crema); }
 .drop.faint .o { stroke: var(--hairline); }
 .drop.faint .c { display: none; }
+/* Brew mode: the dripper with its drop, Straw where espresso has Crema. */
+.dripper path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-width: 1.5px; }
+.dripper .o { stroke: var(--text); }
+.dripper .c { fill: var(--straw); stroke: none; }
+.dripper.faint .o { stroke: var(--hairline); }
+.dripper.faint .c { fill: var(--hairline); }
+.row-item .thumb .dripper { width: 22px; height: 25px; }
+.mode-glyph { display: inline-block; width: 10px; height: 11px; margin-right: 5px; vertical-align: -1px; }
+.mode-glyph.drop .o, .mode-glyph.dripper .o { stroke: var(--muted); }
+.mode-glyph.drop .c { stroke: var(--crema); }
+.seg a { padding: 7px 14px; border-radius: 999px; color: var(--muted); font-size: var(--fs-secondary); text-decoration: none; }
+.seg a[aria-current] { background: var(--selected); color: var(--text); }
+.seg a:hover { color: var(--text); }
+.mode-switch { margin: -8px 0 20px; }
+.mode-brew .chart .marker { stroke: var(--straw); }
+.chart.curve rect.band.pour { fill: var(--straw); opacity: 0.12; }
+.mode-brew .num-unit .pre { color: var(--muted); }
+.recipe-text { white-space: pre-wrap; margin: 6px 0 0; }
+.cue-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.cue-list li { display: flex; gap: 12px; }
+.cue-list .at { min-width: 3.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cue-preview:empty { display: none; }
 
 /* ---------- Lists: Beans and Shots as the app's inset lists ----------
    One card per list (per day on Shots), a row per item: the artwork, up to

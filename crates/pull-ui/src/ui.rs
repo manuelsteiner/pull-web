@@ -193,6 +193,34 @@ pub async fn drop_icon(cx: &Cx, class: &'static str) -> Result<impl View> {
     })
 }
 
+pub const DRIPPER_OUTLINE: &str = "M10 12 H54 L40 40 H24 Z";
+pub const DRIPPER_DROP: &str = "M32 47 C32 47 25.5 55.5 25.5 60 a6.5 6.5 0 0 0 13 0 C38.5 55.5 32 47 32 47 Z";
+
+/// Brew mode's mark: the dripper, drawn like the drop, with a filled Straw
+/// drop beneath it. `faint`: hairline only (empty states).
+#[component]
+pub async fn dripper_icon(cx: &Cx, class: &'static str) -> Result<impl View> {
+    Ok(view! {
+        <svg class=(class) viewBox="0 0 64 72" aria-hidden="true">
+            <path class="o" d=(DRIPPER_OUTLINE)></path>
+            <path class="c" d=(DRIPPER_DROP)></path>
+        </svg>
+    })
+}
+
+/// The small mark before a brew's figures in a list: the drop for a shot,
+/// the dripper for a filter brew.
+#[component]
+pub async fn mode_glyph(cx: &Cx, shot: bool) -> Result<impl View> {
+    Ok(view! {
+        if shot {
+            <svg class="mode-glyph drop" viewBox="0 0 64 72" aria-hidden="true"><path class="o" d=(DROP_OUTLINE)></path><path class="c" d=(DROP_CREMA)></path></svg>
+        } else {
+            <svg class="mode-glyph dripper" viewBox="0 0 64 72" aria-hidden="true"><path class="o" d=(DRIPPER_OUTLINE)></path><path class="c" d=(DRIPPER_DROP)></path></svg>
+        }
+    })
+}
+
 /// Five rating drops, read-only; nothing when not rated.
 #[component]
 pub async fn drops(cx: &Cx, rating: Option<i64>) -> Result<impl View> {
@@ -339,6 +367,8 @@ pub fn icon_paths(name: &str) -> &'static str {
     match name {
         "beans" => r#"<path d="M7.5 3.5h9l1.5 3.5v11.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7z"/><path d="M6 7h12"/><path d="M9.5 12.5h5"/>"#,
         "shots" => r#"<path d="M12 3c0 0-6.5 7.6-6.5 11.8a6.5 6.5 0 0 0 13 0C18.5 10.6 12 3 12 3z"/><path d="M9.6 15.4a2.6 2.6 0 0 0 2.6 2.6"/>"#,
+        // Brew mode: the dripper with its drop beneath.
+        "dripper" => r#"<path d="M4.5 4.5h15L15 13H9z"/><path d="M12 15.5c0 0-2.2 2.6-2.2 4a2.2 2.2 0 0 0 4.4 0c0-1.4-2.2-4-2.2-4z" fill="currentColor" stroke="none"/>"#,
         "stats" => r#"<path d="M5 20V11"/><path d="M10 20V5"/><path d="M15 20v-7"/><path d="M20 20V9"/>"#,
         "settings" => r#"<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>"#,
         "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,

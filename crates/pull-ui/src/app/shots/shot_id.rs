@@ -61,7 +61,7 @@ pub(crate) fn nice_step(max: f64, n: f64) -> f64 {
 /// gridlines, dashed markers (first drops, the stop), and hover points once
 /// a second. One series per chart: weight and flow get a chart each.
 #[topcoat::view::component]
-async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, markers: Vec<(f64, String)>, tips: Vec<(f64, f64, String)>, bands: Vec<(f64, f64, &'static str, &'static str)>) -> Result<impl View> {
+pub(crate) async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<(f64, f64)>, x_max: f64, markers: Vec<(f64, String)>, tips: Vec<(f64, f64, String)>, bands: Vec<(f64, f64, &'static str, &'static str)>) -> Result<impl View> {
     let y_lo = pts.iter().map(|p| p.1).fold(0.0, f64::min);
     let y_hi = pts.iter().map(|p| p.1).fold(f64::MIN, f64::max).max(y_lo + 1.0);
     let ystep = nice_step(y_hi - y_lo, 3.0);
@@ -92,7 +92,7 @@ async fn curve_chart(cx: &Cx, title: &'static str, unit: &'static str, pts: Vec<
     let bands: Vec<(f64, f64, &'static str, &'static str)> = bands.into_iter().filter(|(a, b, _, _)| b > a).map(|(a, b, l, c)| (x(a), x(b.min(x_max)) - x(a), l, c)).collect();
     let dots: Vec<(String, String)> = tips.iter().map(|(a, b, l)| (format!("left:{:.2}%;top:{:.2}%", x(*a), y(*b)), l.clone())).collect();
     Ok(view! {
-        <figure class="chart curve" role="img" aria-label=(format!("{title} over the shot, in {unit}"))>
+        <figure class="chart curve" role="img" aria-label=(format!("{title} over time, in {unit}"))>
             <figcaption><span class="chart-title">(title)</span>" " <span class="dim">"in " (unit)</span></figcaption>
             <div class="plot">
                 <div class="yaxis" aria-hidden="true">
@@ -217,7 +217,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="detail-page">
             <div class="page-head detail-head">
-                <a class="back" href="/shots">icon(name: "back") "Shots"</a>
+                <a class="back" href="/brews">icon(name: "back") "Brews"</a>
                 <h1 class="visually-hidden">"Shot, " (&when.text)</h1>
                 <div class="head-actions">
                     <a class="pill keep-label" href=(&compare_href) data-sheet-url=(previous.is_none().then(|| format!("/shots/{id}/compare")))>icon(name: "compare") <span class="lbl">"Compare"</span></a>
@@ -363,5 +363,5 @@ pub async fn rate(cx: &Cx, Form(f): Form<RatingForm>) -> Result<SeeOther> {
 pub async fn delete(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
     let t = pull(cx).delete_shot_undoable(shot_id(cx)?).await?;
-    Ok(crate::ui::undoable("/shots", &t))
+    Ok(crate::ui::undoable("/brews", &t))
 }
