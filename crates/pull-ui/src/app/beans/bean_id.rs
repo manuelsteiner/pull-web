@@ -255,7 +255,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let flow = stats.flow.clone();
     let curves = flow.curves > 0 || previous.as_ref().is_some_and(|(_, _, pf)| pf.curves > 0);
     let msg = query_params::<Msg>(cx)?.clone();
-    let meta = crate::ui::bag_left(&b);
+    // "Left: 180 g" with "about 10 shots or 12 brews" under it; without a
+    // bag size, "Made: 8 shots · 3 brews".
+    let left = b.left();
+    let left_row: Option<(&str, String, String)> = match left.grams_left_dg {
+        Some(g) => {
+            let counts = pull_domain::rules::bag_left_text(&pull_domain::rules::BagLeft { grams_left_dg: Some(g), ..left.clone() }, b.shots, b.brews);
+            Some(("Left", format!("{} g", g / 10), counts.split_once(" · ").map(|(_, c)| c.to_owned()).unwrap_or_default()))
+        }
+        None => Some(crate::ui::bag_left(&b)).filter(|m| !m.is_empty()).map(|m| ("Made", m, String::new())),
+    };
     let r = b.row.clone();
     let today = tz.day(pull_service::now());
     let roasted = r.roast_date.as_deref().and_then(|d| crate::dates::Dated::aged(d, today));
@@ -427,7 +436,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             if let Some(bag) = r.bag_g { <div class="r"><span class="l">"Bag"</span><span>(bag) " g"</span></div> }
                             if let Some(p) = r.price_ct { <div class="r"><span class="l">"Price"</span><span>"€" (pull_domain::bean::cents(p))</span></div> }
                             <div class="r r-rate"><span class="l">"Rating"</span>quick_rating(action: format!("/beans/{id}/rating"), rating: r.rating.unwrap_or(0))</div>
-                            if !meta.is_empty() { <div class="r"><span class="l">"Status"</span><span>(&meta)</span></div> }
+                            if let Some((label, main, more)) = &left_row {
+                                <div class="r r-left"><span class="l">(*label)</span><span class="v">(main) if !more.is_empty() { <span class="secondary">(more)</span> }</span></div>
+                            }
                             if let Some(u) = &r.url { <div class="r"><span class="l">"Shop"</span><a href=(u) rel="noopener" target="_blank">(u.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/'))</a></div> }
                         </div>
                         if !r.note.is_empty() { <p class="note">(&r.note)</p> }

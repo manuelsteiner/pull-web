@@ -271,6 +271,8 @@ ul.list .icon:first-child { color: var(--muted); }
 .rest-caption { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .rows .r > :last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .rows .r .l { color: var(--muted); flex: none; }
+/* Bean page "Left": the grams, about how many shots or brews under them. */
+.rows .r.r-left .v { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .card.rows { padding-top: 6px; padding-bottom: 6px; }
 .note { white-space: pre-wrap; margin-top: 12px; line-height: 1.5; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 8px; vertical-align: 1px; }
