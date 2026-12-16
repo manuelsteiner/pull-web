@@ -816,6 +816,35 @@
     update();
   });
 
+  // ---- Recipe picker: only the recipes for the brew's method ----
+  // The method is the Method pick, else the brewer's. A recipe kept from
+  // before (an older brew) stays listed until the brewer or method changes.
+  document.querySelectorAll("[data-recipe-for]").forEach(function (sel) {
+    var ids = sel.dataset.recipeFor.split(" ");
+    var brewer = document.getElementById(ids[0]), method = document.getElementById(ids[1]);
+    function current() {
+      if (method && method.value) return method.value;
+      var o = brewer && brewer.options[brewer.selectedIndex];
+      return o && o.dataset.method ? o.dataset.method : "";
+    }
+    function filter(changed) {
+      var m = current();
+      Array.prototype.forEach.call(sel.options, function (o) {
+        if (!o.dataset.method) return;
+        var off = !!m && o.dataset.method !== m && !(o.selected && !changed);
+        o.disabled = off;
+        o.hidden = off;
+      });
+      var cur = sel.options[sel.selectedIndex];
+      if (cur && cur.disabled) {
+        sel.value = "";
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    [brewer, method].forEach(function (el) { if (el) el.addEventListener("change", function () { filter(true); }); });
+    filter(false);
+  });
+
   // ---- Recipe cues: the timed lines as the app will call them out ----
   // Same rule as pull_domain::brew::cues: a line that starts with m:ss
   // (a bullet before it is fine) is a cue; "to 150 g" is the weight.

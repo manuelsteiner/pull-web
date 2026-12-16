@@ -116,7 +116,7 @@ pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, b
                 <select class="pick" id="brewer_id" name="brewer_id">
                     <option value="" selected=(v.brewer_id.is_none())>"No brewer"</option>
                     for w in &brewers {
-                        <option value=(&w.id) selected=(v.brewer_id.as_deref() == Some(w.id.as_str())) data-secondary=(w.method().label())>(&w.name)</option>
+                        <option value=(&w.id) selected=(v.brewer_id.as_deref() == Some(w.id.as_str())) data-secondary=(w.method().label()) data-method=(&w.method)>(&w.name)</option>
                     }
                 </select>
             </div>
@@ -162,10 +162,10 @@ pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, b
         crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: v.grinder_id.clone())
         <div class="field">
             <label for="recipe_id">"Recipe"</label>
-            <select class="pick" id="recipe_id" name="recipe_id">
+            <select class="pick" id="recipe_id" name="recipe_id" data-recipe-for="brewer_id method">
                 <option value="" selected=(v.recipe_id.is_none())>"No recipe"</option>
                 for r in &recipes {
-                    <option value=(&r.id) selected=(v.recipe_id.as_deref() == Some(r.id.as_str()))>(&r.name)</option>
+                    <option value=(&r.id) selected=(v.recipe_id.as_deref() == Some(r.id.as_str())) data-method=(&r.method)>(&r.name)</option>
                 }
             </select>
             <span class="help">"Leave the text below empty to copy the recipe. " <a href="/settings/recipes">"Recipes"</a></span>
