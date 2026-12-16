@@ -346,7 +346,10 @@ A bean as the phone sees it (made-up data):
   "updated_at": 1795100400,
   "last_pulled_at": 1795150000,
   "shots": 7,
+  "grams_left": 124.0,
   "shots_left": 6,
+  "brews_left": null,
+  "left_text": "124 g left · about 6 shots",
   "last_grind": "2.5",
   "last_shot_ds": 286,
   "cover": {"id": "i9…", "url": "/files/i9…?v=3f2a…", "width": 3024, "height": 4032},
@@ -355,7 +358,17 @@ A bean as the phone sees it (made-up data):
 }
 ```
 
-`shots_left` and `last_grind` are derived (null when unknown).
+`last_grind` and the bag-left fields are derived (null when unknown).
+**Changed 16 Dec:** `grams_left` is the bag size less every gram used (any
+method); null without `bag_g`. `shots_left` and `brews_left` are about how
+many of each that leaves, each by the bag's typical dose: the middle of its
+last five shots (else its `dose_dg`) or last five filter brews (else 15 g).
+Which are set follows how the bag is used: shots if it has shots, brews if
+it has brews, both if both; with neither yet, `roasting_type` says
+(espresso or none → shots, filter → brews, omni → both); the other is null.
+`left_text` is the line to show: "112 g left · about 6 shots or 7 brews",
+"0 g left", or without a bag size what was made ("8 shots · 3 brews");
+"" when there's nothing to say.
 **Added 10 Dec:** `last_shot_ds` is the same as `last_shot_ds` in
 `/hub/state` (one query for both): the duration (0.1 s) of the bag's latest
 shot from any source (hub, phone, typed in), deleted ones skipped; null
@@ -603,7 +616,7 @@ curve, `/shots/match`, `/stats`, the bean fields `shots`, `last_pulled_at`,
 `last_grind`, `last_shot_ds`, a new shot's grind, grinder and prep
 carry-over, pick expiry, machine care counts and `/hub/state` count and
 show espresso only. A filter brew's id answers 404 on `/shots/{id}`.
-`shots_left` and the bag's weight still count every gram used. `/hub/state`
+`grams_left` and the counts left still count every gram used. `/hub/state`
 leaves out bags with `roasting_type: "filter"`. Beans add `brews` and
 `last_brewed_at` (filter brews only), the counterparts of `shots` and
 `last_pulled_at`; `/hub/state` (espresso, omni and untyped

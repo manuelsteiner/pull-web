@@ -21,11 +21,88 @@ pub fn shots_match(duration_a: i64, start_a: Option<Unix>, duration_b: i64, star
     duration_a == duration_b && matches!((start_a, start_b), (Some(a), Some(b)) if (a - b).abs() <= window_s)
 }
 
-/// "About N shots left" from the bag size, the dose and the doses used.
-pub fn shots_left(bag_g: Option<i64>, dose_dg: Option<i64>, used_dg: i64) -> Option<i64> {
-    let bag_dg = bag_g? * 10;
-    let dose = dose_dg.filter(|d| *d > 0)?;
-    Some(((bag_dg - used_dg).max(0)) / dose)
+/// A filter brew's dose when the bag has no brews to go by, 0.1 g.
+pub const FILTER_DOSE_DG: i64 = 150;
+
+/// The middle of a few recent doses ("180,182,220" → 182), so one odd
+/// brew doesn't swing the count. None for an empty list.
+pub fn typical_dose(doses: &[i64]) -> Option<i64> {
+    let mut d: Vec<i64> = doses.iter().copied().filter(|d| *d > 0).collect();
+    if d.is_empty() {
+        return None;
+    }
+    d.sort_unstable();
+    let n = d.len();
+    Some(if n % 2 == 1 { d[n / 2] } else { (d[n / 2 - 1] + d[n / 2]) / 2 })
+}
+
+/// What a bag has left: grams, and about how many shots and/or brews.
+/// The counts follow how the bag is used: shots if it has shots, brews if
+/// it has brews, both if both; with neither yet, its roast type says
+/// (espresso → shots, filter → brews, omni → both, none → shots).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BagLeft {
+    /// None without a bag size.
+    pub grams_left_dg: Option<i64>,
+    pub shots_left: Option<i64>,
+    pub brews_left: Option<i64>,
+}
+
+pub struct BagUse<'a> {
+    pub bag_g: Option<i64>,
+    pub used_dg: i64,
+    pub shots: i64,
+    pub brews: i64,
+    pub roasting_type: Option<&'a str>,
+    /// The bag's recent espresso doses, newest first.
+    pub shot_doses: &'a [i64],
+    pub brew_doses: &'a [i64],
+    /// The bag's espresso dose setting.
+    pub dose_dg: Option<i64>,
+}
+
+pub fn bag_left(u: &BagUse) -> BagLeft {
+    let Some(bag_g) = u.bag_g else { return BagLeft::default() };
+    let left = (bag_g * 10 - u.used_dg).max(0);
+    let (by_shots, by_brews) = match (u.shots > 0, u.brews > 0) {
+        (true, true) => (true, true),
+        (true, false) => (true, false),
+        (false, true) => (false, true),
+        (false, false) => match u.roasting_type {
+            Some("filter") => (false, true),
+            Some("omni") => (true, true),
+            _ => (true, false),
+        },
+    };
+    let shot_dose = typical_dose(u.shot_doses).or(u.dose_dg.filter(|d| *d > 0));
+    let brew_dose = typical_dose(u.brew_doses).unwrap_or(FILTER_DOSE_DG);
+    BagLeft {
+        grams_left_dg: Some(left),
+        shots_left: if by_shots { shot_dose.map(|d| left / d) } else { None },
+        brews_left: if by_brews { Some(left / brew_dose) } else { None },
+    }
+}
+
+/// "112 g left · about 6 shots or 7 brews"; without a bag size, what was
+/// made: "8 shots · 3 brews". Empty when there's nothing to say.
+pub fn bag_left_text(l: &BagLeft, shots: i64, brews: i64) -> String {
+    fn n(k: i64, one: &str, many: &str) -> String {
+        if k == 1 { format!("1 {one}") } else { format!("{k} {many}") }
+    }
+    match l.grams_left_dg {
+        Some(g) => {
+            let mut s = format!("{} g left", g / 10);
+            if g > 0 {
+                let counts: Vec<String> = [l.shots_left.map(|k| n(k, "shot", "shots")), l.brews_left.map(|k| n(k, "brew", "brews"))].into_iter().flatten().collect();
+                if !counts.is_empty() {
+                    s.push_str(" · about ");
+                    s.push_str(&counts.join(" or "));
+                }
+            }
+            s
+        }
+        None => [(shots > 0).then(|| n(shots, "shot", "shots")), (brews > 0).then(|| n(brews, "brew", "brews"))].into_iter().flatten().collect::<Vec<_>>().join(" · "),
+    }
 }
 
 /// Days between a roast date (`YYYY-MM-DD`) and a day number (days since the
@@ -83,6 +160,32 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(civil_from_days(days_from_civil(2026, 11, 26)), (2026, 11, 26));
         assert_eq!(days_off_roast("2026-11-10", days_from_civil(2026, 11, 26)), Some(16));
-        assert_eq!(shots_left(Some(250), Some(180), 7 * 180), Some(6));
+    }
+
+    #[test]
+    fn what_a_bag_has_left() {
+        let u = |shots, brews, rt, sd: &'static [i64], bd: &'static [i64]| BagUse { bag_g: Some(250), used_dg: 1380, shots, brews, roasting_type: rt, shot_doses: sd, brew_doses: bd, dose_dg: Some(180) };
+        // 112 g left: espresso bag by its shots' typical dose (18 g).
+        let l = bag_left(&u(4, 0, None, &[180, 180, 220, 175], &[]));
+        assert_eq!(l, BagLeft { grams_left_dg: Some(1120), shots_left: Some(6), brews_left: None });
+        assert_eq!(bag_left_text(&l, 4, 0), "112 g left · about 6 shots");
+        // Filter brews only, 16 g each.
+        let l = bag_left(&u(0, 3, Some("espresso"), &[], &[160, 160, 150]));
+        assert_eq!(bag_left_text(&l, 0, 3), "112 g left · about 7 brews");
+        // Both: either/or.
+        let l = bag_left(&u(2, 2, None, &[180, 180], &[160, 160]));
+        assert_eq!(bag_left_text(&l, 2, 2), "112 g left · about 6 shots or 7 brews");
+        // Nothing made yet: the roast type; filter falls back to 15 g.
+        assert_eq!(bag_left(&u(0, 0, Some("filter"), &[], &[])).brews_left, Some(7));
+        assert_eq!(bag_left(&u(0, 0, Some("omni"), &[], &[])).shots_left, Some(6));
+        // Used up, and no bag size.
+        let mut e = u(1, 0, None, &[180], &[]);
+        e.used_dg = 3000;
+        assert_eq!(bag_left_text(&bag_left(&e), 1, 0), "0 g left");
+        let mut nb = u(8, 3, None, &[180], &[150]);
+        nb.bag_g = None;
+        assert_eq!(bag_left_text(&bag_left(&nb), 8, 3), "8 shots · 3 brews");
+        assert_eq!(typical_dose(&[]), None);
+        assert_eq!(typical_dose(&[180, 200]), Some(190));
     }
 }

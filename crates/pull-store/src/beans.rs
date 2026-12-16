@@ -69,6 +69,9 @@ pub struct Bean {
     pub brews: i64,
     /// Coffee used by every method, 0.1 g.
     pub used_dg: i64,
+    /// The last five espresso / filter doses, 0.1 g, comma-separated.
+    pub shot_doses: Option<String>,
+    pub brew_doses: Option<String>,
     /// The latest espresso shot.
     pub last_pulled_at: Option<i64>,
     /// The latest filter brew.
@@ -135,6 +138,27 @@ impl Bean {
         let roast = self.row.roast_date.as_deref().and_then(pull_domain::rules::parse_day)?;
         Some(pull_domain::roast::rest_today(self.rest_window?, roast, self.freeze(), today))
     }
+
+    /// Grams left and about how many shots and/or brews.
+    pub fn left(&self) -> pull_domain::rules::BagLeft {
+        let list = |s: &Option<String>| -> Vec<i64> { s.as_deref().unwrap_or("").split(',').filter_map(|d| d.trim().parse().ok()).collect() };
+        let (sd, bd) = (list(&self.shot_doses), list(&self.brew_doses));
+        pull_domain::rules::bag_left(&pull_domain::rules::BagUse {
+            bag_g: self.row.bag_g,
+            used_dg: self.used_dg,
+            shots: self.shots,
+            brews: self.brews,
+            roasting_type: self.row.roasting_type.as_deref(),
+            shot_doses: &sd,
+            brew_doses: &bd,
+            dose_dg: self.row.dose_dg,
+        })
+    }
+
+    /// "112 g left · about 6 shots or 7 brews" (see `bag_left_text`).
+    pub fn left_text(&self) -> String {
+        pull_domain::rules::bag_left_text(&self.left(), self.shots, self.brews)
+    }
 }
 
 /// Fields a client may set on a bag. `None` = leave as is (on update).
@@ -195,6 +219,10 @@ SELECT b.*, r.name AS roaster_name,
   (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso') AS shots,
   (SELECT COUNT(*) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso') AS brews,
   (SELECT COALESCE(SUM(s.dose_dg), 0) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL) AS used_dg,
+  (SELECT GROUP_CONCAT(d) FROM (SELECT s.dose_dg AS d FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso' AND s.dose_dg > 0
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 5)) AS shot_doses,
+  (SELECT GROUP_CONCAT(d) FROM (SELECT s.dose_dg AS d FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso' AND s.dose_dg > 0
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 5)) AS brew_doses,
   (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso') AS last_pulled_at,
   (SELECT MAX(COALESCE(s.started_at, s.created_at)) FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso') AS last_brewed_at,
   (SELECT i.id FROM images i WHERE i.bean_id = b.id AND i.role = 'photo' ORDER BY i.position, i.created_at LIMIT 1) AS cover_id,

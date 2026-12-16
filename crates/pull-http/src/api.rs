@@ -301,13 +301,14 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
 
 pub fn bean_json(b: &Bean) -> Value {
     let r = &b.row;
+    let left = b.left();
     let img = |id: &Option<String>, sha: &Option<String>| match (id, sha) {
         (Some(id), Some(sha)) => {
             json!({ "id": id, "url": format!("/files/{id}?v={}", &sha[..12]) })
         }
         _ => Value::Null,
     };
-    json!({
+    let mut v = json!({
         // `origin` is the line to show (the bag's own, else country and
         // process); `origin_own` the bag's own, "" when it follows.
         "id": r.id, "name": r.name, "origin": r.origin_line(), "origin_own": r.origin,
@@ -328,12 +329,21 @@ pub fn bean_json(b: &Bean) -> Value {
         "last_pulled_at": b.last_pulled_at, "shots": b.shots,
         // Filter brews (Brew mode); the shot fields count espresso only.
         "brews": b.brews, "last_brewed_at": b.last_brewed_at,
-        "shots_left": pull_domain::rules::shots_left(r.bag_g, r.dose_dg, b.used_dg),
         "last_grind": b.last_grind,
         // Same as `last_shot_ds` in /hub/state (one query: BEAN_SELECT).
         "last_shot_ds": b.last_shot_ds,
         "cover": img(&b.cover_id, &b.cover_sha), "cutout": img(&b.cutout_id, &b.cutout_sha),
-    })
+    });
+    // What's left: `left_text` is the line the screens show; the counts
+    // follow how the bag is used (shots, brews or both), each from the bag's
+    // own recent doses.
+    if let Value::Object(m) = &mut v {
+        m.insert("grams_left".into(), json!(left.grams_left_dg.map(|g| g as f64 / 10.0)));
+        m.insert("shots_left".into(), json!(left.shots_left));
+        m.insert("brews_left".into(), json!(left.brews_left));
+        m.insert("left_text".into(), json!(pull_domain::rules::bag_left_text(&left, b.shots, b.brews)));
+    }
+    v
 }
 
 pub fn shot_json(s: &Brew) -> Value {

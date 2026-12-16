@@ -74,16 +74,11 @@ pub fn ratio(yield_dg: Option<i64>, dose_dg: Option<i64>) -> Option<String> {
     }
 }
 
-/// "6 shots left" (or "3 shots" when the bag size isn't known): the bean
-/// page's Status, where the days off roast are already on the Roasted row.
+/// "112 g left · about 6 shots or 7 brews" (or "8 shots · 3 brews" when the
+/// bag size isn't known): the bean page's Status, where the days off roast
+/// are already on the Roasted row.
 pub fn bag_left(b: &pull_store::Bean) -> String {
-    if let Some(left) = pull_domain::rules::shots_left(b.row.bag_g, b.row.dose_dg, b.used_dg) {
-        if left == 1 { "1 shot left".into() } else { format!("{left} shots left") }
-    } else if b.shots > 0 {
-        if b.shots == 1 { "1 shot".into() } else { format!("{} shots", b.shots) }
-    } else {
-        String::new()
-    }
+    b.left_text()
 }
 
 /// Where a bag is in its espresso window and the dot for it, as the bean
