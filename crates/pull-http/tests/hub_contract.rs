@@ -979,7 +979,7 @@ async fn the_state_carries_the_last_shot_duration() {
 #[tokio::test]
 async fn care_is_logged_and_due_is_counted() {
     let t = setup().await;
-    let m = t.pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), model: Some("Linea Micra".into()), serial: Some(String::new()), ble_token: None }).await.unwrap();
+    let m = t.pull.create_machine(&pull_service::MachineInput { name: Some("Micra".into()), model: Some("Linea Micra".into()), serial: Some(String::new()), ble_token: None, ..Default::default() }).await.unwrap();
     let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
     let care = |v: &Value| v["machine"]["care"].clone();
     let state = || async {
@@ -1143,4 +1143,48 @@ async fn state_origin_falls_back_to_country_and_process() {
     let v: Value = serde_json::from_slice(&raw).unwrap();
     let decaf = v["beans"].as_array().unwrap().iter().find(|b| b["id"] == id.as_str()).unwrap()["decaffeinated"].clone();
     assert_eq!(decaf, true);
+}
+
+/// Machines on shots (17 Dec): a hub's shots take its machine, a hand shot
+/// the last shot's (else the only one); an archived machine is offered for
+/// none, and one with shots is archived, not deleted.
+#[tokio::test]
+async fn shots_say_which_machine_made_them() {
+    let t = setup().await;
+    let input = |n: &str| pull_service::MachineInput { name: Some(n.into()), ..Default::default() };
+    let micra = t.pull.create_machine(&input("Micra")).await.unwrap();
+    let bag = t.bean("Gatomboya", "Kenya, washed", 36).await;
+    // One machine: the hub's shot (no pick) is made on it.
+    let (_, op) = shot(Some(&bag), Some(pull_service::now() - 100), StoppedBy::Stopper);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    let first = t.pull.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 1 }).await.unwrap().remove(0);
+    assert_eq!(first.machine_id.as_deref(), Some(micra.id.as_str()));
+    // A second machine, assigned to the hub: its shots take it.
+    let mini = t.pull.create_machine(&input("Mini")).await.unwrap();
+    t.pull.set_hub_machine(&t.kitchen_id, Some(&mini.id)).await.unwrap();
+    let (_, op) = shot(Some(&bag), Some(pull_service::now() - 50), StoppedBy::Stopper);
+    assert_eq!(t.op(&t.kitchen, &op).await.0, 201);
+    let second = t.pull.shots(&pull_store::ShotQuery { bean_id: None, before: None, limit: 1 }).await.unwrap().remove(0);
+    assert_eq!(second.machine_id.as_deref(), Some(mini.id.as_str()));
+    // Typed in without a machine: the last shot's; with one: that one.
+    let hand = |m: Option<&str>| pull_service::HandShot { bean_id: Some(bag.clone()), started_at: pull_service::now() - 10, duration_ds: 280, yield_dg: None, dose_dg: None, grind: None, rating: None, note: String::new(), machine_id: m.map(str::to_owned), boiler: None };
+    assert_eq!(t.pull.add_shot_by_hand(hand(None)).await.unwrap().machine_id.as_deref(), Some(mini.id.as_str()));
+    assert_eq!(t.pull.add_shot_by_hand(hand(Some(&micra.id))).await.unwrap().machine_id.as_deref(), Some(micra.id.as_str()));
+    // The API shows it, and an edit can change or clear it.
+    let (_, phone) = t.pull.create_device(pull_service::DeviceKind::Phone, "Phone").await.unwrap();
+    let (s, body) = t.req("GET", &format!("/api/v1/shots/{}", second.id), Some(&phone), None).await;
+    assert_eq!(s, 200);
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["machine"], json!({ "id": mini.id, "name": "Mini" }));
+    let e = t.pull.edit_shot(&second.id, &pull_store::BrewEdit { machine_id: Some(None), ..Default::default() }, None).await.unwrap();
+    assert_eq!(e.machine_id, None);
+    // Shots made on it: archive, not delete; the count says why.
+    let err = t.pull.delete_machine(&micra.id).await.unwrap_err().to_string();
+    assert!(err.contains("archive it instead"), "{err}");
+    let archived = t.pull.update_machine(&micra.id, &pull_service::MachineInput { archived: Some(true), ..Default::default() }).await.unwrap();
+    assert!(archived.archived_at.is_some());
+    assert_eq!(archived.shots, 2);
+    // A machine nobody used goes.
+    let spare = t.pull.create_machine(&input("Spare")).await.unwrap();
+    t.pull.delete_machine(&spare.id).await.unwrap();
 }

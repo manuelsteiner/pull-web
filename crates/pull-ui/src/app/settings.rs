@@ -109,7 +109,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let token = query_params::<TokenQuery>(cx)?.clone().token.and_then(|k| take_token(&k));
     let zone = p.time_zone().await;
     let hubs = p.hubs().await?;
-    let machines = p.machines().await?;
+    // Archived machines last (kept for their shots).
+    let mut machines = p.machines().await?;
+    machines.sort_by_key(|m| m.archived_at.is_some());
     let fw = p.firmware().await?;
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
@@ -229,12 +231,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 }
                 <ul class="list">
                     for m in &machines {
-                        <li>
+                        <li class=(if m.archived_at.is_some() { "archived" } else { "" })>
                             <a href=(format!("/settings/machines/{}", m.id))>
                                 <span class="what"><span>(&m.name)</span>
                                     <span class="secondary">
-                                        if !m.model.is_empty() { (&m.model) " · " }
-                                        if m.ble_token.is_some() { <span class="dot green"></span> "Token set" } else { <span class="dot amber"></span> "No token" }
+                                        if m.archived_at.is_some() {
+                                            "Archived · " (if m.shots == 1 { "1 shot".to_owned() } else { format!("{} shots", m.shots) })
+                                        } else {
+                                            if !m.model.is_empty() { (&m.model) " · " }
+                                            if m.ble_token.is_some() { <span class="dot green"></span> "Token set" } else { <span class="dot amber"></span> "No token" }
+                                        }
                                     </span>
                                 </span>
                                 icon(name: "next")
@@ -556,7 +562,7 @@ pub struct AddMachineForm {
 #[route(POST "./add-machine")]
 pub async fn add_machine(cx: &Cx, Form(f): Form<AddMachineForm>) -> Result<SeeOther> {
     guard(cx).await?;
-    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)) };
+    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)), ..Default::default() };
     match pull(cx).create_machine(&input).await {
         Ok(m) => Ok(see_other(format!("/settings/machines/{}?saved=Machine+added", m.id))),
         Err(e) => Ok(back("/settings", "error", &user_error(e)?)),

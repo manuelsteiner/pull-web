@@ -119,6 +119,8 @@ impl HubShot {
             Some(_) => return Err(Error::Invalid("bean_id must be a string or null.".into())),
         };
         Ok(HubShot(NewBrew {
+            // The hub's assigned machine (Store::machine_for_new).
+            machine_id: None,
             id,
             device_id: Some(device.id.clone()),
             started_at: int(b, "started_at", true)?,

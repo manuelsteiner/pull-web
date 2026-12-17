@@ -286,6 +286,7 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
                             if let Some(t) = s.boiler_target_c { <span class="secondary">" (target " (format!("{t:.1}")) ")"</span> }
                         </span></div>
                     }
+                    if let Some(m) = &s.machine_name { <div class="r"><span class="l">"Machine"</span><span>(m)</span></div> }
                     <div class="r"><span class="l">"Source"</span><span>(source_label(s.source.as_deref(), s.device_id.as_ref().and(s.device_name.as_deref()), s.device_kind.as_deref(), s.device_platform.as_deref()))</span></div>
                     if s.source.is_some() || s.device_kind.as_deref() == Some("hub") {
                         <div class="r"><span class="l">"Ended"</span><span>(ended_label(s.source.as_deref(), s.ended.as_deref()))</span></div>

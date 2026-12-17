@@ -343,7 +343,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="r"><span class="l">"Model"</span><span>(if m.model.is_empty() { "–" } else { &m.model })</span></div>
                 <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
                 <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
+                <div class="r"><span class="l">"Shots"</span><span>(m.shots)</span></div>
+                if m.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: offered for no new shots"</span></div> }
                 </div>
+                if !m.note.is_empty() { <p class="note">(&m.note)</p> }
                 <div class="button-row">
                     <details class="add">
                         <summary class="pill small">icon(name: "edit") "Edit"</summary>
@@ -362,13 +365,27 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="serial">"Serial number"</label>
                         <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
                     </div>
+                    <div class="field">
+                        <label for="note">"Note"</label>
+                        <input id="note" name="note" maxlength="200" value=(&m.note)>
+                    </div>
                     <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
                 </form>
                     </details>
-                    <form method="post" action=(format!("{}/remove", here(&id)))>
-                        ask(q: format!("Remove {}?", m.name), detail: "Its BLE token and La Marzocco login go with it. Its shots stay.", ok: "Remove machine", kind: "danger")
-                    <button class="pill small danger" type="submit">icon(name: "trash") "Remove machine"</button>
-                </form>
+                    <form method="post" action=(format!("{}/archive", here(&id)))>
+                        if m.archived_at.is_some() {
+                            <button class="pill small" type="submit" name="archived" value="0">icon(name: "unarchive") "Bring back"</button>
+                        } else {
+                            <button class="pill small" type="submit" name="archived" value="1">icon(name: "archive") "Archive"</button>
+                        }
+                    </form>
+                    // Shots keep their machine: one with shots is archived, not deleted.
+                    if m.shots == 0 {
+                        <form method="post" action=(format!("{}/remove", here(&id)))>
+                            ask(q: format!("Delete {}?", m.name), detail: "Its BLE token and La Marzocco login go with it.", ok: "Delete machine", kind: "danger")
+                        <button class="pill small danger" type="submit">icon(name: "trash") "Delete"</button>
+                    </form>
+                    }
                 </div>
             </section>
             <section class="card care">
@@ -1002,13 +1019,15 @@ pub struct EditForm {
     model: String,
     #[serde(default)]
     serial: String,
+    #[serde(default)]
+    note: String,
 }
 
 #[route(POST "./edit")]
 pub async fn edit(cx: &Cx, Form(f): Form<EditForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
-    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: None };
+    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), note: Some(f.note), ..Default::default() };
     match pull(cx).update_machine(&id, &input).await {
         Ok(_) => Ok(back(&here(&id), "saved", "Saved")),
         Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
@@ -1018,6 +1037,27 @@ pub async fn edit(cx: &Cx, Form(f): Form<EditForm>) -> Result<SeeOther> {
 #[route(POST "./remove")]
 pub async fn remove(cx: &Cx) -> Result<SeeOther> {
     guard(cx).await?;
-    pull(cx).delete_machine(machine_id(cx)?).await?;
-    Ok(back("/settings", "saved", "Machine removed"))
+    let id = machine_id(cx)?.clone();
+    match pull(cx).delete_machine(&id).await {
+        Ok(_) => Ok(back("/settings", "saved", "Machine deleted")),
+        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ArchiveForm {
+    #[serde(default)]
+    archived: String,
+}
+
+#[route(POST "./archive")]
+pub async fn archive(cx: &Cx, Form(f): Form<ArchiveForm>) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = machine_id(cx)?.clone();
+    let on = f.archived == "1";
+    let input = pull_service::MachineInput { archived: Some(on), ..Default::default() };
+    match pull(cx).update_machine(&id, &input).await {
+        Ok(_) => Ok(back(&here(&id), "saved", if on { "Archived" } else { "Brought back" })),
+        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
+    }
 }

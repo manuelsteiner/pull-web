@@ -14,12 +14,23 @@ pub struct MachineInput {
     pub serial: Option<String>,
     /// `Some(None)` clears the token.
     pub ble_token: Option<Option<String>>,
+    pub note: Option<String>,
+    /// Archive (`true`) or bring back (`false`).
+    pub archived: Option<bool>,
 }
 
 impl std::fmt::Debug for MachineInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MachineInput").field("name", &self.name).field("model", &self.model).field("serial", &self.serial).field("ble_token", &self.ble_token.as_ref().map(|t| t.as_ref().map(|_| "<set>"))).finish()
+        f.debug_struct("MachineInput").field("name", &self.name).field("model", &self.model).field("serial", &self.serial).field("ble_token", &self.ble_token.as_ref().map(|t| t.as_ref().map(|_| "<set>"))).field("note", &self.note).field("archived", &self.archived).finish()
     }
+}
+
+fn note_text(v: &str) -> Result<String> {
+    let v = v.trim();
+    if v.chars().count() > 200 {
+        return Err(Error::Invalid("The note is too long (200 characters at most).".into()));
+    }
+    Ok(v.to_owned())
 }
 
 fn text(v: &str, what: &str, required: bool) -> Result<String> {
@@ -62,7 +73,8 @@ impl Pull {
             Some(t) => Some(check_ble_token(&t)?),
             None => None,
         };
-        let made = self.store().create_machine(&name, &model, &serial, token.as_deref()).await?;
+        let note = note_text(m.note.as_deref().unwrap_or(""))?;
+        let made = self.store().create_machine(&name, &model, &serial, &note, token.as_deref()).await?;
         self.emit(Event::MachineChanged(made.id.clone()));
         Ok(made)
     }
@@ -77,9 +89,13 @@ impl Pull {
             Some(None) => Some(None),
             None => None,
         };
-        self.store().update_machine(id, &name, &model, &serial).await?;
+        let note = match &m.note { Some(v) => note_text(v)?, None => cur.note };
+        self.store().update_machine(id, &name, &model, &serial, &note).await?;
         if let Some(t) = token {
             self.store().set_machine_token(id, t.as_deref()).await?;
+        }
+        if let Some(a) = m.archived {
+            self.store().archive_machine(id, a).await?;
         }
         self.emit(Event::MachineChanged(id.to_owned()));
         Ok(self.store().machine(id).await?)

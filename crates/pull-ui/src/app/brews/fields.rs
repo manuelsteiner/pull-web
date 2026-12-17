@@ -34,6 +34,22 @@ pub async fn grinder_field(cx: &Cx, grinders: Vec<pull_store::Grinder>, selected
     })
 }
 
+/// Espresso: the machine the shot was made on.
+#[topcoat::view::component]
+pub async fn machine_field(cx: &Cx, machines: Vec<pull_store::Machine>, selected: Option<String>) -> Result<impl View> {
+    Ok(view! {
+        <div class="field">
+            <label for="machine_id">"Machine"</label>
+            <select class="pick" id="machine_id" name="machine_id">
+                <option value="" selected=(selected.is_none())>"No machine"</option>
+                for m in &machines {
+                    <option value=(&m.id) selected=(selected.as_deref() == Some(m.id.as_str())) data-secondary=(&m.model)>(&m.name)</option>
+                }
+            </select>
+        </div>
+    })
+}
+
 /// The prep rows, the same on the shot and brew forms: the steps, then
 /// empty rows to add more ("Add step" adds rows without a reload). Shots
 /// offer the espresso tools (puck prep), filter brews the filter ones;

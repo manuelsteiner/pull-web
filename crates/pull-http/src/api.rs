@@ -358,6 +358,8 @@ pub fn shot_json(s: &Brew) -> Value {
         "boiler": (s.boiler_current_c.is_some() || s.boiler_target_c.is_some()).then(|| json!({ "current": s.boiler_current_c, "target": s.boiler_target_c })),
         "prep": s.prep(),
         "grinder": s.grinder_id.as_ref().map(|id| json!({ "id": id, "name": s.grinder_name })),
+        "machine_id": s.machine_id,
+        "machine": s.machine_id.as_ref().map(|id| json!({ "id": id, "name": s.machine_name })),
         "created_at": s.created_at, "updated_at": s.updated_at,
     })
 }
@@ -492,6 +494,7 @@ async fn edit_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         yield_dg,
         prep: prep_field(b)?,
         grinder_id: patch_field(b, "grinder_id")?,
+        machine_id: patch_field(b, "machine_id")?,
         boiler: boiler_field(b)?,
         ..Default::default()
     };
@@ -520,9 +523,14 @@ async fn create_manual_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth,
         return Err(ApiError(StatusCode::FORBIDDEN, "Only the app can do this.".into()));
     }
     let boiler = pull_domain::shot::boiler_edit(v.get("boiler")).map_err(ApiError::bad)?;
+    // `machine_id: null` is "No machine"; missing, the hub picks.
+    let no_machine = v.get("machine_id").is_some_and(Value::is_null);
     let mut b: ManualShotBody = serde_json::from_value(v).map_err(|e| ApiError::bad(format!("Body: {e}")))?;
     b.shot.boiler = boiler;
-    let (created, shot) = pull.add_app_shot_by_hand(b.shot, b.id, d.id).await?;
+    let (created, mut shot) = pull.add_app_shot_by_hand(b.shot, b.id, d.id.clone()).await?;
+    if created && no_machine && shot.machine_id.is_some() {
+        shot = pull.edit_shot(&shot.id, &BrewEdit { machine_id: Some(None), ..Default::default() }, Some(&d.id)).await?;
+    }
     let status = if created { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(shot_json(&shot))).into_response())
 }
@@ -560,6 +568,8 @@ async fn create_shot(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         note: b.get("note").and_then(Value::as_str).map(str::to_owned),
         pre_brew: pull_domain::shot::pre_brew(b.get("pre_brew")).unwrap_or(None),
         boiler: pull_domain::shot::boiler(b.get("boiler")).unwrap_or(None),
+        // The machine the app pulled on; missing, the hub picks.
+        machine_id: b.get("machine_id").and_then(Value::as_str).map(str::to_owned),
     };
     let created = pull.store().create_brew(&new).await.map_err(pull_service::Error::from)?;
     if matches!(created, pull_store::Created::New { .. }) {

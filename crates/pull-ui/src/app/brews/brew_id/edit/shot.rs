@@ -29,6 +29,8 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
     let steps = s.prep();
     // Grinders offered: those in use, and an archived one this shot still has.
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none() || s.grinder_id.as_deref() == Some(g.id.as_str())).collect();
+    // Machines likewise: those in use, and an archived one this shot was made on.
+    let machines: Vec<pull_store::Machine> = p.machines().await?.into_iter().filter(|m| m.archived_at.is_none() || s.machine_id.as_deref() == Some(m.id.as_str())).collect();
     Ok(view! {
         <main id="main">
             <a class="back" href=(format!("/brews/{id}"))>icon(name: "back") "Shot"</a>
@@ -70,6 +72,9 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
                             <input id="grind" name="grind" maxlength="40" value=(&s.grind) placeholder="2.5" autocomplete="off">
                         </div>
                         crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: s.grinder_id.clone())
+                        if !machines.is_empty() {
+                            crate::app::brews::fields::machine_field(machines: machines.clone(), selected: s.machine_id.clone())
+                        }
                         crate::app::brews::fields::machine_fields(current: s.boiler_current_c, target: s.boiler_target_c)
                     </section>
                     <section class="card form">
@@ -107,6 +112,8 @@ pub struct ShotForm {
     note: String,
     #[serde(default)]
     grinder_id: String,
+    /// Missing (no machines): left as it is.
+    machine_id: Option<String>,
     #[serde(default)]
     boiler_c: String,
     #[serde(default)]
@@ -155,6 +162,7 @@ pub async fn save(cx: &Cx, Form(f): Form<ShotForm>) -> Result<SeeOther> {
             let g = (!f.grinder_id.is_empty()).then(|| f.grinder_id.clone());
             (g != cur.grinder_id).then_some(g)
         },
+        machine_id: f.machine_id.as_ref().map(|m| (!m.is_empty()).then(|| m.clone())).filter(|m| *m != cur.machine_id),
         boiler: (boiler != cur_boiler).then_some(boiler),
         ..Default::default()
     };

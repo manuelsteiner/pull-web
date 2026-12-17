@@ -559,6 +559,7 @@ fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
 fn machine_json(m: &pull_service::Machine) -> Value {
     json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at,
             "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m), "cloud": pull_service::machine_cloud_view(m),
+            "note": m.note, "archived_at": m.archived_at, "shots": m.shots,
             "created_at": m.created_at, "updated_at": m.updated_at })
 }
 
@@ -568,6 +569,8 @@ fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, A
         model: field::<String>(b, "model")?.map(Option::unwrap_or_default),
         serial: field::<String>(b, "serial")?.map(Option::unwrap_or_default),
         ble_token: field::<String>(b, "ble_token")?,
+        note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
+        archived: field::<bool>(b, "archived")?.flatten(),
     })
 }
 

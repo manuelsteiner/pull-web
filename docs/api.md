@@ -469,6 +469,29 @@ from the most recent recorded setting on that grinder, regardless of the bag.
 Changing a shot's bean keeps its grind. Changing its grinder refills an
 untouched grind. The hub is unchanged.
 
+### Machines on shots (built 17 Dec)
+
+Machines are gear like brewers. `GET /api/v1/machines` adds `note`,
+`archived_at` (null or a time) and `shots` (espresso shots made on it, not
+deleted). `PATCH /machines/{id}` takes `note` and `archived: true|false`
+next to the other fields; `DELETE` answers 409 ("Micra has 40 shots;
+archive it instead.") while shots use it. An archived machine is offered for
+no new shots.
+
+Shots carry `machine_id` and `"machine": {"id", "name"} | null`;
+`PATCH /shots/{id}` takes `"machine_id": "…" | null`. A new shot gets:
+
+- the `machine_id` it was sent with (`POST /shots`, `POST /shots/manual`),
+  when that machine exists; on `/shots/manual`, `"machine_id": null` is
+  "No machine";
+- else, from a hub, the hub's assigned machine (the hub firmware sends
+  nothing);
+- else, from anyone else, the last shot's machine (not archived);
+- else the only machine not archived, if there is exactly one.
+
+Shots from before were filled in when this was built: a hub's shots got its
+machine, and with one machine every shot got it.
+
 ### Shots
 
 ```

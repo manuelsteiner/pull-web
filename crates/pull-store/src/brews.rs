@@ -47,6 +47,9 @@ pub struct Brew {
     pub recipe_id: Option<String>,
     pub recipe_name: Option<String>,
     pub recipe: String,
+    /// Espresso: the machine it was made on.
+    pub machine_id: Option<String>,
+    pub machine_name: Option<String>,
 }
 
 impl Brew {
@@ -91,6 +94,8 @@ pub struct NewBrew {
     pub pre_brew: Option<(i64, i64)>,
     /// The coffee boiler at the pull, °C: `(current, target)`.
     pub boiler: Option<pull_domain::shot::Boiler>,
+    /// The machine, if the sender knows it ([`Store::machine_for_new`]).
+    pub machine_id: Option<String>,
 }
 
 /// An edit from the phone, web or MCP. `None` = unchanged.
@@ -106,6 +111,8 @@ pub struct BrewEdit {
     pub prep: Option<Vec<crate::PrepEntry>>,
     /// The grinder (`Some(None)`: none). A grind nobody typed follows it.
     pub grinder_id: Option<Option<String>>,
+    /// Espresso only: the machine (`Some(None)`: none).
+    pub machine_id: Option<Option<String>>,
     /// The coffee boiler `(current, target)` °C, both parts at once
     /// (`Some(None)`: both cleared). Checked by the caller (0–150 °C).
     pub boiler: Option<Option<pull_domain::shot::Boiler>>,
@@ -232,9 +239,11 @@ SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s
   (SELECT json_group_array(json_object('tool_id', j.value->>'tool', 'name', COALESCE(t.name, '?'), 'setting', COALESCE(j.value->>'setting', '')) ORDER BY j.key)
      FROM json_each(s.prep) j LEFT JOIN prep_tools t ON t.id = j.value->>'tool') AS prep_json,
   s.grinder_id, g.name AS grinder_name,
-  s.brewer_id, w.name AS brewer_name, s.water_dg, s.water_temp_c, s.recipe_id, rc.name AS recipe_name, s.recipe
+  s.brewer_id, w.name AS brewer_name, s.water_dg, s.water_temp_c, s.recipe_id, rc.name AS recipe_name, s.recipe,
+  s.machine_id, mc.name AS machine_name
 FROM brews s
 LEFT JOIN grinders g ON g.id = s.grinder_id
+LEFT JOIN machines mc ON mc.id = s.machine_id
 LEFT JOIN brewers w ON w.id = s.brewer_id
 LEFT JOIN recipes rc ON rc.id = s.recipe_id
 LEFT JOIN beans b ON b.id = s.bean_id
@@ -309,11 +318,12 @@ impl Store {
         let dose = self.default_dose(bean.as_deref()).await?;
         let grind = self.last_grind(grinder.as_deref(), &b.id).await?;
         let prep = self.default_prep(&b.id).await?;
+        let machine = self.machine_for_new(b.machine_id.as_deref(), b.device_id.as_deref()).await?;
         let t = now();
         let inserted = sqlx::query(
             "INSERT INTO brews (id, bean_id, started_at, duration_ds, yield_dg, target_g, source, ended, dose_dg, grind, rating, note,
-               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep, grinder_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               device_id, created_at, updated_at, grind_set_by_hand, dose_set_by_hand, pre_brew_in_ds, pre_brew_out_ds, boiler_current_c, boiler_target_c, prep, grinder_id, machine_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO NOTHING",
         )
         .bind(&b.id)
@@ -339,6 +349,7 @@ impl Store {
         .bind(b.boiler.and_then(|b| b.1))
         .bind(prep)
         .bind(&grinder)
+        .bind(&machine)
         .execute(&self.pool)
         .await?;
         if inserted.rows_affected() == 0 {
@@ -430,6 +441,14 @@ impl Store {
         if filter_fields && cur.is_shot() {
             return Err(pull_domain::Invalid::new("method, brewer, water, recipe and times are for filter brews").into());
         }
+        if let Some(m) = &e.machine_id {
+            if !cur.is_shot() {
+                return Err(pull_domain::Invalid::new("a machine is for espresso shots").into());
+            }
+            if let Some(m) = m {
+                self.machine(m).await.map_err(|_| pull_domain::Invalid::new("unknown machine"))?;
+            }
+        }
         if let Some(m) = &e.method
             && pull_domain::brew::Method::parse_filter(m).is_none()
         {
@@ -493,6 +512,9 @@ impl Store {
         }
         if let Some(g) = &e.grinder_id {
             sqlx::query("UPDATE brews SET grinder_id = ? WHERE id = ?").bind(g).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(m) = &e.machine_id {
+            sqlx::query("UPDATE brews SET machine_id = ? WHERE id = ?").bind(m).bind(id).execute(&mut *tx).await?;
         }
         if let Some(grind) = grind {
             sqlx::query("UPDATE brews SET grind = CASE WHEN grind_set_by_hand = 1 THEN grind ELSE ? END WHERE id = ?").bind(grind).bind(id).execute(&mut *tx).await?;

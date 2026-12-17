@@ -189,6 +189,7 @@ async fn edit_brew(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         yield_dg: patch_field(&b, "yield_dg")?,
         prep: prep_field(&b)?,
         grinder_id: patch_field(&b, "grinder_id")?,
+        machine_id: None,
         boiler: None,
         method: opt_str(&b, "method")?,
         brewer_id: patch_field(&b, "brewer_id")?,

@@ -145,6 +145,9 @@ pub struct HandShot {
     pub rating: Option<i64>,
     #[serde(default)]
     pub note: String,
+    /// The machine; missing, the hub picks ([`pull_store::Store::machine_for_new`]).
+    #[serde(default)]
+    pub machine_id: Option<String>,
     /// The coffee boiler `(current, target)` °C, checked by the caller
     /// (`pull_domain::shot::boiler_edit`).
     #[serde(skip)]
@@ -707,6 +710,7 @@ impl Pull {
             note: Some(s.note).filter(|n| !n.trim().is_empty()),
             pre_brew: None,
             boiler: s.boiler,
+            machine_id: s.machine_id,
         };
         let created = matches!(self.0.store.create_brew(&new).await?, pull_store::Created::New { .. });
         if created {

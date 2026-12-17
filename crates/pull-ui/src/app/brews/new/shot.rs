@@ -25,6 +25,9 @@ pub async fn page(cx: &Cx, bean: Option<String>) -> Result<impl View> {
     // (else the default), the last shot's prep.
     let grinder = p.store().grinder_for_new("").await?;
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none()).collect();
+    // The machine a new shot gets: the last shot's, else the only one.
+    let machine = p.store().machine_for_new(None, None).await?;
+    let machines: Vec<pull_store::Machine> = p.machines().await?.into_iter().filter(|m| m.archived_at.is_none()).collect();
     let tools = p.prep_tools().await?;
     let steps = last.as_ref().map(|s| s.prep()).unwrap_or_default();
     let active = |id: &String| beans.iter().any(|b| &b.row.id == id);
@@ -77,6 +80,9 @@ pub async fn page(cx: &Cx, bean: Option<String>) -> Result<impl View> {
                         </div>
                         <p class="help">"Leave dose blank to use the bag’s dose. Leave grind blank to use the last setting on this grinder."</p>
                         crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: grinder.clone())
+                        if !machines.is_empty() {
+                            crate::app::brews::fields::machine_field(machines: machines.clone(), selected: machine.clone())
+                        }
                         crate::app::brews::fields::machine_fields(current: None, target: None)
                         <div class="field-row two">
                             <div class="field">
@@ -126,6 +132,8 @@ pub struct NewShotForm {
     note: String,
     #[serde(default)]
     grinder_id: String,
+    /// Missing (no machines yet): left to the default.
+    machine_id: Option<String>,
     #[serde(default)]
     boiler_c: String,
     #[serde(default)]
@@ -178,6 +186,7 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
         grind: Some(f.grind.trim().to_owned()),
         rating: f.rating.parse::<i64>().ok().filter(|r| *r > 0),
         note: f.note.clone(),
+        machine_id: f.machine_id.clone().filter(|m| !m.is_empty()),
         boiler,
     };
     let s = match p.add_shot_by_hand(shot).await {
@@ -190,12 +199,15 @@ pub async fn create(cx: &Cx, Form(f): Form<NewShotForm>) -> Result<SeeOther> {
     let tools = p.prep_tools().await?;
     let prep = crate::app::brews::fields::parse_prep(&f.rest, &tools);
     let cur_prep: Vec<pull_store::PrepEntry> = s.prep().into_iter().map(|x| pull_store::PrepEntry { tool: x.tool_id, setting: x.setting }).collect();
+    // "No machine" picked: the default the shot got goes again.
+    let machine = f.machine_id.as_ref().map(|m| (!m.is_empty()).then(|| m.clone()));
     let edit = pull_store::BrewEdit {
         grinder_id: (grinder != s.grinder_id).then_some(grinder),
+        machine_id: machine.filter(|m| *m != s.machine_id),
         prep: prep.filter(|p| *p != cur_prep),
         ..Default::default()
     };
-    if (edit.grinder_id.is_some() || edit.prep.is_some())
+    if (edit.grinder_id.is_some() || edit.machine_id.is_some() || edit.prep.is_some())
         && let Err(e) = p.edit_shot(&s.id, &edit, None).await
     {
         return Ok(back(&format!("/brews/{}/edit", s.id), "error", &user_error(e)?));
