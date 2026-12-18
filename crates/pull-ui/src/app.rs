@@ -201,6 +201,10 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
     // Grams left in an open bag (the bag page's "Left"): the same for a
     // filter bag as an espresso one. Nothing without a bag size.
     let left = b.row.archived_at.is_none().then(|| b.left().grams_left_dg).flatten();
+    // How full the bag is, 0–100, for the fill bar (under the grams on a
+    // phone row, along the art's bottom edge on a card); "low" at 15% or less.
+    let fill = left.zip(b.row.bag_g.filter(|g| *g > 0)).map(|(l, g)| (l * 10 / g).clamp(0, 100));
+    let low = fill.is_some_and(|p| p <= 15);
     Ok(view! {
         <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else if is_new { "row-item bean is-new" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
             <template>
@@ -230,6 +234,9 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                 } else {
                     drop_icon(class: "drop faint")
                 }
+                if let Some(p) = fill {
+                    <span class=(if low { "fill low" } else { "fill" }) aria-hidden="true"><i style=(format!("width: {p}%"))></i></span>
+                }
             </span>
             <span class="lines">
                 <span class="l1">(&b.row.name)</span>
@@ -244,7 +251,14 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                     <span class="l3">if let Some(d) = dot { <span class=(d) aria-hidden="true"></span> } (&label)</span>
                 }
             </span>
-            if let Some(g) = left { <span class="end left"><span>(g / 10) " g"</span><span class="u">" left"</span></span> }
+            if let Some(g) = left {
+                <span class=(if low { "end left low" } else { "end left" })>
+                    <span class="g">(g / 10) " g"</span>
+                    if let Some(p) = fill {
+                        <span class="meter" aria-hidden="true"><i style=(format!("width: {p}%"))></i></span>
+                    }
+                </span>
+            }
         </a>
     })
 }
