@@ -197,7 +197,10 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
     let b = bean.clone();
     let link = format!("/beans/{}", b.row.id);
     let (label, dot) = status;
-    let is_new = b.shots == 0 && b.row.archived_at.is_none();
+    let is_new = b.shots + b.brews == 0 && b.row.archived_at.is_none();
+    // Grams left in an open bag (the bag page's "Left"): the same for a
+    // filter bag as an espresso one. Nothing without a bag size.
+    let left = b.row.archived_at.is_none().then(|| b.left().grams_left_dg).flatten();
     Ok(view! {
         <a class=(if b.row.archived_at.is_some() { "row-item bean archived" } else if is_new { "row-item bean is-new" } else { "row-item bean" }) href=(link) data-menu=(b.row.name.clone())>
             <template>
@@ -241,7 +244,7 @@ async fn bean_row(cx: &Cx, bean: &pull_store::Bean, status: (String, Option<&'st
                     <span class="l3">if let Some(d) = dot { <span class=(d) aria-hidden="true"></span> } (&label)</span>
                 }
             </span>
-            <span class="end">(b.row.target_g) " g"</span>
+            if let Some(g) = left { <span class="end left"><span>(g / 10) " g"</span><span class="u">" left"</span></span> }
         </a>
     })
 }

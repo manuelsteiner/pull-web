@@ -150,9 +150,15 @@ fn rest_bar_at(label: String, dot: &'static str, age: i64, from: i64, to: i64) -
 /// A list row's third line for a bag: the rest dot and label, or the
 /// freeze note, else what little there is ("New bag", "Finished · 12 shots").
 pub fn bean_status(b: &pull_store::Bean, today: i64) -> (String, Option<&'static str>) {
-    let shots = || if b.shots == 1 { "1 shot".to_owned() } else { format!("{} shots", b.shots) };
+    // What the bag made: "12 shots", "3 brews" or "12 shots · 3 brews".
+    let count = |n: i64, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    let shots = || match (b.shots, b.brews) {
+        (s, 0) => count(s, "shot", "shots"),
+        (0, w) => count(w, "brew", "brews"),
+        (s, w) => format!("{} · {}", count(s, "shot", "shots"), count(w, "brew", "brews")),
+    };
     if b.row.archived_at.is_some() {
-        return (if b.shots > 0 { format!("Finished · {}", shots()) } else { "Finished".into() }, None);
+        return (if b.shots + b.brews > 0 { format!("Finished · {}", shots()) } else { "Finished".into() }, None);
     }
     if b.frozen(today) {
         return ("Frozen".into(), Some("dot frozen"));
@@ -165,7 +171,7 @@ pub fn bean_status(b: &pull_store::Bean, today: i64) -> (String, Option<&'static
     match rest_state(b, today) {
         Some((label, dot)) => (format!("{label}{thawed}"), Some(dot)),
         None if !thawed.is_empty() => (thawed.trim_start_matches(" · ").to_owned(), Some("dot frozen")),
-        None if b.shots == 0 => ("New bag".into(), None),
+        None if b.shots + b.brews == 0 => ("New bag".into(), None),
         None => (shots(), None),
     }
 }

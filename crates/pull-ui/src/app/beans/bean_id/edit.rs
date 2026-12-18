@@ -30,8 +30,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let windows = p.rest_windows().await?;
     let msg = query_params::<Msg>(cx)?.clone();
     let r = b.row.clone();
-    let tag = if b.shots == 0 { "New bag" } else { "" };
-    let shots = b.shots;
+    let tag = if b.shots + b.brews == 0 { "New bag" } else { "" };
+    // Shots and filter brews: a bag with either stays in the history.
+    let shots = b.shots + b.brews;
     Ok(view! {
         <main id="main">
             <a class="back" href=(view_path(&id))>icon(name: "back") (&r.name)</a>
@@ -93,7 +94,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             if shots == 0 {
                                 <button class="pill danger push-end" type="submit" formaction=(format!("/beans/{id}/delete")) formnovalidate="">icon(name: "trash") "Delete"</button>
                             } else {
-                                <button class="pill push-end" type="submit" name="archived" value="1" formaction=(format!("/beans/{id}/archive")) formnovalidate="" title="A bag with shots stays in the history: finishing hides it from the list and the hub">icon(name: "archive") "Finish"</button>
+                                <button class="pill push-end" type="submit" name="archived" value="1" formaction=(format!("/beans/{id}/archive")) formnovalidate="" title="A bag with shots or brews stays in the history: finishing hides it from the list and the hub">icon(name: "archive") "Finish"</button>
                             }
                         </div>
                     </form>

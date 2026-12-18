@@ -308,12 +308,12 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let today_iso = format!("{ty:04}-{tm:02}-{td:02}");
     let rebuy_title = format!("New bag of {}", r.name);
     // Just added from another bag (see `rebuy`): offer to take it back.
-    let added_from = query_params::<AddedQuery>(cx)?.added.clone().filter(|_| b.shots == 0);
+    let added_from = query_params::<AddedQuery>(cx)?.added.clone().filter(|_| b.shots + b.brews == 0);
     let flavours = pull_domain::flavour::notes(&r.aromatics);
     let origin_line = r.origin_line();
     let details: Vec<(&'static str, String)> = r.details().into_iter().map(|(l, v)| (l, v.to_owned())).collect();
     let roast_type = r.roasting_type.as_deref().and_then(pull_domain::bean::roasting_type_label);
-    let status_tag = if r.archived_at.is_some() { "Finished" } else if b.shots == 0 { "New bag" } else { "" };
+    let status_tag = if r.archived_at.is_some() { "Finished" } else if b.shots + b.brews == 0 { "New bag" } else { "" };
     let hero_tag = [status_tag, if r.decaffeinated { "Decaf" } else { "" }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
     Ok(view! {
         <main id="main">
