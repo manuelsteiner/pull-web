@@ -365,7 +365,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .meter i, .row-item .fill i { display: block; height: 100%; border-radius: 2px; background: var(--dim); }
 .row-item .end.left.low { color: var(--amber); }
 .row-item .low .meter i, .row-item .fill.low i { background: var(--amber); }
-.row-item.is-new .end.left { padding-top: 22px; } /* clear of the "New" pill */
+.row-item.is-new .end.left { padding-top: 26px; } /* clear of the "New" pill */
 .row-item .end.rating { font-size: var(--fs-label); color: var(--crema); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 /* A tall cutout's height:100% doesn't hold in the thumb's auto grid row:
@@ -374,7 +374,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .thumb img { position: absolute; inset: 0; }
 /* "New bag" (no shots yet): the row's top-right corner on the phone, above
    the grams; the name leaves it room. */
-.row-item .new-pill { position: absolute; top: 17px; right: 16px; z-index: 1; padding: 2px 7px; border-radius: 999px;
+.row-item .new-pill { position: absolute; top: 15px; right: 16px; z-index: 1; padding: 2px 7px; border-radius: 999px;
                       font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap; color: var(--text);
                       background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
 .row-item.is-new .l1 { padding-right: 12px; }
