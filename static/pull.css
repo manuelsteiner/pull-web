@@ -361,7 +361,7 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .end.left .g { grid-area: 1 / 1; }
 .row-item .end.left .meter { grid-area: 2 / 1; justify-self: stretch; }
 .row-item .thumb .fill { display: none; }
-.row-item .meter { display: block; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.row-item .meter { display: block; height: 3px; border-radius: 2px; background: var(--hairline); overflow: hidden; }
 .row-item .meter i, .row-item .fill i { display: block; height: 100%; border-radius: 2px; background: var(--dim); }
 .row-item .end.left.low { color: var(--amber); }
 .row-item .low .meter i, .row-item .fill.low i { background: var(--amber); }
