@@ -389,7 +389,10 @@ ul.list .icon:first-child { color: var(--muted); }
   .list-card.beans .row-item .l1 { grid-area: l1; padding-right: 0; }
   .list-card.beans .row-item .l2 { grid-area: l2; }
   .list-card.beans .row-item .l3 { grid-area: l3; }
-  .list-card.beans .row-item .new-pill { grid-area: pill; position: static; justify-self: end; align-self: center; }
+  /* as wide as the "500 g" column, so the pill's edges line up with the grams and the bar */
+  .list-card.beans .row-item .new-pill { grid-area: pill; position: static; justify-self: stretch; align-self: center; box-sizing: border-box;
+                                         padding-left: 0; padding-right: 0; text-align: center; text-indent: 0.08em; }
+  .list-card.beans .row-item.is-new .end { justify-self: stretch; }
   .list-card.beans .row-item .end { grid-area: end; grid-row: 2 / -1; align-self: center; justify-self: end; }
   /* no second line: the grams centre on the one line under the name */
   .list-card.beans .row-item:not(:has(.l2)) .end, .list-card.beans .row-item:not(:has(.l3)) .end { grid-row: 2; }
