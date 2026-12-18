@@ -87,6 +87,14 @@ impl Pull {
             let (stop, pre) = self.store().brew(&c.shot_id).await.map(|b| (b.duration_ds, b.pre_brew())).unwrap_or((0, None));
             self.store().set_curve_derived(&c.shot_id, ALGO, &curve::derive(&c.points(), stop, pre)).await?;
         }
+        // Filter brews: their pour rates, when the rules changed.
+        for (c, stop) in self.store().filter_brew_curves().await? {
+            let f = pull_domain::brew::facts(&c.points(), stop);
+            if (c.mean_flow, c.peak_flow) != (f.pour_rate, f.peak_rate) {
+                let d = curve::Derived { mean_flow: f.pour_rate, peak_flow: f.peak_rate, ..Default::default() };
+                self.store().set_curve_derived(&c.shot_id, ALGO, &d).await?;
+            }
+        }
         Ok(stale.len())
     }
 

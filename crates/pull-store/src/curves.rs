@@ -119,6 +119,23 @@ impl Store {
         .await?)
     }
 
+    /// Every filter brew's curve with its duration (their numbers come from
+    /// `pull_domain::brew`, refreshed at startup).
+    pub async fn filter_brew_curves(&self) -> Result<Vec<(CurveRow, i64)>> {
+        let rows = sqlx::query_as::<_, CurveRow>(
+            "SELECT c.shot_id, c.samples, c.n, c.samples_total, c.algo, c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow, c.created_at, c.prebrew_dg, c.updated_at, c.origin, c.marks \
+             FROM shot_curves c JOIN brews b ON b.id = c.shot_id WHERE b.method != 'espresso'",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let d: i64 = sqlx::query_scalar("SELECT duration_ds FROM brews WHERE id = ?").bind(&r.shot_id).fetch_one(&self.pool).await?;
+            out.push((r, d));
+        }
+        Ok(out)
+    }
+
     /// Curves derived by an older algorithm.
     pub async fn stale_curves(&self, algo: i64) -> Result<Vec<CurveRow>> {
         Ok(sqlx::query_as::<_, CurveRow>(q!("SELECT {COLS} FROM shot_curves WHERE algo < ?")).bind(algo).fetch_all(&self.pool).await?)

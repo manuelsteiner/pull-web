@@ -248,6 +248,60 @@ pub struct Facts {
 /// Pouring: the smoothed rate above 1 g/s.
 pub const POURING_G_S: f64 = 1.0;
 
+/// A pour raises the settled weight by at least this, 0.1 g.
+pub const RAISES_DG: i64 = 30;
+/// Settled: the weight within this, 0.1 g ...
+pub const STILL_DG: i64 = 5;
+/// ... for at least this long, 0.1 s.
+pub const STILL_DS: i64 = 15;
+
+/// Where the scale held still: `(start_ds, end_ds, weight_dg)`, in time
+/// order. The weight is the stretch's last reading.
+pub fn settled(samples: &[(i64, i64)]) -> Vec<(i64, i64, i64)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < samples.len() {
+        let (mut lo, mut hi) = (samples[i].1, samples[i].1);
+        let mut j = i;
+        while j + 1 < samples.len() {
+            let w = samples[j + 1].1;
+            if w.max(hi) - w.min(lo) > STILL_DG {
+                break;
+            }
+            lo = lo.min(w);
+            hi = hi.max(w);
+            j += 1;
+        }
+        if samples[j].0 - samples[i].0 >= STILL_DS {
+            out.push((samples[i].0, samples[j].0, samples[j].1));
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The water poured by the stop: the last settled weight near the most (water
+/// poured never goes down; a brewer lifted off settles lower), or the weight
+/// at the stop when that is higher by a pour's worth (still pouring). A
+/// swirl never settles. Nothing settled: the weight at the stop, or the most
+/// read when the stop's is lower by over 5 g.
+pub fn water_dg(samples: &[(i64, i64)]) -> Option<i64> {
+    let last = samples.last()?.1;
+    let most = samples.iter().map(|p| p.1).max()?;
+    // The last settled weight near the most (drift of a few tenths is no lift).
+    let still = settled(samples);
+    let top = still.iter().map(|s| s.2).max();
+    let water = match top.and_then(|m| still.iter().rev().find(|s| s.2 >= m - STILL_DG)).map(|s| s.2) {
+        Some(w) if last < w + RAISES_DG => w,
+        Some(_) => last,
+        None if last < most - 50 => most,
+        None => last,
+    };
+    (water > 0).then_some(water)
+}
+
 /// Pours, bloom, drawdown and pour rate from `[(t_ds, w_dg)]`; `stop_ds`
 /// is the brew's duration (0: the last sample).
 pub fn facts(samples: &[(i64, i64)], stop_ds: i64) -> Facts {
@@ -273,8 +327,19 @@ pub fn facts(samples: &[(i64, i64)], stop_ds: i64) -> Facts {
         pours.push(Pour { start_ds: s, end_ds: t, from_dg: weight_at(s), to_dg: weight_at(t) });
     }
     // A blip (a bump of the table, a spoon) is not a pour: under a second
-    // and under 3 g. Pours split by a short dip in rate are one pour.
+    // and under 3 g. Nor is what leaves the scale where it was, however much
+    // it moves on the way (a swirl, a stir): a pour raises the settled
+    // weight. Pours split by a short dip in rate are one pour.
+    let still = settled(samples);
+    let last_w = samples.last().map(|p| p.1).unwrap_or(0);
+    // Settled before: the most of the stretches begun by the pour's start
+    // (water poured never goes down: a brewer lifted off to swirl settles
+    // lower). After: the first begun since, reaching past its end (the
+    // stop's weight if none).
+    let before = |p: &Pour| still.iter().filter(|s| s.0 <= p.start_ds).map(|s| s.2).max().unwrap_or(0);
+    let after = |p: &Pour| still.iter().find(|s| s.0 > p.start_ds && s.1 >= p.end_ds).map(|s| s.2).unwrap_or(last_w);
     pours.retain(|p| p.end_ds - p.start_ds >= 10 || p.to_dg - p.from_dg >= 30);
+    pours.retain(|p| after(p) - before(p) >= RAISES_DG);
     let mut merged: Vec<Pour> = Vec::new();
     for p in pours {
         match merged.last_mut() {
@@ -295,7 +360,12 @@ pub fn facts(samples: &[(i64, i64)], stop_ds: i64) -> Facts {
     let poured_ds: i64 = pours.iter().map(|p| p.end_ds - p.start_ds).sum();
     let poured_dg: i64 = pours.iter().map(|p| p.to_dg - p.from_dg).sum();
     let pour_rate = (poured_ds >= 10).then(|| ((poured_dg as f64 / poured_ds as f64) * 100.0).round() / 100.0);
-    let peak_rate = flow.iter().map(|(_, f)| *f).fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f))));
+    // The fastest pouring, inside the pours (a swirl's spike is no pour).
+    let peak_rate = flow
+        .iter()
+        .filter(|(t, _)| pours.iter().any(|p| (p.start_ds..=p.end_ds).contains(t)))
+        .map(|(_, f)| *f)
+        .fold(None, |m: Option<f64>, f| Some(m.map_or(f, |m| m.max(f))));
     Facts { pours, bloom, drawdown_ds, pour_rate, peak_rate }
 }
 
@@ -406,6 +476,68 @@ mod tests {
         assert!(f.pours.is_empty());
         assert_eq!(f.bloom, None);
         assert_eq!(f.drawdown_ds, None);
+    }
+
+    /// The 18 Dec Origami brew's last pour and the swirl after it: 252.1 g
+    /// held, up to 257, down to 200, back to 252.1, then the drawdown.
+    fn swirled() -> Vec<(i64, i64)> {
+        // A 5 g/s pour from 2 s to 252.1 g, held to 70 s.
+        let mut s: Vec<(i64, i64)> = (0..=700).map(|t| (t, ((t - 20).max(0) * 5).min(2521))).collect();
+        let swirl = [2571, 2555, 2336, 2085, 2005, 2108, 2033, 2214, 2432];
+        let mut t = 700;
+        for w in swirl {
+            for _ in 0..5 {
+                t += 1;
+                s.push((t, w));
+            }
+        }
+        s.extend((t + 1..=t + 750).map(|t| (t, 2519)));
+        s
+    }
+
+    #[test]
+    fn a_swirl_is_not_a_pour() {
+        let s = swirled();
+        let stop = s.last().unwrap().0;
+        let f = facts(&s, stop);
+        assert_eq!(f.pours.len(), 1, "{:?}", f.pours);
+        let p = f.pours[0];
+        assert!(p.end_ds < 600, "the pour ends before the swirl: {p:?}");
+        assert_eq!(f.drawdown_ds, Some(stop - p.end_ds));
+        assert!(f.peak_rate.unwrap() < 10.0, "peak {:?}", f.peak_rate);
+    }
+
+    #[test]
+    fn lifting_the_brewer_to_swirl_is_not_a_pour() {
+        // Lifted for 3 s (the tared scale reads minus the brewer), set back.
+        let mut s: Vec<(i64, i64)> = swirled().into_iter().take(701).collect();
+        s.extend((701..=730).map(|t| (t, -3900)));
+        s.extend((731..=1500).map(|t| (t, 2520)));
+        let f = facts(&s, 1500);
+        assert_eq!(f.pours.len(), 1, "{:?}", f.pours);
+        assert_eq!(water_dg(&s), Some(2520));
+    }
+
+    #[test]
+    fn water_is_the_last_settled_weight_near_the_most() {
+        let s = swirled();
+        assert_eq!(water_dg(&s), Some(2519));
+        // Stopped mid-swirl: the weight before it.
+        assert_eq!(water_dg(&s[..s.len() - 760]), Some(2521));
+        // Lifted off at the end.
+        let mut lifted = s.clone();
+        let t = lifted.last().unwrap().0;
+        lifted.extend((t + 1..t + 5).map(|t| (t, 0)));
+        assert_eq!(water_dg(&lifted), Some(2519));
+        // Lifted off, and what's left settled before the stop.
+        let mut off = s.clone();
+        let t = off.last().unwrap().0;
+        off.extend((t + 1..t + 40).map(|t| (t, 609)));
+        assert_eq!(water_dg(&off), Some(2519));
+        // Still pouring at the stop: the weight at the stop.
+        let v = v60();
+        assert_eq!(water_dg(&v[..1000]), Some(v[999].1));
+        assert_eq!(water_dg(&[(0, 0), (1, 3)]), Some(3));
     }
 
     #[test]
