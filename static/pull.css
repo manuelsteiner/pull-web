@@ -365,7 +365,6 @@ ul.list .icon:first-child { color: var(--muted); }
 .row-item .meter i, .row-item .fill i { display: block; height: 100%; border-radius: 2px; background: var(--dim); }
 .row-item .end.left.low { color: var(--amber); }
 .row-item .low .meter i, .row-item .fill.low i { background: var(--amber); }
-.row-item.is-new .end.left { padding-top: 26px; } /* clear of the "New" pill */
 .row-item .end.rating { font-size: var(--fs-label); color: var(--crema); }
 .row-item.archived .thumb, .row-item.archived .lines { opacity: 0.6; }
 /* A tall cutout's height:100% doesn't hold in the thumb's auto grid row:
@@ -378,6 +377,25 @@ ul.list .icon:first-child { color: var(--muted); }
                       font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; white-space: nowrap; color: var(--text);
                       background: var(--card); border: 1px solid var(--card-border); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
 .row-item.is-new .l1 { padding-right: 12px; }
+/* Phone bag rows: a grid with two anchors on the right, the "New" pill on
+   the name's line and the grams with their bar centred on the two lines
+   under it. */
+@media (max-width: 599.98px) {
+  .list-card.beans .row-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px;
+                               grid-template-areas: "thumb l1 pill" "thumb l2 end" "thumb l3 end"; }
+  .list-card.beans .row-item .lines { display: contents; }
+  .list-card.beans .row-item .lines > span { min-width: 0; }
+  .list-card.beans .row-item .thumb { grid-area: thumb; grid-row: 1 / -1; align-self: center; }
+  .list-card.beans .row-item .l1 { grid-area: l1; padding-right: 0; }
+  .list-card.beans .row-item .l2 { grid-area: l2; }
+  .list-card.beans .row-item .l3 { grid-area: l3; }
+  .list-card.beans .row-item .new-pill { grid-area: pill; position: static; justify-self: end; align-self: center; }
+  .list-card.beans .row-item .end { grid-area: end; grid-row: 2 / -1; align-self: center; justify-self: end; }
+  /* no second line: the grams centre on the one line under the name */
+  .list-card.beans .row-item:not(:has(.l2)) .end, .list-card.beans .row-item:not(:has(.l3)) .end { grid-row: 2; }
+  /* no pill: nothing to line up with, so the grams centre on the whole row */
+  .list-card.beans .row-item:not(.is-new) .end { grid-row: 1 / -1; }
+}
 .row-item .new-pill .wide-only { display: none; }
 /* With a mouse there's no touch target to meet: rows sit a little tighter. */
 @media (min-width: 600px) and (hover: hover) and (pointer: fine) { .row-item { padding-top: 8px; padding-bottom: 8px; } }
