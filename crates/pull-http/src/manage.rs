@@ -881,7 +881,14 @@ async fn overview(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Overv
         "days_off_roast": o.ages.iter().map(|a| json!({ "from": a.from, "to": a.to, "summary": summary_json(&a.summary), "flow": flow_json(&a.flow) })).collect::<Vec<_>>(),
         "beans": o.beans.iter().map(|b| json!({ "bean_id": b.bean.as_ref().map(|x| x.row.id.clone()), "name": b.name, "last_at": b.last_at, "summary": summary_json(&b.summary) })).collect::<Vec<_>>(),
         // Filter brews (Brew mode); everything above is espresso.
-        "filter": { "summary": brew_summary(&f.summary), "brewers": gear(&f.brewers), "methods": gear(&f.methods), "recipes": gear(&f.recipes) },
+        // `beans`' ids are the bags'; `periods` count brews in `brews`.
+        "filter": {
+            "summary": brew_summary(&f.summary), "brewers": gear(&f.brewers), "methods": gear(&f.methods), "recipes": gear(&f.recipes),
+            "beans": gear(&f.beans),
+            "period": if f.monthly { "month" } else { "week" },
+            "periods": f.periods.iter().map(|p| json!({ "start": date(p.start_day), "brews": p.shots })).collect::<Vec<_>>(),
+            "hours": f.hours,
+        },
     })))
 }
 

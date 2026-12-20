@@ -1391,3 +1391,7 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 /* A section that's a page of its own on wide screens (Firmware): the nav
    opens the page, so the overview's row is for the phone. */
 @media (min-width: 1000px) { .sgroup.phone-only { display: none !important; } }
+
+/* A section inside a card (the bean page's Dial-in under Espresso / Filter). */
+.card-sub { margin: 28px 0 10px; }
+.card-sub h3 { font-size: 0.9375rem; font-weight: 600; }

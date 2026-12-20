@@ -115,6 +115,9 @@ async fn a_filter_brew_stays_out_of_the_espresso_surfaces() {
     assert_eq!(stats["summary"]["shots"], 1);
     assert_eq!(stats["filter"]["summary"]["brews"], 1);
     assert_eq!(stats["filter"]["brewers"][0]["name"], "Origami");
+    assert_eq!(stats["filter"]["hours"].as_array().unwrap().iter().filter_map(|h| h.as_i64()).sum::<i64>(), 1);
+    assert_eq!(stats["filter"]["periods"].as_array().unwrap().iter().filter_map(|p| p["brews"].as_i64()).sum::<i64>(), 1);
+    assert_eq!(stats["filter"]["beans"][0]["id"], json!(bean_id));
 
     // The brew lists.
     let ids = |v: &Value| v["brews"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();

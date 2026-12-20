@@ -94,21 +94,25 @@ fn every(n: usize, want: usize) -> usize {
 }
 
 fn period_bars(o: &Overview) -> (Vec<Bar>, f64, Vec<f64>) {
-    let max = o.periods.iter().map(|p| p.shots).max().unwrap_or(0) as f64;
+    count_bars(o, &o.periods, o.monthly, ("shot", "shots"))
+}
+
+/// Shots or brews per week (month), the newest last.
+fn count_bars(o: &Overview, periods: &[pull_service::Period], monthly: bool, noun: (&str, &str)) -> (Vec<Bar>, f64, Vec<f64>) {
+    let max = periods.iter().map(|p| p.shots).max().unwrap_or(0) as f64;
     let (top, ticks) = count_ticks(max);
-    let n = o.periods.len();
+    let n = periods.len();
     let k = every(n, 6);
-    let bars = o
-        .periods
+    let bars = periods
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let shots = plural(p.shots, "shot", "shots");
+            let count = plural(p.shots, noun.0, noun.1);
             Bar {
                 h: 100.0 * p.shots as f64 / top,
-                tip: if o.monthly { format!("{}: {shots}", month_year(p.start_day)) } else { format!("Week of {}: {shots}", short_day(o, p.start_day)) },
+                tip: if monthly { format!("{}: {count}", month_year(p.start_day)) } else { format!("Week of {}: {count}", short_day(o, p.start_day)) },
                 // Label from the newest backwards so this week always has one.
-                label: if (n - 1 - i).is_multiple_of(k) { if o.monthly { MONTHS[(pull_domain::rules::civil_from_days(p.start_day).1 - 1) as usize].to_string() } else { short_day(o, p.start_day) } } else { String::new() },
+                label: if (n - 1 - i).is_multiple_of(k) { if monthly { MONTHS[(pull_domain::rules::civil_from_days(p.start_day).1 - 1) as usize].to_string() } else { short_day(o, p.start_day) } } else { String::new() },
                 current: i + 1 == n,
             }
         })
@@ -117,15 +121,19 @@ fn period_bars(o: &Overview) -> (Vec<Bar>, f64, Vec<f64>) {
 }
 
 fn hour_bars(o: &Overview) -> (Vec<Bar>, f64, Vec<f64>) {
-    let max = o.hours.iter().copied().max().unwrap_or(0) as f64;
+    hours_of(&o.hours, ("shot", "shots"))
+}
+
+/// Shots or brews by hour of day.
+fn hours_of(hours: &[usize; 24], noun: (&str, &str)) -> (Vec<Bar>, f64, Vec<f64>) {
+    let max = hours.iter().copied().max().unwrap_or(0) as f64;
     let (top, ticks) = count_ticks(max);
-    let bars = o
-        .hours
+    let bars = hours
         .iter()
         .enumerate()
         .map(|(h, c)| Bar {
             h: 100.0 * *c as f64 / top,
-            tip: format!("{h:02}:00–{:02}:00: {}", (h + 1) % 24, plural(*c, "shot", "shots")),
+            tip: format!("{h:02}:00–{:02}:00: {}", (h + 1) % 24, plural(*c, noun.0, noun.1)),
             label: if h.is_multiple_of(6) { format!("{h:02}") } else { String::new() },
             current: false,
         })
@@ -174,6 +182,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let fs = f.summary.clone();
     let max_brewer = f.brewers.first().map(|b| b.summary.brews).unwrap_or(1).max(1);
     let max_recipe = f.recipes.first().map(|b| b.summary.brews).unwrap_or(1).max(1);
+    let max_fbean = f.beans.first().map(|b| b.summary.brews).unwrap_or(1).max(1);
     let (fcoffee, fcoffee_unit) = fmt_coffee(fs.coffee_g);
     let s = o.summary.clone();
     let span_days = (o.to_day - o.from_day + 1).max(1);
@@ -181,6 +190,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let (coffee, coffee_unit) = fmt_coffee(o.coffee_g);
     let (pbars, ptop, pticks) = period_bars(&o);
     let (hbars, htop, hticks) = hour_bars(&o);
+    let (fpbars, fptop, fpticks) = count_bars(&o, &f.periods, f.monthly, ("brew", "brews"));
+    let (fhbars, fhtop, fhticks) = hours_of(&f.hours, ("brew", "brews"));
+    let fpeak_hour = f.hours.iter().enumerate().max_by_key(|(_, c)| **c).map(|(h, _)| h).unwrap_or(0);
+    let fperiod_aria = format!("Brews per {}", if f.monthly { "month" } else { "week" });
     let rated_ages: Vec<pull_service::AgeBucket> = o.ages.iter().filter(|a| a.summary.rating.is_some()).cloned().collect();
     let best_age = rated_ages.iter().filter(|a| a.summary.rated >= 2).max_by(|a, b| a.summary.rating.partial_cmp(&b.summary.rating).unwrap_or(std::cmp::Ordering::Equal)).cloned();
     let abars: Vec<Bar> = rated_ages
@@ -364,6 +377,29 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <span class="num-unit mid"><span class="n">(&fcoffee)</span><span class="unit">(fcoffee_unit)</span></span>
                         <span class="secondary">(format!("{:.1}", fs.water_g / 1000.0)) " l of water"</span>
                     </div>
+                </div>
+                <section class="card">
+                    bars(title: if f.monthly { "Brews per month" } else { "Brews per week" }, sub: String::new(), aria: fperiod_aria, bars: fpbars, top: fptop, ticks: fpticks, fmt_tick: int_tick)
+                </section>
+                <div class="stats-two">
+                    <section class="card">
+                        bars(title: "When you brew", sub: format!("most around {fpeak_hour:02}:00"), aria: format!("Brews by hour of day, most around {fpeak_hour:02}:00"), bars: fhbars, top: fhtop, ticks: fhticks, fmt_tick: int_tick)
+                    </section>
+                    <section class="card">
+                        <div class="section-head"><h2>"Beans"</h2><span class="secondary">"Most brews first"</span></div>
+                        if f.beans.is_empty() {
+                            <p class="secondary">"Brews with a bag show up here."</p>
+                        } else {
+                            <ul class="list bean-stats">
+                                for g in &f.beans {
+                                    <li><a href=(format!("/beans/{}", g.id.clone().unwrap_or_default()))>
+                                        gear_line(line: g.clone(), max: max_fbean)
+                                        icon(name: "next")
+                                    </a></li>
+                                }
+                            </ul>
+                        }
+                    </section>
                 </div>
                 <div class="stats-two">
                     <section class="card">

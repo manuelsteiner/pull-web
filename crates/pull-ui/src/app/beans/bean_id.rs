@@ -81,10 +81,12 @@ pub async fn hub_screen(cx: &Cx, light: bool, name: String, origin: String, targ
     })
 }
 
-/// Shot time over the bag's shots (oldest left). One series: no legend; the
-/// list under it is the table view.
+/// Shot (or filter brew) time over the bag's shots (oldest left). One
+/// series: no legend; the list under it is the table view. Filter brews
+/// read in minutes ("3:08").
 #[topcoat::view::component]
-async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Result<impl View> {
+async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, filter: bool) -> Result<impl View> {
+    let clock = |secs: f64| pull_domain::brew::clock((secs * 10.0).round() as i64);
     // Grid and line in an SVG stretched to the plot (strokes don't scale);
     // dots and labels are HTML placed in percent, so text keeps its size.
     let pts: Vec<Brew> = shots.into_iter().rev().collect();
@@ -92,14 +94,16 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
     let lo = (secs.iter().cloned().fold(f64::MAX, f64::min) - 2.0).floor().max(0.0);
     let hi = (secs.iter().cloned().fold(f64::MIN, f64::max) + 2.0).ceil();
     let (lo, hi) = if hi - lo < 6.0 { ((lo - 2.0).max(0.0), hi + 2.0) } else { (lo, hi) };
+    // Filter: whole quarter minutes around the brews.
+    let (lo, hi) = if filter { ((lo / 15.0).floor() * 15.0, (hi / 15.0).ceil() * 15.0).max_span(45.0) } else { (lo, hi) };
     let n = pts.len().max(1);
     let x = move |i: usize| if n == 1 { 50.0 } else { 2.0 + 96.0 * i as f64 / (n - 1) as f64 };
     let y = move |v: f64| 100.0 * (1.0 - (v - lo) / (hi - lo));
-    let step = ((hi - lo) / 3.0).ceil().max(1.0);
+    let step = if filter { (((hi - lo) / 3.0) / 15.0).ceil().max(1.0) * 15.0 } else { ((hi - lo) / 3.0).ceil().max(1.0) };
     let mut ticks: Vec<(f64, String)> = Vec::new();
     let mut v = (lo / step).ceil() * step;
     while v <= hi {
-        ticks.push((y(v), format!("{v:.0}")));
+        ticks.push((y(v), if filter { clock(v) } else { format!("{v:.0}") }));
         v += step;
     }
     let line: String = secs.iter().enumerate().map(|(i, s)| format!("{}{:.2},{:.2}", if i == 0 { "M" } else { "L" }, x(i), y(*s))).collect();
@@ -109,19 +113,24 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let label = format!(
-                "{}: {} s{}",
-                crate::dates::Dated::at(&tz, s.when()).text,
-                tenths(s.duration_ds),
-                s.yield_dg.map(|y| format!(", {} g", tenths(y))).unwrap_or_default()
-            );
+            let label = if filter {
+                format!(
+                    "{}: {}{}",
+                    crate::dates::Dated::at(&tz, s.when()).text,
+                    pull_domain::brew::clock(s.duration_ds),
+                    s.water_dg.map(|w| format!(", {} g", crate::app::brews::brew_id::grams(w))).unwrap_or_default()
+                )
+            } else {
+                format!("{}: {} s{}", crate::dates::Dated::at(&tz, s.when()).text, tenths(s.duration_ds), s.yield_dg.map(|y| format!(", {} g", tenths(y))).unwrap_or_default())
+            };
             (format!("left:{:.2}%;top:{:.2}%", x(i), y(s.duration_ds as f64 / 10.0)), label)
         })
         .collect();
-    let aria = format!("Time per shot, {} shots, from {} to {}", pts.len(), first, last);
+    let (title, sub, what) = if filter { ("Time per brew", "in minutes", "brews") } else { ("Time per shot", "in seconds", "shots") };
+    let aria = format!("{title}, {} {what}, from {} to {}", pts.len(), first, last);
     Ok(view! {
         <figure class="chart" role="img" aria-label=(aria)>
-            <figcaption><span class="chart-title">"Time per shot"</span>" " <span class="dim">"in seconds"</span></figcaption>
+            <figcaption><span class="chart-title">(title)</span>" " <span class="dim">(sub)</span></figcaption>
             <div class="plot">
                 <div class="yaxis" aria-hidden="true">
                     for (ty, tl) in &ticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
@@ -143,15 +152,25 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz) -> Resul
 
 /// Grind against shot time, one dot per shot with a numeric grind. One
 /// series: no legend; the day table and the shot list are the table view.
+/// Filter: total brew time (in minutes) against grind, for brews of one
+/// brewer, recipe and grinder; `drawdowns` (id, 0.1 s) go in the tips.
 #[topcoat::view::component]
-async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder: Option<String>) -> Result<impl View> {
+async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder: Option<String>, filter: bool, drawdowns: Vec<(String, i64)>) -> Result<impl View> {
+    let clock = |secs: f64| pull_domain::brew::clock((secs * 10.0).round() as i64);
     let pts: Vec<(f64, f64, String)> = {
         shots
             .iter()
             .filter_map(|s| {
                 let g = pull_service::grind_number(&s.grind)?;
                 let t = s.duration_ds as f64 / 10.0;
-                Some((g, t, format!("Grind {}: {} s, {}", s.grind.trim(), tenths(s.duration_ds), crate::dates::Dated::on(&tz, s.when()).text)))
+                let day = crate::dates::Dated::on(&tz, s.when()).text;
+                let tip = if filter {
+                    let dd = drawdowns.iter().find(|d| d.0 == s.id).map(|d| format!(", drawdown {}", pull_domain::brew::clock(d.1))).unwrap_or_default();
+                    format!("Grind {}: {}{dd}, {day}", s.grind.trim(), pull_domain::brew::clock(s.duration_ds))
+                } else {
+                    format!("Grind {}: {} s, {day}", s.grind.trim(), tenths(s.duration_ds))
+                };
+                Some((g, t, tip))
             })
             .collect()
     };
@@ -161,13 +180,14 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
     let (tlo, thi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
     let (tlo, thi) = ((tlo - 2.0).floor().max(0.0), (thi + 2.0).ceil());
     let (tlo, thi) = if thi - tlo < 6.0 { ((tlo - 2.0).max(0.0), thi + 2.0) } else { (tlo, thi) };
+    let (tlo, thi) = if filter { ((tlo / 15.0).floor() * 15.0, (thi / 15.0).ceil() * 15.0).max_span(45.0) } else { (tlo, thi) };
     let x = move |g: f64| 2.0 + 96.0 * (g - glo) / (ghi - glo);
     let y = move |v: f64| 100.0 * (1.0 - (v - tlo) / (thi - tlo));
-    let ystep = ((thi - tlo) / 3.0).ceil().max(1.0);
+    let ystep = if filter { (((thi - tlo) / 3.0) / 15.0).ceil().max(1.0) * 15.0 } else { ((thi - tlo) / 3.0).ceil().max(1.0) };
     let mut yticks: Vec<(f64, String)> = Vec::new();
     let mut v = (tlo / ystep).ceil() * ystep;
     while v <= thi {
-        yticks.push((y(v), format!("{v:.0}")));
+        yticks.push((y(v), if filter { clock(v) } else { format!("{v:.0}") }));
         v += ystep;
     }
     // About four grind ticks on a 0.1 / 0.5 / 1 / 2 / 5 step.
@@ -180,10 +200,14 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
         g += gstep;
     }
     let dots: Vec<(String, String)> = pts.iter().map(|(g, t, l)| (format!("left:{:.2}%;top:{:.2}%", x(*g), y(*t)), l.clone())).collect();
-    let aria = format!("Grind against shot time, {} shots", pts.len());
+    let (sub, aria) = if filter {
+        ("total time by grind setting", format!("Grind against brew time, {} brews", pts.len()))
+    } else {
+        ("seconds by grind setting", format!("Grind against shot time, {} shots", pts.len()))
+    };
     Ok(view! {
         <figure class="chart scatter" role="img" aria-label=(aria)>
-            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">"seconds by grind setting" if let Some(g) = &grinder { " · " (g) }</span></figcaption>
+            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">(sub) if let Some(g) = &grinder { " · " (g) }</span></figcaption>
             <div class="plot">
                 <div class="yaxis" aria-hidden="true">
                     for (ty, tl) in &yticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
@@ -202,6 +226,17 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
             </div>
         </figure>
     })
+}
+
+/// A chart range at least `span` wide, widened upwards.
+trait MaxSpan {
+    fn max_span(self, span: f64) -> Self;
+}
+
+impl MaxSpan for (f64, f64) {
+    fn max_span(self, span: f64) -> Self {
+        if self.1 - self.0 < span { (self.0, self.0 + span) } else { self }
+    }
 }
 
 fn fmt_time(v: Option<f64>) -> String {
@@ -297,12 +332,38 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         None
     };
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
-    // Filter brews of this bag, when there are any (Brew mode).
-    let filter_brews: Vec<Brew> = if b.brews > 0 {
-        p.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, bean_id: Some(id.clone()), limit: 8, ..Default::default() }).await?
+    // Filter brews of this bag, when there are any (Brew mode): the latest
+    // in the list, the last 30 in the time chart, all in the dial-in.
+    let all_brews: Vec<Brew> = if b.brews > 0 {
+        p.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, bean_id: Some(id.clone()), limit: 500, ..Default::default() }).await?
     } else {
         Vec::new()
     };
+    let filter_brews: Vec<Brew> = all_brews.iter().take(8).cloned().collect();
+    let brew_times: Vec<Brew> = all_brews.iter().take(30).cloned().collect();
+    // Dial-in: one chart per brewer, recipe and grinder (what a brew is
+    // compared with), each with 2 brews or more with a numeric grind.
+    let mut brew_groups: Vec<((Option<String>, Option<String>, Option<String>), String, Vec<Brew>)> = Vec::new();
+    for s in all_brews.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()) {
+        let key = (s.brewer_id.clone(), s.recipe_id.clone(), s.grinder_id.clone());
+        match brew_groups.iter_mut().find(|g| g.0 == key) {
+            Some(g) => g.2.push(s.clone()),
+            None => {
+                let name = [s.brewer_name.clone(), s.recipe_name.clone(), s.grinder_name.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                brew_groups.push((key, name, vec![s.clone()]));
+            }
+        }
+    }
+    brew_groups.retain(|g| g.2.len() >= 2);
+    // Each charted brew's drawdown, from its curve, for the tips.
+    let mut drawdowns: Vec<(String, i64)> = Vec::new();
+    for s in brew_groups.iter().flat_map(|g| g.2.iter()) {
+        if let Some(c) = p.curve(&s.id).await?
+            && let Some(d) = pull_domain::brew::facts(&c.points(), s.duration_ds).drawdown_ds
+        {
+            drawdowns.push((s.id.clone(), d));
+        }
+    }
     // A new bag: roasted today unless picked otherwise.
     let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
     let today_iso = format!("{ty:04}-{tm:02}-{td:02}");
@@ -489,10 +550,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 }
               </div>
               <div class="col-b">
+                if show_espresso || b.brews == 0 {
                 <section class="card">
-                    <div class="section-head"><h2>"Shots"</h2><a class="quiet" href=(format!("/brews?mode=espresso&bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
+                    <div class="section-head"><h2>"Espresso"</h2><a class="quiet" href=(format!("/brews?mode=espresso&bean={id}"))>"All " (b.shots) icon(name: "next")</a></div>
                     if shots.len() >= 2 {
-                        time_chart(shots: shots.clone(), tz: tz.clone())
+                        time_chart(shots: shots.clone(), tz: tz.clone(), filter: false)
                     }
                     if recent.is_empty() {
                         <p class="secondary">"No shots with this bag yet."</p>
@@ -519,11 +581,62 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </tbody>
                         </table>
                     }
+                    if summary.shots >= 2 {
+                        <div class="card-sub"><h3>"Dial-in"</h3></div>
+                        for (_, name, shots) in &grind_groups {
+                            grind_chart(shots: shots.clone(), tz: tz.clone(), grinder: name.clone(), filter: false, drawdowns: Vec::new())
+                        }
+                    if days.len() >= 2 {
+                        <div class="table-scroll"><table class="stat-table">
+                            <caption>"By days off roast"</caption>
+                            <thead><tr><th scope="col">"Day"</th><th scope="col">"Shots"</th><th scope="col">"Time"</th> if curves { <th scope="col">"First drops"</th><th scope="col">"Drops to stop"</th> } <th scope="col">"Ratio"</th><th scope="col">"Rating"</th></tr></thead>
+                            <tbody>
+                                for d in &days {
+                                    <tr>
+                                        <th scope="row">(d.days_off_roast)</th>
+                                        <td>(d.summary.shots)</td>
+                                        <td>(fmt_time(d.summary.time_s))</td>
+                                        if curves {
+                                            <td>(fmt_time(d.flow.first_drops_s))</td>
+                                            <td>(fmt_time(d.flow.drops_to_stop_s))</td>
+                                        }
+                                        <td>(fmt_ratio(d.summary.ratio))</td>
+                                        <td>(fmt_rating(&d.summary))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table></div>
+                    }
+                    <table class="stat-table compare">
+                        <caption>if previous.is_some() { "This bag and the last one" } else { "This bag" }</caption>
+                        <thead><tr><th scope="col"></th><th scope="col">"This bag"</th>
+                            if let Some((pb, _, _)) = &previous {
+                                <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>if let Some(d) = pb.row.roast_date.as_deref().and_then(|d| crate::dates::Dated::aged(d, today)) { "Last bag, roasted " crate::dates::when(d: d) } else { "Last bag" }</a></th>
+                            }
+                        </tr></thead>
+                        <tbody>
+                            <tr><th scope="row">"Shots"</th><td>(summary.shots)</td> if let Some((_, ps, _)) = &previous { <td>(ps.shots)</td> }</tr>
+                            <tr><th scope="row">"Mean time"</th><td>(fmt_time(summary.time_s))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_time(ps.time_s))</td> }</tr>
+                            if curves {
+                                <tr><th scope="row">"First drops"</th><td>(fmt_time(flow.first_drops_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.first_drops_s))</td> }</tr>
+                                <tr><th scope="row">"Drops to stop"</th><td>(fmt_time(flow.drops_to_stop_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.drops_to_stop_s))</td> }</tr>
+                            }
+                            <tr><th scope="row">"Mean ratio"</th><td>(fmt_ratio(summary.ratio))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_ratio(ps.ratio))</td> }</tr>
+                            <tr><th scope="row">"Mean rating"</th><td>(fmt_rating(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_rating(ps))</td> }</tr>
+                            <tr><th scope="row">"Grind"</th><td>(fmt_grind(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_grind(ps))</td> }</tr>
+                        </tbody>
+                    </table>
+
+                    }
                 </section>
+                }
 
                 if !filter_brews.is_empty() {
                     <section class="card">
-                        <div class="section-head"><h2>"Brews"</h2><a class="quiet" href=(format!("/brews?mode=filter&bean={id}"))>"All " (b.brews) icon(name: "next")</a></div>
+                        <div class="section-head"><h2>"Filter"</h2><a class="quiet" href=(format!("/brews?mode=filter&bean={id}"))>"All " (b.brews) icon(name: "next")</a></div>
+                        if brew_times.len() >= 2 {
+                            time_chart(shots: brew_times.clone(), tz: tz.clone(), filter: true)
+                        }
                         <table class="shot-table">
                             <thead><tr>
                                 <th scope="col">"When"</th><th scope="col">"Time"</th><th scope="col">"Water"</th>
@@ -542,57 +655,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 }
                             </tbody>
                         </table>
+                        if !brew_groups.is_empty() {
+                            <div class="card-sub"><h3>"Dial-in"</h3></div>
+                            for (_, name, brews) in &brew_groups {
+                                grind_chart(shots: brews.clone(), tz: tz.clone(), grinder: Some(name.clone()).filter(|n| !n.is_empty()), filter: true, drawdowns: drawdowns.clone())
+                            }
+                        }
                     </section>
                 }
 
-                if summary.shots >= 2 {
-                    <section class="card">
-                        <div class="section-head"><h2>"Dial-in"</h2></div>
-                        for (_, name, shots) in &grind_groups {
-                            grind_chart(shots: shots.clone(), tz: tz.clone(), grinder: name.clone())
-                        }
-                        if days.len() >= 2 {
-                            <div class="table-scroll"><table class="stat-table">
-                                <caption>"By days off roast"</caption>
-                                <thead><tr><th scope="col">"Day"</th><th scope="col">"Shots"</th><th scope="col">"Time"</th> if curves { <th scope="col">"First drops"</th><th scope="col">"Drops to stop"</th> } <th scope="col">"Ratio"</th><th scope="col">"Rating"</th></tr></thead>
-                                <tbody>
-                                    for d in &days {
-                                        <tr>
-                                            <th scope="row">(d.days_off_roast)</th>
-                                            <td>(d.summary.shots)</td>
-                                            <td>(fmt_time(d.summary.time_s))</td>
-                                            if curves {
-                                                <td>(fmt_time(d.flow.first_drops_s))</td>
-                                                <td>(fmt_time(d.flow.drops_to_stop_s))</td>
-                                            }
-                                            <td>(fmt_ratio(d.summary.ratio))</td>
-                                            <td>(fmt_rating(&d.summary))</td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table></div>
-                        }
-                        <table class="stat-table compare">
-                            <caption>if previous.is_some() { "This bag and the last one" } else { "This bag" }</caption>
-                            <thead><tr><th scope="col"></th><th scope="col">"This bag"</th>
-                                if let Some((pb, _, _)) = &previous {
-                                    <th scope="col"><a href=(format!("/beans/{}", pb.row.id))>if let Some(d) = pb.row.roast_date.as_deref().and_then(|d| crate::dates::Dated::aged(d, today)) { "Last bag, roasted " crate::dates::when(d: d) } else { "Last bag" }</a></th>
-                                }
-                            </tr></thead>
-                            <tbody>
-                                <tr><th scope="row">"Shots"</th><td>(summary.shots)</td> if let Some((_, ps, _)) = &previous { <td>(ps.shots)</td> }</tr>
-                                <tr><th scope="row">"Mean time"</th><td>(fmt_time(summary.time_s))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_time(ps.time_s))</td> }</tr>
-                                if curves {
-                                    <tr><th scope="row">"First drops"</th><td>(fmt_time(flow.first_drops_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.first_drops_s))</td> }</tr>
-                                    <tr><th scope="row">"Drops to stop"</th><td>(fmt_time(flow.drops_to_stop_s))</td> if let Some((_, _, pf)) = &previous { <td>(fmt_time(pf.drops_to_stop_s))</td> }</tr>
-                                }
-                                <tr><th scope="row">"Mean ratio"</th><td>(fmt_ratio(summary.ratio))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_ratio(ps.ratio))</td> }</tr>
-                                <tr><th scope="row">"Mean rating"</th><td>(fmt_rating(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_rating(ps))</td> }</tr>
-                                <tr><th scope="row">"Grind"</th><td>(fmt_grind(&summary))</td> if let Some((_, ps, _)) = &previous { <td>(fmt_grind(ps))</td> }</tr>
-                            </tbody>
-                        </table>
-                    </section>
-                }
               </div>
             </div>
         </main>

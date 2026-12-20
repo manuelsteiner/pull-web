@@ -279,6 +279,13 @@ pub struct BrewOverview {
     pub brewers: Vec<GearLine>,
     pub methods: Vec<GearLine>,
     pub recipes: Vec<GearLine>,
+    /// By bag (`id` the bean's; brews without one left out).
+    pub beans: Vec<GearLine>,
+    /// Brews per week, or per month over long ranges (`shots` counts brews).
+    pub monthly: bool,
+    pub periods: Vec<Period>,
+    /// Brews by local hour of day.
+    pub hours: [usize; 24],
 }
 
 fn lines(v: &[Brew], key: impl Fn(&Brew) -> Option<(String, String)>) -> Vec<GearLine> {
@@ -300,11 +307,33 @@ impl Pull {
         let from = days.map(|d| today - d.max(1) + 1);
         let all = self.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, limit: 100_000, ..Default::default() }).await?;
         let v: Vec<Brew> = all.into_iter().filter(|s| from.is_none_or(|f| tz.day(s.when()) >= f)).collect();
+        // Weeks or months and hours, as the espresso overview counts them.
+        let from_day = from.unwrap_or_else(|| v.last().map(|s| tz.day(s.when())).unwrap_or(today));
+        let monthly = today - from_day > 26 * 7;
+        let start = |d: i64| if monthly { month_start(d) } else { week_start(d) };
+        let mut periods = Vec::new();
+        let mut p = start(from_day);
+        while p <= today {
+            periods.push(Period { start_day: p, shots: 0 });
+            p = if monthly { next_month(p) } else { p + 7 };
+        }
+        let mut hours = [0usize; 24];
+        for b in &v {
+            let k = start(tz.day(b.when()));
+            if let Some(per) = periods.iter_mut().find(|x| x.start_day == k) {
+                per.shots += 1;
+            }
+            hours[tz.hm(b.when()).0.clamp(0, 23) as usize] += 1;
+        }
         Ok(BrewOverview {
             summary: summarize_brews(&v),
             brewers: lines(&v, |b| b.brewer_id.clone().map(|id| (id, b.brewer_name.clone().unwrap_or_default()))),
             methods: lines(&v, |b| pull_domain::brew::Method::parse(&b.method).map(|m| (m.as_str().to_owned(), m.label().to_owned()))),
             recipes: lines(&v, |b| b.recipe_id.clone().map(|id| (id, b.recipe_name.clone().unwrap_or_default()))),
+            beans: lines(&v, |b| b.bean_id.clone().map(|id| (id, b.bean_name.clone().unwrap_or_default()))),
+            monthly,
+            periods,
+            hours,
         })
     }
 }
