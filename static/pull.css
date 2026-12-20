@@ -835,6 +835,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .score svg { width: 10px; height: 12px; }
 .score path { stroke: var(--text); fill: var(--text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .stat-table.flush { margin-top: 0; }
+/* A table right under another: as far as one under a chart. */
+:is(.table-scroll, .stat-table) + .stat-table:not(.flush) { margin-top: 32px; }
 .table-scroll { overflow-x: auto; }
 /* A wide table scrolls inside its card instead of widening the page's grid. */
 .card { min-width: 0; }
