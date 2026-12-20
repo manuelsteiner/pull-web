@@ -542,7 +542,7 @@ async fn weight_curves_ride_along_and_never_cost_the_shot() {
     assert_eq!(c.mean_flow, Some(1.5));
 
     // Garbage: the shot stays, the curve stays as it was.
-    let (s, b) = t.req("PATCH", &format!("/hub/shots/{id}"), Some(&t.kitchen), Some(json!({"samples": [[5, 0], [3, 1]]}).to_string())).await;
+    let (s, b) = t.req("PATCH", &format!("/hub/shots/{id}"), Some(&t.kitchen), Some(json!({"samples": [[5, 0], [3, "x"]]}).to_string())).await;
     assert_eq!((s, serde_json::from_slice::<Value>(&b).unwrap()["samples_ignored"].clone()), (200, json!(true)));
     assert_eq!(t.pull.curve(&id).await.unwrap().unwrap().n, 281);
 
@@ -603,18 +603,28 @@ async fn the_python_suites_curve_cases() {
     assert_eq!((c.n, c.samples_total), (279, 281));
     assert_eq!((c.first_drops_ds, c.mean_flow, c.peak_flow, c.end_flow), (Some(45), Some(2.0), Some(2.0), Some(2.0)));
 
-    // A total below the count is ignored; a PATCH without samples has no field.
-    let (s, v) = patch(json!({"samples": [[0, 0], [1, 0]], "samples_total": 1})).await;
-    assert_eq!((s, &v["samples_ignored"]), (200, &json!(true)));
+    // A PATCH without samples has no field.
     let (_, v) = patch(json!({"yield_dg": 360})).await;
     assert!(v.get("samples_ignored").is_none(), "{v}");
 
+    // No curve in it (under 2 usable samples): ignored. Odd samples are
+    // dropped, never the curve (diverges from PocketBase on purpose).
     let too_late = json!([[0, 0], [286 + 101, 0]]); // past duration_ds + 10 s
-    for bad in [json!([]), json!([[1, 0]]), json!([[1, 2, 3], [2, 0]]), json!([[5, 0], [4, 0]]), json!([[1, "x"], [2, 0]]), json!("nope"), too_late, json!([[1, 0], [2, 20001]])] {
+    for bad in [json!([]), json!([[1, 0]]), json!([[1, 2, 3], [2, 0]]), json!([[1, "x"], [2, 0]]), json!("nope"), too_late, json!([[1, 0], [2, 20001]])] {
         let (s, v) = patch(json!({"samples": bad})).await;
         assert_eq!((s, &v["samples_ignored"]), (200, &json!(true)), "{bad}");
     }
     assert_eq!(t.pull.curve(id.as_str()).await.unwrap().unwrap().n, 279, "a bad curve never replaces a good one");
+
+    // Repaired: one wild weight and one sample past the stop dropped, and a
+    // total below the count taken as the count.
+    let mut odd = samples.clone();
+    odd[100] = [101, 30000];
+    odd.push([286 + 200, 0]);
+    let (s, v) = patch(json!({"samples": odd, "samples_total": 5})).await;
+    assert_eq!((s, &v["samples_ignored"]), (200, &json!(false)), "{v}");
+    let c = t.pull.curve(id.as_str()).await.unwrap().unwrap();
+    assert_eq!((c.n, c.samples_total, c.mean_flow), (278, 278, Some(2.0)));
 
     // On the POST, with a short curve.
     let id2 = pull_domain::new_id();

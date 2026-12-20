@@ -30,10 +30,13 @@ pub struct Curve {
     /// How many samples the ShotStopper produced (≥ `samples.len()`); the
     /// difference was lost over BLE.
     pub total: i64,
+    /// What parsing repaired (dropped, sorted, thinned), for the log.
+    pub notes: Vec<String>,
 }
 
 /// `samples` and `samples_total` from a body. `Ok(None)`: no `samples` key.
-/// `Err(reason)`: present but unusable, so the curve is ignored.
+/// Odd samples are dropped, not the curve (see [`Curve::notes`]).
+/// `Err(reason)`: no curve in it (not an array, under 2 usable samples).
 pub fn parse(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -> Result<Option<Curve>, String> {
     parse_up_to(samples, total, duration_ds, MAX_SAMPLES, T_MAX, W_MIN)
 }
@@ -47,43 +50,66 @@ pub fn parse_brew(samples: Option<&Value>, total: Option<&Value>, duration_ds: i
 fn parse_up_to(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64, max_samples: usize, t_cap: i64, w_min: i64) -> Result<Option<Curve>, String> {
     let Some(v) = samples else { return Ok(None) };
     let arr = v.as_array().ok_or("samples is not an array")?;
-    if arr.len() < 2 {
-        return Err(format!("{} samples; a curve needs 2", arr.len()));
-    }
-    if arr.len() > max_samples {
-        return Err(format!("{} samples; at most {max_samples}", arr.len()));
-    }
-    // The shot clock may run a little past the saved duration (drips).
+    // Keep what can be used, drop the rest: one odd sample never costs the
+    // curve. The shot clock may run a little past the saved duration (drips).
     let t_max = if duration_ds > 0 { duration_ds + 100 } else { t_cap };
+    let num = |v: &Value| v.as_i64().or_else(|| v.as_f64().filter(|f| f.is_finite() && f.abs() < 1e12).map(|f| f.round() as i64));
+    let (mut malformed, mut off_clock, mut off_scale) = (0, 0, 0);
     let mut out = Vec::with_capacity(arr.len());
-    let mut last_t = 0;
-    for (i, p) in arr.iter().enumerate() {
-        let pair = p.as_array().filter(|a| a.len() == 2).ok_or_else(|| format!("sample {i} is not [t, w]"))?;
-        let (t, w) = match (pair[0].as_i64(), pair[1].as_i64()) {
-            (Some(t), Some(w)) => (t, w),
-            _ => return Err(format!("sample {i} is not two integers")),
+    for p in arr {
+        let Some((t, w)) = p.as_array().filter(|a| a.len() == 2).and_then(|a| Some((num(&a[0])?, num(&a[1])?))) else {
+            malformed += 1;
+            continue;
         };
         if !(0..=t_max).contains(&t) {
-            return Err(format!("sample {i}: t {t} outside 0..={t_max}"));
+            off_clock += 1;
+        } else if !(w_min..=W_MAX).contains(&w) {
+            off_scale += 1;
+        } else {
+            out.push((t, w));
         }
-        if t < last_t {
-            return Err(format!("sample {i}: t goes back ({t} after {last_t})"));
-        }
-        if !(w_min..=W_MAX).contains(&w) {
-            return Err(format!("sample {i}: w {w} outside {w_min}..={W_MAX}"));
-        }
-        last_t = t;
-        out.push((t, w));
     }
+    let mut notes = Vec::new();
+    for (n, what) in [(malformed, "not [t, w]"), (off_clock, "outside 0..={t_max} ds"), (off_scale, "outside {w_min}..={W_MAX} dg")] {
+        if n > 0 {
+            notes.push(format!("{n} dropped: {}", what.replace("{t_max}", &t_max.to_string()).replace("{w_min}", &w_min.to_string()).replace("{W_MAX}", &W_MAX.to_string())));
+        }
+    }
+    if out.windows(2).any(|w| w[1].0 < w[0].0) {
+        out.sort_by_key(|p| p.0);
+        notes.push("sorted by time".into());
+    }
+    if out.len() < 2 {
+        return Err(format!("{} usable samples of {}; a curve needs 2", out.len(), arr.len()));
+    }
+    let dropped = (arr.len() - out.len()) as i64;
     let n = out.len() as i64;
-    let total = match total {
-        None | Some(Value::Null) => n,
-        Some(v) => match v.as_i64() {
-            Some(t) if t >= n && t <= 100 * max_samples as i64 => t,
-            _ => return Err(format!("samples_total must be an integer ≥ {n}")),
-        },
+    // Produced by the scale; less what was dropped here, so "lost" stays what
+    // Bluetooth lost.
+    let mut total = match total.and_then(|v| v.as_i64()) {
+        Some(t) if t >= n + dropped && t <= 100 * max_samples as i64 => t - dropped,
+        None if total.is_none_or(|v| v.is_null()) => n,
+        _ => {
+            notes.push("samples_total replaced by the count".into());
+            n
+        }
     };
-    Ok(Some(Curve { samples: out, total }))
+    if out.len() > max_samples {
+        // Every k-th, the last kept (as the app thins); the total scales.
+        let step = out.len().div_ceil(max_samples - 1);
+        let last = *out.last().unwrap();
+        let mut thin: Vec<(i64, i64)> = out.iter().step_by(step).copied().collect();
+        if thin.last() != Some(&last) {
+            if thin.len() >= max_samples {
+                thin.pop();
+            }
+            thin.push(last);
+        }
+        notes.push(format!("thinned {} to {}", out.len(), thin.len()));
+        total = ((total as f64) * thin.len() as f64 / out.len() as f64).round().max(thin.len() as f64) as i64;
+        out = thin;
+    }
+    Ok(Some(Curve { samples: out, total, notes }))
 }
 
 /// Numbers from a curve (algorithm [`ALGO`]). Flows in g/s: a slope in
@@ -166,8 +192,8 @@ mod tests {
     fn a_brew_curve_may_read_below_zero_while_the_brewer_is_lifted() {
         let v = serde_json::json!([[0, 0], [10, 500], [20, -1147], [30, 510]]);
         assert_eq!(parse_brew(Some(&v), None, 30).unwrap().unwrap().samples[2], (20, -1147));
-        assert!(parse(Some(&v), None, 30).is_err(), "a shot keeps its range");
-        assert!(parse_brew(Some(&serde_json::json!([[0, 0], [1, -20001]])), None, 1).is_err());
+        assert_eq!(parse(Some(&v), None, 30).unwrap().unwrap().samples.len(), 3, "a shot keeps its range: the sample is dropped");
+        assert_eq!(parse_brew(Some(&serde_json::json!([[0, 0], [1, -20001], [2, 5]])), None, 2).unwrap().unwrap().samples, vec![(0, 0), (2, 5)]);
     }
 
     /// 3 s of nothing, then 2 g/s until 30 s, sampled at 10 Hz.
@@ -241,14 +267,32 @@ mod tests {
     fn parses_and_rejects() {
         let ok = json!([[0, 0], [1, -2], [2, 5]]);
         let c = parse(Some(&ok), Some(&json!(5)), 280).unwrap().unwrap();
-        assert_eq!((c.samples.len(), c.total), (3, 5));
+        assert_eq!((c.samples.len(), c.total, c.notes.len()), (3, 5, 0));
         assert_eq!(parse(Some(&ok), None, 0).unwrap().unwrap().total, 3);
         assert_eq!(parse(None, None, 280), Ok(None));
-        for bad in [json!("x"), json!([[0, 0]]), json!([[0, 0], [1]]), json!([[5, 0], [4, 0]]), json!([[0, 0], [1, 1.5]]), json!([[0, 0], [1, 99999]]), json!([[0, 0], [9999, 0]])] {
+        // No curve in it: refused.
+        for bad in [json!("x"), json!([[0, 0]]), json!([[0, 0], [1]]), json!([[0, 0], [1, 99999]]), json!([[0, 0], [9999, 0]])] {
             assert!(parse(Some(&bad), None, 280).is_err(), "{bad}");
         }
-        assert!(parse(Some(&ok), Some(&json!(2)), 280).is_err());
-        let long: Vec<Value> = (0..=MAX_SAMPLES as i64).map(|t| json!([t, 0])).collect();
-        assert!(parse(Some(&Value::Array(long)), None, 0).is_err());
+    }
+
+    #[test]
+    fn odd_samples_are_dropped_not_the_curve() {
+        // A wild weight, a sample past the stop, one malformed: the rest stays.
+        let v = json!([[0, 0], [1, 10], [2, 99999], [3, 30], [3000, 40], [4, "x"], [5, 50]]);
+        let c = parse(Some(&v), Some(&json!(9)), 280).unwrap().unwrap();
+        assert_eq!(c.samples, vec![(0, 0), (1, 10), (3, 30), (5, 50)]);
+        assert_eq!(c.total, 6, "the 3 dropped here aren't lost over Bluetooth");
+        assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        // Out of order: sorted. Fractions: rounded.
+        let c = parse(Some(&json!([[5, 0], [4, 1.5]])), None, 280).unwrap().unwrap();
+        assert_eq!(c.samples, vec![(4, 2), (5, 0)]);
+        // A total under the count: the count.
+        assert_eq!(parse(Some(&json!([[0, 0], [1, 1], [2, 2]])), Some(&json!(2)), 280).unwrap().unwrap().total, 3);
+        // Too many: thinned, first and last kept.
+        let long: Vec<Value> = (0..=MAX_SAMPLES as i64).map(|t| json!([t, t])).collect();
+        let c = parse(Some(&Value::Array(long)), None, 0).unwrap().unwrap();
+        assert!(c.samples.len() <= MAX_SAMPLES && c.samples[0] == (0, 0) && *c.samples.last().unwrap() == (MAX_SAMPLES as i64, MAX_SAMPLES as i64));
+        assert_eq!(c.total, c.samples.len() as i64);
     }
 }

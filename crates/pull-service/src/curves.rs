@@ -19,6 +19,9 @@ impl Pull {
         match curve::parse(body.get("samples"), body.get("samples_total"), shot.duration_ds) {
             Ok(None) => Ok(None),
             Ok(Some(c)) => {
+                if !c.notes.is_empty() {
+                    tracing::warn!("shot {shot_id}: curve repaired: {}", c.notes.join("; "));
+                }
                 let lost = c.total - c.samples.len() as i64;
                 if let Some(old) = self.store().curve(shot_id).await?
                     && old.origin == "hub"
@@ -47,6 +50,9 @@ impl Pull {
         let out = match curve::parse_brew(body.get("samples"), body.get("samples_total"), brew.duration_ds) {
             Ok(None) => None,
             Ok(Some(c)) => {
+                if !c.notes.is_empty() {
+                    tracing::warn!("brew {brew_id}: curve repaired: {}", c.notes.join("; "));
+                }
                 let f = pull_domain::brew::facts(&c.samples, brew.duration_ds);
                 // The shot columns hold the brew's pour rates; no first drops.
                 let d = curve::Derived { mean_flow: f.pour_rate, peak_flow: f.peak_rate, ..Default::default() };
@@ -122,7 +128,12 @@ impl Pull {
             None => None,
         };
         let c: Curve = match curve::parse(b.get("samples"), b.get("samples_total"), duration_ds) {
-            Ok(Some(c)) => c,
+            Ok(Some(c)) => {
+                if !c.notes.is_empty() {
+                    tracing::warn!("hub {}: run {run_id}: curve repaired: {}", hub.name, c.notes.join("; "));
+                }
+                c
+            }
             Ok(None) => {
                 tracing::warn!("hub {}: run {run_id} without samples ignored", hub.name);
                 return Ok((json!({ "id": null, "attached_to": null, "samples_ignored": true }), false));

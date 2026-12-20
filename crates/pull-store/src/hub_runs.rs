@@ -35,7 +35,7 @@ pub struct HubRun {
 
 impl HubRun {
     pub fn curve(&self) -> Curve {
-        Curve { samples: serde_json::from_str(&self.samples).unwrap_or_default(), total: self.samples_total }
+        Curve { samples: serde_json::from_str(&self.samples).unwrap_or_default(), total: self.samples_total, notes: Vec::new() }
     }
 
     pub fn lost(&self) -> i64 {
