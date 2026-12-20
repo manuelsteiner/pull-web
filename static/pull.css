@@ -475,7 +475,7 @@ details.archived-list[open] summary .icon { transform: none; }
 .chart figcaption { font-size: var(--fs-label); margin-bottom: 10px; }
 .chart .chart-title { color: var(--text); }
 .chart .plot { position: relative; display: grid; grid-template-columns: 30px 1fr; height: 170px; }
-.chart .yaxis { position: relative; }
+.chart .yaxis { position: relative; margin: 8px 0; } /* the area's margins: labels on their lines */
 .chart .yaxis span, .chart .xaxis span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chart .yaxis span { position: absolute; right: 8px; transform: translateY(-50%); }
 .chart .area { position: relative; margin: 8px 0; }

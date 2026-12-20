@@ -94,12 +94,12 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, filter: 
     let lo = (secs.iter().cloned().fold(f64::MAX, f64::min) - 2.0).floor().max(0.0);
     let hi = (secs.iter().cloned().fold(f64::MIN, f64::max) + 2.0).ceil();
     let (lo, hi) = if hi - lo < 6.0 { ((lo - 2.0).max(0.0), hi + 2.0) } else { (lo, hi) };
-    // Filter: whole quarter minutes around the brews.
-    let (lo, hi) = if filter { ((lo / 15.0).floor() * 15.0, (hi / 15.0).ceil() * 15.0).max_span(45.0) } else { (lo, hi) };
+    // Filter: 5 s around the brews, at least 45 s; lines on quarter minutes inside.
+    let (lo, hi) = if filter { filter_range(&secs) } else { (lo, hi) };
     let n = pts.len().max(1);
     let x = move |i: usize| if n == 1 { 50.0 } else { 2.0 + 96.0 * i as f64 / (n - 1) as f64 };
     let y = move |v: f64| 100.0 * (1.0 - (v - lo) / (hi - lo));
-    let step = if filter { (((hi - lo) / 3.0) / 15.0).ceil().max(1.0) * 15.0 } else { ((hi - lo) / 3.0).ceil().max(1.0) };
+    let step = if filter { filter_step(lo, hi) } else { ((hi - lo) / 3.0).ceil().max(1.0) };
     let mut ticks: Vec<(f64, String)> = Vec::new();
     let mut v = (lo / step).ceil() * step;
     while v <= hi {
@@ -180,10 +180,10 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
     let (tlo, thi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
     let (tlo, thi) = ((tlo - 2.0).floor().max(0.0), (thi + 2.0).ceil());
     let (tlo, thi) = if thi - tlo < 6.0 { ((tlo - 2.0).max(0.0), thi + 2.0) } else { (tlo, thi) };
-    let (tlo, thi) = if filter { ((tlo / 15.0).floor() * 15.0, (thi / 15.0).ceil() * 15.0).max_span(45.0) } else { (tlo, thi) };
+    let (tlo, thi) = if filter { filter_range(&pts.iter().map(|p| p.1).collect::<Vec<_>>()) } else { (tlo, thi) };
     let x = move |g: f64| 2.0 + 96.0 * (g - glo) / (ghi - glo);
     let y = move |v: f64| 100.0 * (1.0 - (v - tlo) / (thi - tlo));
-    let ystep = if filter { (((thi - tlo) / 3.0) / 15.0).ceil().max(1.0) * 15.0 } else { ((thi - tlo) / 3.0).ceil().max(1.0) };
+    let ystep = if filter { filter_step(tlo, thi) } else { ((thi - tlo) / 3.0).ceil().max(1.0) };
     let mut yticks: Vec<(f64, String)> = Vec::new();
     let mut v = (tlo / ystep).ceil() * ystep;
     while v <= thi {
@@ -228,15 +228,18 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
     })
 }
 
-/// A chart range at least `span` wide, widened upwards.
-trait MaxSpan {
-    fn max_span(self, span: f64) -> Self;
+/// A filter time axis: 5 s around the brews, at least 45 s wide (grown on
+/// both sides), so the grid lines fall inside, as on the espresso charts.
+fn filter_range(secs: &[f64]) -> (f64, f64) {
+    let lo = secs.iter().cloned().fold(f64::MAX, f64::min) - 5.0;
+    let hi = secs.iter().cloned().fold(f64::MIN, f64::max) + 5.0;
+    let grow = (45.0 - (hi - lo)).max(0.0) / 2.0;
+    ((lo - grow).max(0.0), hi + grow)
 }
 
-impl MaxSpan for (f64, f64) {
-    fn max_span(self, span: f64) -> Self {
-        if self.1 - self.0 < span { (self.0, self.0 + span) } else { self }
-    }
+/// Lines every quarter, half or whole minute: about three of them.
+fn filter_step(lo: f64, hi: f64) -> f64 {
+    [15.0, 30.0, 60.0, 120.0, 300.0].into_iter().find(|s| (hi - lo) / s <= 4.0).unwrap_or(300.0)
 }
 
 fn fmt_time(v: Option<f64>) -> String {
