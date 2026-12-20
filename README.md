@@ -1,12 +1,25 @@
 # pull-web
 
-Server and web frontend for PULL: the hub API (unchanged contract from
-`pull-hub/docs/hub-api.md`), a JSON API for the phone, and the web pages,
-in one Rust binary on SQLite. Design and decisions: [docs/](docs/README.md);
-web design guide: [design/](design/README.md).
+Server and web frontend for PULL: the hub API (the contract from
+`pull-hub/docs/hub-api.md`, see [Curves](#curves) for the one difference), a
+JSON API for the phone, and the web pages, in one Rust binary on SQLite.
+Design and decisions: [docs/](docs/README.md); web design guide:
+[design/](design/README.md).
 
-The hub still talks to PocketBase. pull-web runs next to it until it's in a
-good state.
+The hubs talk to pull-web: it replaced the PocketBase backend. The kitchen
+hub uses the test instance (8091), the dev board staging (8092). The old
+PocketBase container (`pull-pb`, port 8090) is still up, but no hub points
+at it and it holds no data.
+
+### Curves
+
+pull-web keeps a weight curve whenever the body has one, where PocketBase
+ignored the whole curve over one bad sample. Samples out of range, past the
+stop or malformed are dropped, the rest sorted, a long curve thinned, and a
+`samples_total` below the count replaced by the count; the log says what was
+repaired. `samples_ignored` is `true` only when no curve is left (not an
+array, or under 2 usable samples). The hub only reads that flag, so nothing
+changes for it. Same for shots, hub runs and the phone's filter brews.
 
 ## Layout
 
@@ -54,7 +67,7 @@ proxy, leave it off and set `--public-url https://<your host>` (or
 
 Other commands (`pull-server --help`):
 
-| Command | Like PocketBase's |
+| Command | Was in PocketBase |
 |---|---|
 | `hub-add <name> [tz_offset_s] [tz]` | `pocketbase hub-add` (same output line) |
 | `hub-tz <name> <rule>` | `pocketbase hub-tz` |
@@ -94,7 +107,8 @@ restart both services.
 
 To point a hub at it: on the hub's setup page set Server to
 `http://<host>:8091` and a token from the Hubs page (or `hub-add`). Let the
-hub's offline queue drain first; ids from PocketBase mean nothing here.
+hub's offline queue drain first; ids from PocketBase mean nothing here (only
+matters when moving a hub that still talks to PocketBase).
 
 ## Status (2026-11-26)
 
@@ -102,7 +116,8 @@ Built:
 - Hub API, all routes, with the `source` + `ended` fields accepted next to
   `stopped_by`, and `PUT /hub/pick` for the next hub release. 21 contract
   tests, driven by `pull-core`, covering every case of pull-hub's Python suite
-  (docs/architecture.md has the mapping).
+  (docs/architecture.md has the mapping); curves differ on purpose since
+  2026-12-20 (see [Curves](#curves)).
 - Web, with icon navigation (a floating pill on phones that hides while
   scrolling down) and its own dropdowns (a searchable list; a sheet on
   phones; the native select stays as the no-script fallback):
