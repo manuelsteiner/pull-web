@@ -308,6 +308,9 @@ pub fn bean_json(b: &Bean) -> Value {
         }
         _ => Value::Null,
     };
+    let last_brew = b.last_brew().map(|l| {
+        json!({ "id": l.id, "at": l.at, "method": l.method, "brewer": l.brewer, "dose_dg": l.dose_dg, "water_dg": l.water_dg, "grind": l.grind })
+    });
     let mut v = json!({
         // `origin` is the line to show (the bag's own, else country and
         // process); `origin_own` the bag's own, "" when it follows.
@@ -332,6 +335,9 @@ pub fn bean_json(b: &Bean) -> Value {
         "last_grind": b.last_grind,
         // Same as `last_shot_ds` in /hub/state (one query: BEAN_SELECT).
         "last_shot_ds": b.last_shot_ds,
+        // The latest filter brew, for the bean page's filter figures; null
+        // without one. `brewer` is its name (null without one).
+        "last_brew": last_brew,
         "cover": img(&b.cover_id, &b.cover_sha), "cutout": img(&b.cutout_id, &b.cutout_sha),
     });
     // What's left: `left_text` is the line the screens show; the counts

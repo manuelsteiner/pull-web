@@ -83,10 +83,31 @@ pub struct Bean {
     pub last_grind: Option<String>,
     /// Duration of the bag's latest shot (any source, not deleted), 0.1 s.
     pub last_shot_ds: Option<i64>,
+    /// The latest filter brew, as JSON ([`Bean::last_brew`] reads it).
+    pub last_brew_json: Option<String>,
     /// The window it uses: its own, else its level's from Settings; None
     /// without either. Filled after loading.
     #[sqlx(skip)]
     pub rest_window: Option<pull_domain::roast::RestWindow>,
+}
+
+/// A bag's latest filter brew: what it was brewed with, for its page.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct LastBrew {
+    pub id: String,
+    pub at: i64,
+    pub method: String,
+    /// The brewer's name; None without a brewer (or a deleted one).
+    pub brewer: Option<String>,
+    pub dose_dg: Option<i64>,
+    pub water_dg: Option<i64>,
+    pub grind: String,
+}
+
+impl Bean {
+    pub fn last_brew(&self) -> Option<LastBrew> {
+        self.last_brew_json.as_deref().and_then(|j| serde_json::from_str(j).ok())
+    }
 }
 
 impl BeanRow {
@@ -232,7 +253,12 @@ SELECT b.*, r.name AS roaster_name,
   (SELECT s.grind FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.grind != '' AND s.method = 'espresso'
      ORDER BY COALESCE(s.started_at, s.created_at) DESC LIMIT 1) AS last_grind,
   (SELECT s.duration_ds FROM brews s WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method = 'espresso'
-     ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS last_shot_ds
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS last_shot_ds,
+  (SELECT json_object('id', s.id, 'at', COALESCE(s.started_at, s.created_at), 'method', s.method, 'brewer', w.name,
+            'dose_dg', s.dose_dg, 'water_dg', s.water_dg, 'grind', s.grind)
+     FROM brews s LEFT JOIN brewers w ON w.id = s.brewer_id
+     WHERE s.bean_id = b.id AND s.deleted_at IS NULL AND s.method != 'espresso'
+     ORDER BY COALESCE(s.started_at, s.created_at) DESC, s.created_at DESC LIMIT 1) AS last_brew_json
 FROM beans b LEFT JOIN roasters r ON r.id = b.roaster_id";
 
 fn check_date(d: &str) -> Result<()> {

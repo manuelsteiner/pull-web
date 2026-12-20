@@ -109,6 +109,8 @@ async fn a_filter_brew_stays_out_of_the_espresso_surfaces() {
     }
     assert_eq!(after_bean["brews"], 1);
     assert!(after_bean["last_brewed_at"].as_i64().is_some());
+    assert_eq!(before_bean["last_brew"], Value::Null);
+    assert_eq!((after_bean["last_brew"]["id"].clone(), after_bean["last_brew"]["brewer"].clone()), (json!(brew), json!("Origami")));
     let (_, stats) = call(&app, "GET", "/api/v1/stats", t, None).await;
     assert_eq!(stats["summary"]["shots"], 1);
     assert_eq!(stats["filter"]["summary"]["brews"], 1);

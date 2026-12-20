@@ -36,7 +36,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
-pub use beans::{Bean, BeanInput, BeanRow, Roaster};
+pub use beans::{Bean, BeanInput, BeanRow, LastBrew, Roaster};
 pub use brews::{Brew, BrewDefaults, BrewEdit, BrewMode, BrewQuery, Created, NewBrew, NewFilterBrew, ShotQuery};
 pub use devices::{Device, DeviceKind, Hub};
 pub use equipment::{Brewer, Recipe, RecipeInput};

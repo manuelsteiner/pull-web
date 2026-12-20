@@ -313,6 +313,15 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let origin_line = r.origin_line();
     let details: Vec<(&'static str, String)> = r.details().into_iter().map(|(l, v)| (l, v.to_owned())).collect();
     let roast_type = r.roasting_type.as_deref().and_then(pull_domain::bean::roasting_type_label);
+    // The figures: espresso (the bag's dose and target, the last shot's
+    // grind) when it's pulled or meant for it; filter (the last brew) when
+    // it's brewed.
+    let show_espresso = b.shots > 0 || matches!(r.roasting_type.as_deref(), None | Some("espresso") | Some("omni"));
+    let last_brew = b.last_brew();
+    let filter_head: String = last_brew
+        .as_ref()
+        .map(|l| [l.brewer.clone().unwrap_or_default(), crate::dates::Dated::on(&tz, l.at).text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "))
+        .unwrap_or_default();
     let status_tag = if r.archived_at.is_some() { "Finished" } else if b.shots + b.brews == 0 { "New bag" } else { "" };
     let hero_tag = [status_tag, if r.decaffeinated { "Decaf" } else { "" }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
     Ok(view! {
@@ -408,11 +417,26 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 for f in &flavours { <li>(f)</li> }
                             </ul>
                         }
-                        <div class="figures">
-                            <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
-                            <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
-                            <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
-                        </div>
+                        if show_espresso {
+                            <div class="fig-group">
+                                <div class="fig-head"><b>"Espresso"</b></div>
+                                <div class="figures">
+                                    <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
+                                </div>
+                            </div>
+                        }
+                        if let Some(l) = &last_brew {
+                            <div class="fig-group">
+                                <div class="fig-head"><b>"Filter"</b> if !filter_head.is_empty() { <span>"· " (&filter_head)</span> }</div>
+                                <div class="figures">
+                                    <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(l.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Water"</span><span class="num-unit mid"><span class="n">(l.water_dg.map(crate::app::brews::brew_id::grams).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(if l.grind.trim().is_empty() { "–".to_owned() } else { l.grind.trim().to_owned() })</span></span></div>
+                                </div>
+                            </div>
+                        }
                         <div class="rows">
                             if let Some(rd) = &roasted { <div class="r"><span class="l">"Roasted"</span><span>crate::dates::when(d: rd.clone())</span></div> } else { <div class="r"><span class="l">"Roasted"</span><span class="secondary">"Unknown"</span></div> }
                             if let Some(l) = &level_label { <div class="r"><span class="l">"Roast"</span><span>(l)</span></div> }
