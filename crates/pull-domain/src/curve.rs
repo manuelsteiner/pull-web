@@ -19,6 +19,9 @@ pub const ALGO: i64 = 3;
 
 const W_MIN: i64 = -1000; // −100.0 g
 const W_MAX: i64 = 20000; // 2000.0 g
+/// A filter brew's scale reads below zero while the brewer is lifted off
+/// (to swirl): minus the brewer and its water.
+const W_MIN_BREW: i64 = -20000; // −2000.0 g
 const T_MAX: i64 = 6000; // 600.0 s
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,16 +35,16 @@ pub struct Curve {
 /// `samples` and `samples_total` from a body. `Ok(None)`: no `samples` key.
 /// `Err(reason)`: present but unusable, so the curve is ignored.
 pub fn parse(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -> Result<Option<Curve>, String> {
-    parse_up_to(samples, total, duration_ds, MAX_SAMPLES, T_MAX)
+    parse_up_to(samples, total, duration_ds, MAX_SAMPLES, T_MAX, W_MIN)
 }
 
 /// A filter brew's curve: up to [`crate::brew::MAX_SAMPLES`] samples (10
 /// minutes at 10 Hz) over at most an hour.
 pub fn parse_brew(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64) -> Result<Option<Curve>, String> {
-    parse_up_to(samples, total, duration_ds, crate::brew::MAX_SAMPLES, 36000)
+    parse_up_to(samples, total, duration_ds, crate::brew::MAX_SAMPLES, 36000, W_MIN_BREW)
 }
 
-fn parse_up_to(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64, max_samples: usize, t_cap: i64) -> Result<Option<Curve>, String> {
+fn parse_up_to(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64, max_samples: usize, t_cap: i64, w_min: i64) -> Result<Option<Curve>, String> {
     let Some(v) = samples else { return Ok(None) };
     let arr = v.as_array().ok_or("samples is not an array")?;
     if arr.len() < 2 {
@@ -66,8 +69,8 @@ fn parse_up_to(samples: Option<&Value>, total: Option<&Value>, duration_ds: i64,
         if t < last_t {
             return Err(format!("sample {i}: t goes back ({t} after {last_t})"));
         }
-        if !(W_MIN..=W_MAX).contains(&w) {
-            return Err(format!("sample {i}: w {w} outside {W_MIN}..={W_MAX}"));
+        if !(w_min..=W_MAX).contains(&w) {
+            return Err(format!("sample {i}: w {w} outside {w_min}..={W_MAX}"));
         }
         last_t = t;
         out.push((t, w));
@@ -158,6 +161,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_brew_curve_may_read_below_zero_while_the_brewer_is_lifted() {
+        let v = serde_json::json!([[0, 0], [10, 500], [20, -1147], [30, 510]]);
+        assert_eq!(parse_brew(Some(&v), None, 30).unwrap().unwrap().samples[2], (20, -1147));
+        assert!(parse(Some(&v), None, 30).is_err(), "a shot keeps its range");
+        assert!(parse_brew(Some(&serde_json::json!([[0, 0], [1, -20001]])), None, 1).is_err());
+    }
 
     /// 3 s of nothing, then 2 g/s until 30 s, sampled at 10 Hz.
     fn shot() -> Vec<(i64, i64)> {

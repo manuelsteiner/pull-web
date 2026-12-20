@@ -162,7 +162,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
               <div class="col-b">
                 if let Some(c) = &curve {
                     <section class="card curves">
-                        curve_chart(title: "Water poured", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, *w as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone(), bands: bands.clone())
+                        curve_chart(title: "Water poured", unit: "g", pts: pts.iter().map(|(t, w)| (*t as f64 / 10.0, (*w).max(0) as f64 / 10.0)).collect(), x_max: x_max, markers: markers.clone(), tips: w_tips.clone(), bands: bands.clone())
                         if pour_rate.len() >= 2 {
                             curve_chart(title: "Pour rate", unit: "g/s", pts: pour_rate.iter().map(|(t, f)| (*t as f64 / 10.0, *f)).collect(), x_max: x_max, markers: stop.clone(), tips: r_tips.clone(), bands: bands.clone())
                         }
