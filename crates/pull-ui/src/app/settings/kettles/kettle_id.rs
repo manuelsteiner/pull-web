@@ -100,7 +100,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <section class="card machine-now" data-kettle-live=(format!("{}/status", here(&id)))>
                     <div class="section-head">
                         <h2>icon(name: "kettle") "On the kettle"</h2>
-                        <a class="pill small" href=(here(&id))>icon(name: "refresh") "Read again"</a>
+                        <form method="post" action=(format!("{}/refresh", here(&id)))><button class="pill small" type="submit">icon(name: "refresh") "Read again"</button></form>
                     </div>
                     if offline {
                         <p class="calm" data-k="offline">"The " (&k.name) " doesn't answer at " (&k.address) ". Is it plugged in and on the Wi-Fi?"</p>
@@ -264,6 +264,18 @@ pub async fn live_status(cx: &Cx, Json(_q): Json<serde_json::Value>) -> Result<J
         "state": s.state, "label": s.state.label(), "dot": dot(s.state),
         "temp": deg(s.temp_c), "target": deg(s.target_c),
     })))
+}
+
+/// Read again: a fresh read, with a banner like the Micra's.
+#[route(POST "./refresh")]
+pub async fn read_again(cx: &Cx) -> Result<SeeOther> {
+    guard(cx).await?;
+    let id = kettle_id(cx)?.clone();
+    Ok(match pull(cx).kettle_status(&id).await {
+        Ok(s) if s.state == pull_service::KettleState::Offline => back(&here(&id), "error", "The kettle doesn't answer"),
+        Ok(_) => back(&here(&id), "saved", "Read from the kettle"),
+        Err(e) => back(&here(&id), "error", &user_error(e)?),
+    })
 }
 
 #[derive(Deserialize)]
