@@ -18,6 +18,9 @@ pub const HUB_H: u32 = 112;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 /// Largest decoded image, to keep memory bounded.
 const MAX_PIXELS: u64 = 40_000_000;
+/// A cutout's bag should be at least this many pixels on its long side to
+/// stay sharp on the bean pages (the app's own cutouts are 400 px tall).
+pub const CUTOUT_MIN: u32 = 400;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
@@ -41,6 +44,9 @@ pub struct Checked {
     pub width: u32,
     pub height: u32,
     pub transparent: bool,
+    /// A cutout whose bag is smaller than [`CUTOUT_MIN`] on its long side:
+    /// kept as it came, since cropping it would only show it blown up.
+    pub small: bool,
 }
 
 /// Variants derived from an original, cached on disk.
@@ -119,6 +125,47 @@ fn encode(img: &DynamicImage, png: bool) -> Vec<u8> {
     out.into_inner()
 }
 
+/// The box around a cutout's visible pixels (alpha above 8), or None when
+/// nothing is visible.
+fn visible_box(img: &DynamicImage) -> Option<(u32, u32, u32, u32)> {
+    let rgba = img.to_rgba8();
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in rgba.enumerate_pixels() {
+        if p.0[3] > 8 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    (x0 <= x1).then(|| (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+}
+
+/// A cutout with its empty margins cropped off, leaving 1% around the bag,
+/// so a shop image with a wide transparent frame fills the slot like the
+/// others. Nothing is scaled. None when the margins are already narrow
+/// (the image stays byte for byte) or nothing is visible. The second value
+/// says the bag is under [`CUTOUT_MIN`] on its long side; such an image is
+/// never cropped.
+pub fn trim_cutout(img: &DynamicImage) -> (Option<DynamicImage>, bool) {
+    let (w, h) = img.dimensions();
+    let Some((x, y, bw, bh)) = visible_box(img) else {
+        return (None, false);
+    };
+    if bw.max(bh) < CUTOUT_MIN {
+        return (None, true);
+    }
+    let pad = (bw.max(bh) / 100).max(2);
+    let (x0, y0) = (x.saturating_sub(pad), y.saturating_sub(pad));
+    let (x1, y1) = ((x + bw + pad).min(w), (y + bh + pad).min(h));
+    let (cw, ch) = (x1 - x0, y1 - y0);
+    // Less than 3% off each side: not worth re-encoding.
+    if cw * 100 >= w * 94 && ch * 100 >= h * 94 {
+        return (None, false);
+    }
+    (Some(img.crop_imm(x0, y0, cw, ch)), false)
+}
+
 /// Fit inside `w` x `h`, never upscaling.
 pub fn fit(img: &DynamicImage, w: u32, h: u32) -> DynamicImage {
     let (iw, ih) = img.dimensions();
@@ -150,7 +197,21 @@ impl Files {
         if cutout && format == ImageFormat::Jpeg {
             return Err(MediaError::CutoutFormat);
         }
-        let img = decode(data, format)?;
+        let mut img = decode(data, format)?;
+        let mut mime = mime;
+        let mut small = false;
+        let trimmed;
+        let mut data = data;
+        if cutout && has_transparency(&img) {
+            let (t, s) = trim_cutout(&img);
+            small = s;
+            if let Some(t) = t {
+                trimmed = encode(&t, true);
+                data = &trimmed;
+                mime = "image/png";
+                img = t;
+            }
+        }
         let sha = hex::encode(Sha256::digest(data));
         let path = self.original_path(&sha);
         if !path.exists() {
@@ -160,7 +221,7 @@ impl Files {
             fs::rename(&tmp, &path)?;
         }
         let (width, height) = img.dimensions();
-        Ok(Checked { sha256: sha, mime, width, height, transparent: has_transparency(&img) })
+        Ok(Checked { sha256: sha, mime, width, height, transparent: has_transparency(&img), small })
     }
 
     /// The original bytes.
@@ -241,5 +302,51 @@ mod tests {
         let jpeg = encode(&DynamicImage::ImageRgb8(image::RgbImage::new(10, 10)), false);
         assert!(f.store(&jpeg, false).is_ok());
         assert!(matches!(f.store(&jpeg, true), Err(MediaError::CutoutFormat)));
+    }
+
+    /// A bag of `bw` x `bh` at (x, y) on a transparent `w` x `h` canvas.
+    fn framed(w: u32, h: u32, x: u32, y: u32, bw: u32, bh: u32) -> Vec<u8> {
+        let mut img = image::RgbaImage::new(w, h);
+        for py in y..y + bh {
+            for px in x..x + bw {
+                img.put_pixel(px, py, image::Rgba([60, 50, 40, 255]));
+            }
+        }
+        encode(&DynamicImage::ImageRgba8(img), true)
+    }
+
+    #[test]
+    fn a_cutout_loses_its_empty_frame() {
+        let f = tmp();
+        // The Hallstatt case: a 460 x 720 bag in a 1200 x 900 frame.
+        let c = f.store(&framed(1200, 900, 370, 90, 460, 720), true).unwrap();
+        assert_eq!((c.width, c.height), (460 + 14, 720 + 14)); // 7 px (1%) around
+        assert!(!c.small);
+        let stored = f.original(&c.sha256).unwrap();
+        assert_eq!(visible_box(&image::load_from_memory(&stored).unwrap()), Some((7, 7, 460, 720)));
+    }
+
+    #[test]
+    fn a_tight_cutout_stays_byte_for_byte() {
+        let f = tmp();
+        let data = framed(260, 400, 4, 0, 252, 400);
+        let c = f.store(&data, true).unwrap();
+        assert_eq!(c.sha256, hex::encode(Sha256::digest(&data)));
+        assert_eq!((c.width, c.height), (260, 400));
+    }
+
+    #[test]
+    fn a_small_bag_is_kept_and_flagged() {
+        let f = tmp();
+        let c = f.store(&framed(1200, 900, 500, 300, 150, 250), true).unwrap();
+        assert_eq!((c.width, c.height), (1200, 900));
+        assert!(c.small);
+    }
+
+    #[test]
+    fn photos_are_never_cropped() {
+        let f = tmp();
+        let c = f.store(&framed(1200, 900, 370, 90, 460, 720), false).unwrap();
+        assert_eq!((c.width, c.height), (1200, 900));
     }
 }

@@ -446,7 +446,9 @@ GET    /files/{image_id}?v=…&w=400|800|1600&fit=cover|contain   bytes; immutab
 `415` for anything but JPEG, PNG, WebP; `413` over 10 MB; `409` past 10
 photos. A cutout without any transparent pixel is accepted with a
 `"warning": "no_transparency"` in the response (the hub would show a
-rectangle).
+rectangle). A cutout's empty transparent margins are cropped off on upload
+(1% left around the bag, nothing scaled), unless the bag is under 400 px on
+its long side; then it's kept as sent and the web form says it's small.
 
 ### Roasters, grinders
 

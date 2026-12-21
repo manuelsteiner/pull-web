@@ -874,6 +874,7 @@ async fn upload(cx: &Cx, mut mp: Multipart, cutout: bool) -> Result<SeeOther> {
     let here = edit_path(&id);
     let mut n = 0;
     let mut errors = Vec::new();
+    let mut small = false;
     while let Some(field) = mp.next_field().await? {
         if field.name() != Some("file") {
             continue;
@@ -883,8 +884,11 @@ async fn upload(cx: &Cx, mut mp: Multipart, cutout: bool) -> Result<SeeOther> {
         if data.is_empty() {
             continue;
         }
-        match pull(cx).add_image(&id, data.to_vec(), cutout).await {
-            Ok(_) => n += 1,
+        match pull(cx).add_image_noted(&id, data.to_vec(), cutout).await {
+            Ok((_, s)) => {
+                n += 1;
+                small |= s;
+            }
             Err(e) => errors.push(format!("{name}: {}", user_error(e)?)),
         }
         if cutout {
@@ -896,6 +900,7 @@ async fn upload(cx: &Cx, mut mp: Multipart, cutout: bool) -> Result<SeeOther> {
     }
     Ok(match (cutout, n) {
         (_, 0) => see_other(here),
+        (true, _) if small => back(&here, "saved", "Cutout saved. The bag in it is small, so it may look soft: a bigger image would be sharper."),
         (true, _) => back(&here, "saved", "Cutout saved"),
         (false, 1) => back(&here, "saved", "Photo added"),
         (false, n) => back(&here, "saved", &format!("{n} photos added")),

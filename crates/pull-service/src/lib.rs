@@ -550,6 +550,13 @@ impl Pull {
 
     /// Store an upload as a photo or as the hub cutout.
     pub async fn add_image(&self, bean: &str, data: Vec<u8>, cutout: bool) -> Result<Image> {
+        Ok(self.add_image_noted(bean, data, cutout).await?.0)
+    }
+
+    /// As [`Pull::add_image`]; the flag says the cutout's bag is small
+    /// (under `pull_media::CUTOUT_MIN` px), so it was kept uncropped and a
+    /// bigger image would look sharper.
+    pub async fn add_image_noted(&self, bean: &str, data: Vec<u8>, cutout: bool) -> Result<(Image, bool)> {
         let files = self.0.files.clone();
         let checked = tokio::task::spawn_blocking(move || files.store(&data, cutout)).await.map_err(|e| Error::Internal(e.to_string()))??;
         let (img, old) = self
@@ -581,16 +588,16 @@ impl Pull {
             let _ = files.variant(&sha, Variant::Thumb, cutout);
         });
         self.emit(Event::BeanChanged(bean.to_owned()));
-        Ok(img)
+        Ok((img, checked.small))
     }
 
     /// Download an image (http(s), public addresses only, 10 MB) and store it.
-    pub async fn add_image_from_url(&self, bean: &str, url: &str, cutout: bool) -> Result<Image> {
+    pub async fn add_image_from_url(&self, bean: &str, url: &str, cutout: bool) -> Result<(Image, bool)> {
         if !self.0.store.bean_exists(bean).await? {
             return Err(Error::NotFound);
         }
         let (data, _) = fetch::get(url, pull_media::MAX_BYTES).await?;
-        self.add_image(bean, data, cutout).await
+        self.add_image_noted(bean, data, cutout).await
     }
 
     pub async fn delete_image(&self, id: &str) -> Result<()> {
