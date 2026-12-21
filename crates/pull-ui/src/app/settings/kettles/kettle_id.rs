@@ -207,8 +207,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="r"><span class="l">"Type"</span><span>(kind_label)</span></div>
                     if smart { <div class="r"><span class="l">"Address"</span><span>(&k.address)</span></div> }
                     <div class="r"><span class="l">"Brews"</span><span>(k.brews.to_string())</span></div>
-                    <div class="r"><span class="l">"New brews"</span><span>(if k.default_for_new { "Start with this kettle" } else { "–" })</span></div>
-                    if k.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: offered for no new brews"</span></div> }
+                    <div class="r"><span class="l">"Default"</span><span>(if k.default_for_new { "Yes, for new brews" } else { "No" })</span></div>
+                    if k.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: not offered for new brews"</span></div> }
                 </div>
                 if !k.note.is_empty() { <p class="note">(&k.note)</p> }
                 <div class="button-row">
@@ -224,7 +224,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <form method="post" action=(format!("{HERE}/default"))>
                             <input type="hidden" name="id" value=(&k.id)>
                             if k.default_for_new {
-                                <button class="pill small" type="submit" name="default" value="0">icon(name: "close") "Not the default"</button>
+                                <button class="pill small" type="submit" name="default" value="0">icon(name: "close") "Remove as default"</button>
                             } else {
                                 <button class="pill small" type="submit" name="default" value="1">icon(name: "check") "Make default"</button>
                             }

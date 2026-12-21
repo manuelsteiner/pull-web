@@ -344,7 +344,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 <div class="r"><span class="l">"Serial"</span><span>(if m.serial.is_empty() { m.lm_serial.clone().unwrap_or_else(|| "–".into()) } else { m.serial.clone() })</span></div>
                 <div class="r"><span class="l">"Hubs"</span><span>(if hubs.is_empty() { "None".to_owned() } else { hubs.join(", ") })</span></div>
                 <div class="r"><span class="l">"Shots"</span><span>(m.shots)</span></div>
-                if m.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: offered for no new shots"</span></div> }
+                if m.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: not offered for new shots"</span></div> }
                 </div>
                 if !m.note.is_empty() { <p class="note">(&m.note)</p> }
                 <div class="button-row">
