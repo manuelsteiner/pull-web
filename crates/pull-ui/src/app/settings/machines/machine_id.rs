@@ -15,7 +15,11 @@ use crate::{
     ui::{ask, back, ble_token_input, guard, icon, notices, password_input, pull, seen, user_error},
 };
 
+pub mod ble_token;
 pub mod edit;
+pub mod intervals;
+pub mod login;
+pub mod wake_up;
 
 module_param!(pub machine_id: String else bad_request);
 
@@ -333,7 +337,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </fieldset>
                         </form>
                     }
-                    if let Some(w) = &wake {
+                    if wake.is_some() {
                         <div class="wake">
                             <span class="label">"Wake-up times"</span>
                             if wakes.is_empty() { <p class="secondary">"None. The machine wakes when you switch it on."</p> }
@@ -351,25 +355,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 }
                             </ul>
                             if !offline {
-                                <details class="add">
-                                    <summary class="pill small">icon(name: "plus") "Add a wake-up time"</summary>
-                                    <form class="form" method="post" action=(format!("{}/wake-add", here(&id)))>
-                                        <div class="field-row two">
-                                            <div class="field"><label for="w-on">"On at"</label><input id="w-on" name="on" type="time" required="" value="07:00"></div>
-                                            <div class="field"><label for="w-off">"Off at"</label><input id="w-off" name="off" type="time" required="" value="09:00"></div>
-                                        </div>
-                                        <fieldset class="days">
-                                            <legend class="label">"Days"</legend>
-                                            for (d, short) in [("Monday", "Mon"), ("Tuesday", "Tue"), ("Wednesday", "Wed"), ("Thursday", "Thu"), ("Friday", "Fri"), ("Saturday", "Sat"), ("Sunday", "Sun")] {
-                                                <label><input type="checkbox" name=(d) value="1" checked=(!matches!(d, "Saturday" | "Sunday"))><span>(short)</span></label>
-                                            }
-                                        </fieldset>
-                                        if w["steam_supported"] == true {
-                                            <label class="check"><input type="checkbox" name="steam" value="true"><span>"Steam boiler on too"</span></label>
-                                        }
-                                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add"</button></div>
-                                    </form>
-                                </details>
+                                <a class="pill small" href=(format!("{}/wake-up", here(&id)))>icon(name: "plus") "Add a wake-up time"</a>
                             }
                         </div>
                     }
@@ -477,30 +463,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Log"</button></div>
                     </form>
                 </details>
-                <details class="add">
-                    <summary class="pill small">icon(name: "settings") "Intervals"</summary>
-                    <form class="form" method="post" action=(format!("{}/care-settings", here(&id)))>
-                        <div class="field">
-                            <label for="care-unit">"Count in"</label>
-                            <select id="care-unit" name="unit">
-                                <option value="shots" selected=(unit == "shots")>"Shots"</option>
-                                <option value="days" selected=(unit == "days")>"Days"</option>
-                            </select>
-                        </div>
-                        <div class="field-row two">
-                            <div class="field">
-                                <label for="care-bf">"Backflush every"</label>
-                                <input id="care-bf" class="num-short" name="backflush_every" inputmode="numeric" value=(m.backflush_every.map(|v| v.to_string()).unwrap_or_default())>
-                            </div>
-                            <div class="field">
-                                <label for="care-dt">"Detergent every"</label>
-                                <input id="care-dt" class="num-short" name="detergent_every" inputmode="numeric" value=(m.detergent_every.map(|v| v.to_string()).unwrap_or_default())>
-                            </div>
-                        </div>
-                        <span class="help">"Home defaults: 20 and 60 shots, or 7 and 21 days. Switching the unit with the numbers unchanged takes that unit's defaults. Empty: not tracked."</span>
-                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                    </form>
-                </details>
+                <a class="pill small" href=(format!("{}/intervals", here(&id)))>icon(name: "settings") "Intervals"</a>
                 </div>
             </section>
 
@@ -522,16 +485,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </form>
                     }
                     <div class="button-row lm-row">
-                        <details class="add">
-                            <summary class="pill small">icon(name: "edit") "Change login"</summary>
-                            <form class="form" method="post" action=(format!("{}/lm-login", here(&id))) autocomplete="off">
-                                <div class="field-row two">
-                                    <div class="field"><label for="lm-user2">"La Marzocco email"</label><input id="lm-user2" name="username" type="email" required="" value=(m.lm_username.clone().unwrap_or_default()) spellcheck="false"></div>
-                                    <div class="field"><label for="lm-pass2">"Password"</label>password_input(id: "lm-pass2", name: "password", autocomplete: "new-password", min: None)</div>
-                                </div>
-                                <div class="actions"><button class="pill main" type="submit">icon(name: "link") "Connect"</button></div>
-                            </form>
-                        </details>
+                        <a class="pill small" href=(format!("{}/login", here(&id)))>icon(name: "edit") "Change login"</a>
                         <form method="post" action=(format!("{}/lm-remove", here(&id)))>
                             ask(q: "Remove the La Marzocco login?", detail: "The hub and the app can't change machine settings through the cloud until it's added again.", ok: "Remove login", kind: "danger")
                             <button class="pill small danger" type="submit">icon(name: "trash") "Remove login"</button>
@@ -546,17 +500,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <p class="secondary">"The hub and the PULL app use it to talk to the machine over Bluetooth. Get it with Apollo 2's lmtoken; it only changes when the machine is paired again."</p>
                 <div class="button-row">
-                <details class="add" open=(!has_token)>
-                    <summary class="pill small">icon(name: if has_token { "edit" } else { "plus" }) (if has_token { "Replace token" } else { "Add token" })</summary>
-                    <form class="form" method="post" action=(format!("{}/token", here(&id)))>
-                        <div class="field">
-                            <label for="ble_token">(if has_token { "New token" } else { "Token" })</label>
-                            ble_token_input(id: "ble_token", required: true)
-                            <span class="help">"Paste the 64 characters. It isn't shown again; the hub picks it up within seconds."</span>
-                        </div>
-                        <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save token"</button></div>
-                    </form>
-                </details>
+                <a class="pill small" href=(format!("{}/ble-token", here(&id)))>icon(name: if has_token { "edit" } else { "plus" }) (if has_token { "Replace token" } else { "Add token" })</a>
                 if has_token {
                     <form method="post" action=(format!("{}/clear-token", here(&id)))>
                         ask(q: "Remove the BLE token?", detail: "The hub and the app can't talk to the machine until it's added again.", ok: "Remove token", kind: "danger")
@@ -647,7 +591,7 @@ pub async fn lm_login(cx: &Cx, Form(f): Form<LmLoginForm>) -> Result<SeeOther> {
     let id = machine_id(cx)?.clone();
     let p = pull(cx);
     Ok(match p.set_lm_login(&id, Some((&f.username, &f.password))).await {
-        Err(e) => back(&here(&id), "error", &user_error(e)?),
+        Err(e) => back(&format!("{}/login", here(&id)), "error", &user_error(e)?),
         Ok(None) => back(&here(&id), "saved", "Connected to La Marzocco"),
         // Kept: the login is stored and read again every few minutes.
         Ok(Some(why)) => back(&here(&id), "error", &format!("Login saved, but reading the machine failed: {}", why.message())),
@@ -914,7 +858,7 @@ pub async fn care_settings(cx: &Cx, Form(f): Form<CareSettingsForm>) -> Result<S
     };
     let (mut bf, mut dt) = match (num(&f.backflush_every), num(&f.detergent_every)) {
         (Ok(a), Ok(b)) => (a, b),
-        (Err(e), _) | (_, Err(e)) => return Ok(back(&here(&id), "error", &e)),
+        (Err(e), _) | (_, Err(e)) => return Ok(back(&format!("{}/intervals", here(&id)), "error", &e)),
     };
     // A new unit with the old numbers untouched: that unit's defaults.
     if f.unit != m.care_unit && bf == m.backflush_every && dt == m.detergent_every {
@@ -924,7 +868,7 @@ pub async fn care_settings(cx: &Cx, Form(f): Form<CareSettingsForm>) -> Result<S
     }
     Ok(match p.set_care_settings(&id, &f.unit, bf, dt).await {
         Ok(()) => back(&here(&id), "saved", "Intervals saved"),
-        Err(e) => back(&here(&id), "error", &user_error(e)?),
+        Err(e) => back(&format!("{}/intervals", here(&id)), "error", &user_error(e)?),
     })
 }
 
@@ -978,12 +922,12 @@ pub async fn add_wake(cx: &Cx, Form(f): Form<WakeForm>) -> Result<SeeOther> {
         .map(|(d, _)| d.to_owned())
         .collect();
     let (Some(on), Some(off)) = (minutes(&f.on), minutes(&f.off)) else {
-        return Ok(back(&here(&id), "error", "Enter both times."));
+        return Ok(back(&format!("{}/wake-up", here(&id)), "error", "Enter both times."));
     };
     let w = pull_service::WakeUp { on_minute: on, off_minute: off, steam: f.steam == "true", days };
     Ok(match pull(cx).add_wake_up(&id, &w).await {
         Ok(_) => back(&here(&id), "saved", "Wake-up time added"),
-        Err(e) => back(&here(&id), "error", &e.message()),
+        Err(e) => back(&format!("{}/wake-up", here(&id)), "error", &e.message()),
     })
 }
 
@@ -1016,7 +960,7 @@ pub async fn set_token(cx: &Cx, Form(f): Form<TokenForm>) -> Result<SeeOther> {
     let input = pull_service::MachineInput { ble_token: Some(Some(f.ble_token)), ..Default::default() };
     match pull(cx).update_machine(&id, &input).await {
         Ok(_) => Ok(back(&here(&id), "saved", "Token saved")),
-        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
+        Err(e) => Ok(back(&format!("{}/ble-token", here(&id)), "error", &user_error(e)?)),
     }
 }
 

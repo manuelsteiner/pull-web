@@ -162,12 +162,13 @@ Details and CSS in [../design/](../design/README.md). The short version:
   shows only while nothing uses the item. Devices do the same for their
   forms: New hub, New machine and New kettle are pages, and a machine's or
   kettle's Edit opens `…/{id}/edit` in the slot ("‹ Micra", Save and
-  Cancel). A default grinder or kettle shows a small star after its name
+  Cancel), as do a machine's La Marzocco login, care intervals, wake-up
+  times and BLE token. Settings get a page; logging something (care) is
+  a sheet. A default grinder or kettle shows a small star after its name
   (`ui::default_mark`). Two-column sub-pages (machine, hub, firmware) keep two
   columns in the slot from 1280 px, one below. The phone drills down as
   before.
-- Sheets: small, focused tasks inside a card (log care, a wake-up time,
-  a token) open in one component (pull.js `Sheet`), a
+- Sheets: small, focused tasks inside a card (log care, a key) open in one component (pull.js `Sheet`), a
   centred modal from 600 px and a bottom sheet on the phone, closed by
   Esc, the backdrop, a swipe down or the back gesture. A `<details
   class="add">` (or `data-sheet="Title"`) opens its form in it and unfolds

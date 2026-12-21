@@ -69,11 +69,11 @@ async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let cur = section_of(path);
     // A page that is its section (Firmware) needs no "Firmware ›" above its title.
     let label = cur.filter(|_| path.trim_end_matches('/') != "/settings/firmware").and_then(|c| SECTIONS.iter().find(|(id, _)| *id == c)).map(|(_, l)| *l);
-    // An Edit page has its machine or kettle there instead of a list.
+    // A form of a machine or kettle has that one there instead of a list.
     let list = match list_of(path) {
         Some((href, l)) => Some((href.to_owned(), l.to_owned())),
         None => match path.strip_prefix("/settings/").map(|r| r.trim_end_matches('/').split('/').collect::<Vec<_>>()).as_deref() {
-            Some(["machines", id, "edit"]) => pull(cx).machine(id).await.ok().map(|m| (format!("/settings/machines/{id}"), m.name)),
+            Some(["machines", id, "edit" | "login" | "intervals" | "wake-up" | "ble-token"]) => pull(cx).machine(id).await.ok().map(|m| (format!("/settings/machines/{id}"), m.name)),
             Some(["kettles", id, "edit"]) => pull(cx).kettle(id).await.ok().map(|k| (format!("/settings/kettles/{id}"), k.name)),
             _ => None,
         },
