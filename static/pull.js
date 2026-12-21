@@ -780,6 +780,25 @@
     }, 3000);
   });
 
+  // ---- A smart kettle's page: its state, water and target, live ----
+  // Every 2 s while the page is visible, for up to 15 minutes.
+  document.querySelectorAll("[data-kettle-live]").forEach(function (card) {
+    var url = card.dataset.kettleLive, tries = 0, busy = false;
+    var put = function (k, v) { var e = card.querySelector('[data-k="' + k + '"]'); if (e) e.textContent = v; };
+    var timer = setInterval(function () {
+      if (++tries > 450) { clearInterval(timer); return; }
+      if (document.hidden || busy) return;
+      busy = true;
+      post(url).then(function (r) {
+        busy = false;
+        if (!r || r.error) return;
+        put("state", r.label); put("temp", r.temp); put("target", r.target);
+        var d = card.querySelector('[data-k="dot"]');
+        if (d) d.className = r.dot;
+      }, function () { busy = false; });
+    }, 2000);
+  });
+
   // ---- A shot's figures count up from 0 once, keeping their decimals ----
   // The HTML holds the final values (no JS: nothing moves).
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {

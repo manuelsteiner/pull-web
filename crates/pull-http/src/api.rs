@@ -116,6 +116,7 @@ async fn changes(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Change
                 "bean" => pull.bean(&c.entity_id).await.map(|b| bean_json(&b)).unwrap_or(Value::Null),
                 "brew" => pull.brew(&c.entity_id).await.map(|s| crate::brews_api::brew_json(&s)).unwrap_or(Value::Null),
                 "brewer" => pull.brewer(&c.entity_id).await.map(|w| crate::brews_api::brewer_json(&w)).unwrap_or(Value::Null),
+                "kettle" => pull.kettle(&c.entity_id).await.map(|k| crate::brews_api::kettle_json(&k)).unwrap_or(Value::Null),
                 "recipe" => pull.recipe(&c.entity_id).await.map(|r| crate::brews_api::recipe_json(&r)).unwrap_or(Value::Null),
                 "roaster" => pull.roaster(&c.entity_id).await.map(|r| json!({ "id": r.id, "name": r.name, "url": r.url })).unwrap_or(Value::Null),
                 "prep_tool" => pull.prep_tool(&c.entity_id).await.map(|t| prep_tool_json(&t)).unwrap_or(Value::Null),

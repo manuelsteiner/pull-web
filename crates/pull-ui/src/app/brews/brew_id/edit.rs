@@ -35,6 +35,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let brewers: Vec<pull_store::Brewer> = p.brewers().await?.into_iter().filter(|w| w.archived_at.is_none() || s.brewer_id.as_deref() == Some(w.id.as_str())).collect();
     let recipes: Vec<pull_store::Recipe> = p.recipes().await?.into_iter().filter(|r| r.archived_at.is_none() || s.recipe_id.as_deref() == Some(r.id.as_str())).collect();
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none() || s.grinder_id.as_deref() == Some(g.id.as_str())).collect();
+    let kettles: Vec<pull_store::Kettle> = p.kettles().await?.into_iter().filter(|k| k.archived_at.is_none() || s.kettle_id.as_deref() == Some(k.id.as_str())).collect();
     let tools = p.prep_tools().await?;
     let steps = s.prep();
     // The method shows as "the brewer's" when it is the brewer's.
@@ -52,6 +53,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         grinder_id: s.grinder_id.clone(),
         recipe_id: s.recipe_id.clone(),
         recipe: s.recipe.clone(),
+        kettle_id: s.kettle_id.clone(),
     };
     Ok(view! {
         <main id="main" class="mode-brew">
@@ -61,7 +63,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <form class="form" method="post" action=(format!("/brews/{id}/edit"))>
                 <div class="editor">
                     <section class="card form">
-                        brew_fields(v: v.clone(), beans: beans.clone(), brewers: brewers.clone(), recipes: recipes.clone(), grinders: grinders.clone(), bean_extra: bean_extra.clone())
+                        brew_fields(v: v.clone(), beans: beans.clone(), brewers: brewers.clone(), recipes: recipes.clone(), grinders: grinders.clone(), kettles: kettles.clone(), bean_extra: bean_extra.clone())
                     </section>
                     <section class="card form">
                         crate::app::brews::fields::prep_fields(tools: tools.clone(), steps: steps.clone(), filter: true)
@@ -125,6 +127,7 @@ pub async fn save(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
         grinder_id: { let g = opt(&f.grinder_id); (g != cur.grinder_id).then_some(g) },
         method: method.filter(|m| *m != cur.method),
         brewer_id: (brewer != cur.brewer_id).then_some(brewer),
+        kettle_id: { let k = opt(&f.kettle_id); (k != cur.kettle_id).then_some(k) },
         water_dg: (n.water_dg != cur.water_dg).then_some(n.water_dg),
         water_temp_c: (n.water_temp_c != cur.water_temp_c).then_some(n.water_temp_c),
         recipe_id: recipe_changed.then_some(recipe_id),

@@ -22,6 +22,9 @@ mod care;
 pub use care::{CareDue, CareRun, CareState};
 pub use pull_store::{CareAdded, CareEntry, NewCare};
 mod firmware;
+mod kettle;
+pub use kettle::{KettleSettings, KettleSettingsPatch, KettleState, KettleStatus};
+pub use pull_store::{KETTLE_KINDS, Kettle, KettleInput};
 
 use std::{path::Path, sync::Arc};
 
@@ -131,6 +134,7 @@ struct Inner {
     lm_snapshots: std::sync::Mutex<std::collections::HashSet<String>>,
     /// Log uploads per hub in the last hour (rate limit).
     log_uploads: std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>,
+    kettles: kettle::Kettles,
 }
 
 /// A shot entered by hand.
@@ -161,7 +165,7 @@ pub struct Pull(Arc<Inner>);
 impl Pull {
     pub fn new(store: Store, files: Files) -> Pull {
         let (events, _) = broadcast::channel(256);
-        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()), lm_snapshots: Default::default(), log_uploads: Default::default() }))
+        Pull(Arc::new(Inner { store, files, events, online: Default::default(), public_url: Default::default(), ceremonies: Default::default(), oidc: Default::default(), push_any_endpoint: Default::default(), failed_logins: Default::default(), failed_pairs: Default::default(), lm: Default::default(), lm_base: std::sync::RwLock::new(lamarzocco::BASE_URL.to_owned()), lm_snapshots: Default::default(), log_uploads: Default::default(), kettles: Default::default() }))
     }
 
     pub async fn open(data_dir: &Path) -> Result<Pull> {
@@ -859,6 +863,55 @@ impl Pull {
         let t = self.0.store.delete_brewer(id, device).await?;
         self.emit(Event::GearChanged);
         Ok(t)
+    }
+
+    pub async fn kettles(&self) -> Result<Vec<pull_store::Kettle>> {
+        Ok(self.0.store.kettles().await?)
+    }
+
+    pub async fn kettle(&self, id: &str) -> Result<pull_store::Kettle> {
+        Ok(self.0.store.kettle(id).await?)
+    }
+
+    pub async fn add_kettle(&self, k: &pull_store::KettleInput, device: Option<&str>) -> Result<pull_store::Kettle> {
+        let k = self.0.store.add_kettle(k, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(k)
+    }
+
+    pub async fn edit_kettle(&self, id: &str, k: &pull_store::KettleInput, device: Option<&str>) -> Result<pull_store::Kettle> {
+        let k = self.0.store.edit_kettle(id, k, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(k)
+    }
+
+    pub async fn archive_kettle(&self, id: &str, archived: bool, device: Option<&str>) -> Result<()> {
+        self.0.store.archive_kettle(id, archived, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(())
+    }
+
+    pub async fn set_default_kettle(&self, id: &str, default: bool, device: Option<&str>) -> Result<()> {
+        self.0.store.set_default_kettle(id, default, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(())
+    }
+
+    pub async fn delete_kettle(&self, id: &str, device: Option<&str>) -> Result<String> {
+        let t = self.0.store.delete_kettle(id, device).await?;
+        self.emit(Event::GearChanged);
+        Ok(t)
+    }
+
+    pub async fn kettle_for_new(&self) -> Result<Option<String>> {
+        Ok(self.0.store.kettle_for_new("").await?)
+    }
+
+    /// Put every filter brew without a kettle on this one.
+    pub async fn backfill_kettle(&self, id: &str) -> Result<u64> {
+        let n = self.0.store.backfill_kettle(id).await?;
+        self.emit(Event::GearChanged);
+        Ok(n)
     }
 
     pub async fn recipes(&self) -> Result<Vec<pull_store::Recipe>> {

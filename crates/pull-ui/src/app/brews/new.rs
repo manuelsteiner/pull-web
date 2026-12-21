@@ -89,12 +89,13 @@ pub struct BrewValues {
     pub grinder_id: Option<String>,
     pub recipe_id: Option<String>,
     pub recipe: String,
+    pub kettle_id: Option<String>,
 }
 
 /// The brew's own fields: bean, brewer and method, the numbers, the grind,
 /// the recipe. Prep, rating and note follow in the caller's second card.
 #[topcoat::view::component]
-pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, brewers: Vec<pull_store::Brewer>, recipes: Vec<pull_store::Recipe>, grinders: Vec<pull_store::Grinder>, bean_extra: Option<(String, String)>) -> Result<impl View> {
+pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, brewers: Vec<pull_store::Brewer>, recipes: Vec<pull_store::Recipe>, grinders: Vec<pull_store::Grinder>, kettles: Vec<pull_store::Kettle>, bean_extra: Option<(String, String)>) -> Result<impl View> {
     let num = |d: Option<i64>| d.map(tenths).unwrap_or_default();
     let cues = pull_domain::brew::cues(&v.recipe);
     Ok(view! {
@@ -160,6 +161,17 @@ pub async fn brew_fields(cx: &Cx, v: BrewValues, beans: Vec<pull_store::Bean>, b
             </div>
         </div>
         crate::app::brews::fields::grinder_field(grinders: grinders.clone(), selected: v.grinder_id.clone())
+        if !kettles.is_empty() {
+            <div class="field">
+                <label for="kettle_id">"Kettle"</label>
+                <select class="pick" id="kettle_id" name="kettle_id">
+                    <option value="" selected=(v.kettle_id.is_none())>"No kettle"</option>
+                    for k in &kettles {
+                        <option value=(&k.id) selected=(v.kettle_id.as_deref() == Some(k.id.as_str())) data-secondary=(k.kind_label().unwrap_or("Plain kettle"))>(&k.name)</option>
+                    }
+                </select>
+            </div>
+        }
         <div class="field">
             <label for="recipe_id">"Recipe"</label>
             <select class="pick" id="recipe_id" name="recipe_id" data-recipe-for="brewer_id method">
@@ -213,6 +225,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let d = p.brew_defaults(bean.as_deref(), brewer.as_deref()).await?;
     let recipes: Vec<pull_store::Recipe> = p.recipes().await?.into_iter().filter(|r| r.archived_at.is_none()).collect();
     let grinders: Vec<pull_store::Grinder> = p.grinders().await?.into_iter().filter(|g| g.archived_at.is_none()).collect();
+    let kettles: Vec<pull_store::Kettle> = p.kettles().await?.into_iter().filter(|k| k.archived_at.is_none()).collect();
+    let kettle = p.kettle_for_new().await?;
     let tools = p.prep_tools().await?;
     let steps: Vec<pull_store::PrepStep> = d
         .prep
@@ -232,6 +246,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         grinder_id: d.grinder_id.clone(),
         recipe_id: d.recipe_id.clone(),
         recipe: String::new(),
+        kettle_id: kettle,
     };
     let now = pull_service::now();
     let (y, m, dd) = pull_domain::rules::civil_from_days(tz.day(now));
@@ -245,7 +260,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <form class="form" method="post" action="/brews/new">
                 <div class="editor">
                     <section class="card form">
-                        brew_fields(v: v.clone(), beans: beans.clone(), brewers: brewers.clone(), recipes: recipes.clone(), grinders: grinders.clone(), bean_extra: None)
+                        brew_fields(v: v.clone(), beans: beans.clone(), brewers: brewers.clone(), recipes: recipes.clone(), grinders: grinders.clone(), kettles: kettles.clone(), bean_extra: None)
                         <div class="field-row two">
                             <div class="field">
                                 <label for="day">"Day"</label>
@@ -299,6 +314,8 @@ pub struct BrewForm {
     pub recipe_id: String,
     #[serde(default)]
     pub recipe: String,
+    #[serde(default)]
+    pub kettle_id: String,
     #[serde(default)]
     pub day: String,
     #[serde(default)]
@@ -361,6 +378,7 @@ pub async fn create(cx: &Cx, Form(f): Form<BrewForm>) -> Result<SeeOther> {
         id: pull_domain::new_id(),
         method: some(&f.method),
         brewer_id: some(&f.brewer_id),
+        kettle_id: Some(some(&f.kettle_id)),
         bean_id: some(&f.bean_id),
         started_at: Some(started_at),
         duration_ds,

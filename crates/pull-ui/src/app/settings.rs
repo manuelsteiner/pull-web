@@ -6,6 +6,7 @@ pub mod brewers;
 pub mod grinders;
 pub mod hubs;
 pub mod keys;
+pub mod kettles;
 pub mod machines;
 pub mod pair;
 pub mod prep;
@@ -33,7 +34,7 @@ const SECTIONS: [(&str, &str); 6] =
 fn section_of(path: &str) -> Option<&'static str> {
     let rest = path.strip_prefix("/settings/")?;
     Some(match rest.split('/').next()? {
-        "hubs" | "machines" | "pair" => "devices",
+        "hubs" | "machines" | "kettles" | "pair" => "devices",
         "grinders" | "prep" | "roast" | "brewers" | "recipes" => "beans",
         "keys" => "keys",
         "firmware" => "firmware",
@@ -112,6 +113,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     // Archived machines last (kept for their shots).
     let mut machines = p.machines().await?;
     machines.sort_by_key(|m| m.archived_at.is_some());
+    let kettles = p.kettles().await?;
     let fw = p.firmware().await?;
     let devices: Vec<pull_service::Device> = p.devices().await?.into_iter().filter(|d| d.kind != "hub" && d.revoked_at.is_none()).collect();
     let phones: Vec<pull_service::Device> = devices.into_iter().filter(|d| d.kind == "phone").collect();
@@ -273,6 +275,31 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add machine"</button></div>
                     </form>
                 </details>
+            </section>
+
+            <section class="card">
+                <div class="section-head"><h2>icon(name: "kettle") "Kettles"</h2></div>
+                if kettles.is_empty() {
+                    <p class="secondary">"What heats a filter brew's water. A smart kettle shows its temperature on the brew screen and takes the recipe's temperature."</p>
+                }
+                <ul class="list">
+                    for k in &kettles {
+                        <li class=(if k.archived_at.is_some() { "archived" } else { "" })>
+                            <a href=(format!("/settings/kettles/{}", k.id))>
+                                <span class="what"><span>(&k.name)</span>
+                                    <span class="secondary">
+                                        if k.archived_at.is_some() { "Archived · " }
+                                        (k.kind_label().unwrap_or("Plain kettle"))
+                                        if k.default_for_new { " · Default" }
+                                        " · " (crate::app::settings::kettles::plural(k.brews))
+                                    </span>
+                                </span>
+                                icon(name: "next")
+                            </a>
+                        </li>
+                    }
+                </ul>
+                <div class="actions top-gap"><a class="pill small" href="/settings/kettles/new">icon(name: "plus") "Add a kettle"</a></div>
             </section>
 
             <section class="card">

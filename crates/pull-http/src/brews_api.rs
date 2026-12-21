@@ -1,4 +1,4 @@
-//! `/api/v1/brews`, `/brewers`, `/recipes`: filter brews next to espresso
+//! `/api/v1/brews`, `/brewers`, `/recipes`, `/kettles`: filter brews next to espresso
 //! (docs/api.md, "Brews"). `/shots` stays espresso only; `/brews` lists
 //! both, and its writes are for filter brews (shots keep `/shots`).
 
@@ -30,6 +30,13 @@ pub fn router() -> Router<Pull> {
         .route("/brewers/{id}", get(brewer).patch(update_brewer).delete(delete_brewer))
         .route("/recipes", get(recipes).post(create_recipe))
         .route("/recipes/{id}", get(recipe).patch(update_recipe).delete(delete_recipe))
+        .route("/kettles", get(kettles).post(create_kettle))
+        .route("/kettles/{id}", get(kettle).patch(update_kettle).delete(delete_kettle))
+        .route("/kettles/{id}/status", get(kettle_status))
+        .route("/kettles/{id}/target", axum::routing::put(kettle_target))
+        .route("/kettles/{id}/heat", post(kettle_heat))
+        .route("/kettles/{id}/off", post(kettle_off))
+        .route("/kettles/{id}/settings", get(kettle_settings).put(kettle_put_settings))
 }
 
 /// A shot or a filter brew: the shot fields (`shot_json`) plus `mode`
@@ -41,6 +48,7 @@ pub fn brew_json(s: &Brew) -> Value {
     v["brewer"] = s.brewer_id.as_ref().map(|id| json!({ "id": id, "name": s.brewer_name })).unwrap_or(Value::Null);
     v["water_dg"] = json!(s.water_dg);
     v["water_temp_c"] = json!(s.water_temp_c);
+    v["kettle"] = s.kettle_id.as_ref().map(|id| json!({ "id": id, "name": s.kettle_name })).unwrap_or(Value::Null);
     v["recipe"] = s.recipe_id.as_ref().map(|id| json!({ "id": id, "name": s.recipe_name })).unwrap_or(Value::Null);
     v["recipe_text"] = json!(s.recipe);
     if filter {
@@ -52,6 +60,20 @@ pub fn brew_json(s: &Brew) -> Value {
 
 pub fn brewer_json(w: &pull_store::Brewer) -> Value {
     json!({ "id": w.id, "name": w.name, "method": w.method, "method_label": w.method().label(), "note": w.note, "archived_at": w.archived_at, "brews": w.brews, "created_at": w.created_at })
+}
+
+pub fn kettle_json(k: &pull_store::Kettle) -> Value {
+    json!({
+        "id": k.id, "name": k.name, "kind": k.kind, "kind_label": k.kind_label(), "smart": k.smart(), "address": k.address,
+        "note": k.note, "default": k.default_for_new, "archived_at": k.archived_at, "brews": k.brews, "created_at": k.created_at,
+    })
+}
+
+pub fn kettle_status_json(s: &pull_service::KettleStatus) -> Value {
+    json!({
+        "state": s.state, "state_label": s.state.label(), "mode": s.mode, "temp_c": s.temp_c.map(|t| (t * 10.0).round() / 10.0),
+        "target_c": s.target_c.map(|t| (t * 10.0).round() / 10.0), "pending_target_c": s.pending_target_c, "at": s.at, "error": s.error,
+    })
 }
 
 pub fn recipe_json(r: &pull_store::Recipe) -> Value {
@@ -114,7 +136,7 @@ async fn defaults(State(pull): State<Pull>, _: ClientAuth, Query(q): Query<Defau
     Ok(Json(json!({
         "brewer_id": d.brewer_id, "method": d.method, "dose_dg": d.dose_dg, "water_dg": d.water_dg,
         "grinder_id": d.grinder_id, "grind": d.grind, "water_temp_c": d.water_temp_c,
-        "recipe_id": d.recipe_id, "recipe_text": d.recipe,
+        "recipe_id": d.recipe_id, "recipe_text": d.recipe, "kettle_id": pull.kettle_for_new().await?,
         "prep": d.prep.iter().map(|p| json!({ "tool_id": p.tool, "setting": p.setting })).collect::<Vec<_>>(),
     })))
 }
@@ -148,6 +170,7 @@ async fn create_brew(State(pull): State<Pull>, ClientAuth(d): ClientAuth, body: 
         source,
         method: opt_str(&b, "method")?,
         brewer_id: opt_str(&b, "brewer_id")?,
+        kettle_id: patch_field(&b, "kettle_id")?,
         bean_id: opt_str(&b, "bean_id")?,
         started_at: int("started_at")?,
         duration_ds: int("duration_ds")?.ok_or_else(|| ApiError::bad("duration_ds is required."))?,
@@ -193,6 +216,7 @@ async fn edit_brew(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id)
         boiler: None,
         method: opt_str(&b, "method")?,
         brewer_id: patch_field(&b, "brewer_id")?,
+        kettle_id: patch_field(&b, "kettle_id")?,
         water_dg: patch_field(&b, "water_dg")?,
         water_temp_c: patch_field(&b, "water_temp_c")?,
         recipe_id: patch_field(&b, "recipe_id")?,
@@ -284,6 +308,100 @@ async fn update_brewer(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path
 async fn delete_brewer(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
     pull.delete_brewer(&id, Some(&d.id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// --- Kettles ---------------------------------------------------------------
+
+async fn kettles(State(pull): State<Pull>, _: ClientAuth) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "kettles": pull.kettles().await?.iter().map(kettle_json).collect::<Vec<_>>() })))
+}
+
+async fn kettle(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(kettle_json(&pull.kettle(&id).await?)))
+}
+
+#[derive(Deserialize)]
+struct KettleBody {
+    name: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    note: String,
+    #[serde(default)]
+    default: Option<bool>,
+}
+
+async fn create_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<KettleBody>) -> Result<Response, ApiError> {
+    let k = pull.add_kettle(&pull_store::KettleInput { name: b.name, kind: b.kind, address: b.address, note: b.note }, Some(&d.id)).await?;
+    if let Some(def) = b.default {
+        pull.set_default_kettle(&k.id, def, Some(&d.id)).await?;
+    }
+    Ok((StatusCode::CREATED, Json(kettle_json(&pull.kettle(&k.id).await?))).into_response())
+}
+
+/// Any of name, kind (null: plain), address, note; `default` and
+/// `archived` true|false.
+async fn update_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
+    let b = object(&body)?;
+    let cur = pull.kettle(&id).await?;
+    let input = pull_store::KettleInput {
+        name: opt_str(&b, "name")?.unwrap_or(cur.name.clone()),
+        kind: patch_field::<String>(&b, "kind")?.unwrap_or(cur.kind.clone()),
+        address: patch_field::<String>(&b, "address")?.map(Option::unwrap_or_default).unwrap_or(cur.address.clone()),
+        note: patch_field::<String>(&b, "note")?.map(Option::unwrap_or_default).unwrap_or(cur.note.clone()),
+    };
+    if input.name != cur.name || input.kind != cur.kind || input.address != cur.address || input.note != cur.note {
+        pull.edit_kettle(&id, &input, Some(&d.id)).await?;
+    }
+    if let Some(Some(a)) = patch_field::<bool>(&b, "archived")? {
+        pull.archive_kettle(&id, a, Some(&d.id)).await?;
+    }
+    if let Some(Some(def)) = patch_field::<bool>(&b, "default")? {
+        pull.set_default_kettle(&id, def, Some(&d.id)).await?;
+    }
+    Ok(Json(kettle_json(&pull.kettle(&id).await?)))
+}
+
+/// Only a kettle no brew used (409 otherwise: archive it).
+async fn delete_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+    pull.delete_kettle(&id, Some(&d.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A smart kettle now: state, water and target (a reading at most 1.5 s
+/// old). Unreachable is a 200 with `state: "offline"`, not an error.
+async fn kettle_status(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(kettle_status_json(&pull.kettle_status(&id).await?)))
+}
+
+#[derive(Deserialize)]
+struct TargetBody {
+    target_c: f64,
+}
+
+/// `{"target_c": 92.5}`: 40–100 °C in half degrees.
+async fn kettle_target(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(b): Json<TargetBody>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(kettle_status_json(&pull.kettle_set_target(&id, b.target_c).await?)))
+}
+
+/// Switch heating on: only ever on a person's tap.
+async fn kettle_heat(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(kettle_status_json(&pull.kettle_power(&id, true).await?)))
+}
+
+async fn kettle_off(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(kettle_status_json(&pull.kettle_power(&id, false).await?)))
+}
+
+async fn kettle_settings(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(pull.kettle_settings(&id).await?)))
+}
+
+/// Any of hold_min (0–60), chime (0–10), pre_boil, altitude_m, celsius, clock_mode (0–2).
+async fn kettle_put_settings(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(b): Json<pull_service::KettleSettingsPatch>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(pull.kettle_update_settings(&id, &b).await?)))
 }
 
 // --- Recipes ---------------------------------------------------------------

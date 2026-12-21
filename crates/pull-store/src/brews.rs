@@ -50,6 +50,9 @@ pub struct Brew {
     /// Espresso: the machine it was made on.
     pub machine_id: Option<String>,
     pub machine_name: Option<String>,
+    /// Filter: the kettle that heated the water.
+    pub kettle_id: Option<String>,
+    pub kettle_name: Option<String>,
 }
 
 impl Brew {
@@ -120,6 +123,8 @@ pub struct BrewEdit {
     /// A filter method; espresso and filter never turn into each other.
     pub method: Option<String>,
     pub brewer_id: Option<Option<String>>,
+    /// The kettle (`Some(None)`: none).
+    pub kettle_id: Option<Option<String>>,
     pub water_dg: Option<Option<i64>>,
     pub water_temp_c: Option<Option<f64>>,
     /// The recipe picked (`Some(None)`: none). Its text is copied into
@@ -141,6 +146,8 @@ pub struct NewFilterBrew {
     /// A filter method; `None` takes the brewer's.
     pub method: Option<String>,
     pub brewer_id: Option<String>,
+    /// The kettle (`Some(None)`: none); `None` takes the last brew's, else the default.
+    pub kettle_id: Option<Option<String>>,
     pub bean_id: Option<String>,
     pub started_at: Option<i64>,
     pub duration_ds: i64,
@@ -240,9 +247,10 @@ SELECT s.id, s.method, s.bean_id, b.name AS bean_name, r.name AS roaster_name, s
      FROM json_each(s.prep) j LEFT JOIN prep_tools t ON t.id = j.value->>'tool') AS prep_json,
   s.grinder_id, g.name AS grinder_name,
   s.brewer_id, w.name AS brewer_name, s.water_dg, s.water_temp_c, s.recipe_id, rc.name AS recipe_name, s.recipe,
-  s.machine_id, mc.name AS machine_name
+  s.machine_id, mc.name AS machine_name, s.kettle_id, kt.name AS kettle_name
 FROM brews s
 LEFT JOIN grinders g ON g.id = s.grinder_id
+LEFT JOIN kettles kt ON kt.id = s.kettle_id
 LEFT JOIN machines mc ON mc.id = s.machine_id
 LEFT JOIN brewers w ON w.id = s.brewer_id
 LEFT JOIN recipes rc ON rc.id = s.recipe_id
@@ -432,6 +440,7 @@ impl Store {
         };
         let filter_fields = e.method.is_some()
             || e.brewer_id.is_some()
+            || e.kettle_id.is_some()
             || e.water_dg.is_some()
             || e.water_temp_c.is_some()
             || e.recipe_id.is_some()
@@ -456,6 +465,9 @@ impl Store {
         }
         if let Some(Some(b)) = &e.brewer_id {
             self.brewer(b).await.map_err(|_| pull_domain::Invalid::new("unknown brewer"))?;
+        }
+        if let Some(Some(k)) = &e.kettle_id {
+            self.kettle(k).await.map_err(|_| pull_domain::Invalid::new("unknown kettle"))?;
         }
         if let Some(Some(w)) = e.water_dg
             && !(0..=50000).contains(&w)
@@ -491,6 +503,9 @@ impl Store {
         }
         if let Some(b) = &e.brewer_id {
             sqlx::query("UPDATE brews SET brewer_id = ? WHERE id = ?").bind(b).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(k) = &e.kettle_id {
+            sqlx::query("UPDATE brews SET kettle_id = ? WHERE id = ?").bind(k).bind(id).execute(&mut *tx).await?;
         }
         if let Some(w) = e.water_dg {
             sqlx::query("UPDATE brews SET water_dg = ? WHERE id = ?").bind(w).bind(id).execute(&mut *tx).await?;
@@ -857,12 +872,17 @@ impl Store {
             Some(p) => self.clean_prep(p).await?,
             None => serde_json::to_string(&d.prep).expect("serializes"),
         };
+        let kettle = match &b.kettle_id {
+            Some(Some(k)) => Some(self.kettle(k).await.map_err(|_| pull_domain::Invalid::new("unknown kettle"))?.id),
+            Some(None) => None,
+            None => self.kettle_for_new(&b.id).await?,
+        };
         let t = now();
         let inserted = sqlx::query(
             "INSERT INTO brews (id, method, bean_id, started_at, duration_ds, yield_dg, source, dose_dg, grind, rating, note, device_id,
                created_at, updated_at, grind_set_by_hand, dose_set_by_hand, prep, prep_set_by_hand, grinder_id,
-               brewer_id, water_dg, water_temp_c, recipe_id, recipe)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               brewer_id, water_dg, water_temp_c, recipe_id, recipe, kettle_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO NOTHING",
         )
         .bind(&b.id)
@@ -889,6 +909,7 @@ impl Store {
         .bind(b.water_temp_c.or(d.water_temp_c).map(|t| (t * 10.0).round() / 10.0))
         .bind(&recipe_id)
         .bind(&recipe)
+        .bind(&kettle)
         .execute(&self.pool)
         .await?;
         if inserted.rows_affected() == 0 {

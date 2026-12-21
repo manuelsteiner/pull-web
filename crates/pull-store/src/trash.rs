@@ -22,7 +22,7 @@ pub struct Trashed {
 }
 
 /// The tables a delete may keep rows of (names go into SQL text).
-const TABLES: [&str; 8] = ["beans", "images", "grinders", "prep_tools", "machine_care", "hub_logs", "brewers", "recipes"];
+const TABLES: [&str; 9] = ["beans", "images", "grinders", "prep_tools", "machine_care", "hub_logs", "brewers", "recipes", "kettles"];
 
 /// A table's columns, in order.
 async fn columns(c: &mut SqliteConnection, table: &str) -> Result<Vec<String>> {

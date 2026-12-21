@@ -146,6 +146,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             </ol>
                         </div>
                     }
+                    if let Some(k) = &s.kettle_name { <div class="r"><span class="l">"Kettle"</span><span>(k) if let Some(t) = s.water_temp_c { <span class="muted">" · " (format!("{t:.1}")) " °C"</span> }</span></div> }
                     if let Some(r) = &s.recipe_name { <div class="r"><span class="l">"Recipe"</span><span>(r)</span></div> }
                     <div class="r"><span class="l">"Source"</span><span>(source)</span></div>
                 </div>

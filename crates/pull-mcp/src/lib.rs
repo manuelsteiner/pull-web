@@ -215,6 +215,7 @@ fn brew_json(s: &Brew, tz: &Tz) -> Value {
         o.insert("time".into(), json!(pull_domain::brew::clock(s.duration_ds)));
         o.insert("brewer".into(), json!(s.brewer_name));
         o.insert("brewer_id".into(), json!(s.brewer_id));
+        o.insert("kettle".into(), json!(s.kettle_name));
         o.insert("water_g".into(), dg(s.water_dg));
         o.insert("beverage_g".into(), dg(s.yield_dg));
         o.insert("water_temp_c".into(), json!(s.water_temp_c));
