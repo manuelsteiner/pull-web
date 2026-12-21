@@ -7,7 +7,7 @@ use topcoat::{
     Result,
     context::Cx,
     router::{content::Form, error::{SeeOther, see_other}, module_param, page, query_params, route},
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use crate::{
@@ -47,6 +47,36 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
     let p = pull(cx);
     let id = hub_id(cx)?.clone();
+    if id == "new" {
+        let msg = query_params::<Msg>(cx)?.clone();
+        let zone = p.time_zone().await;
+        return Ok(view! {
+            <main id="main" class="narrow">
+                <a class="back" href="/settings">icon(name: "back") "Settings"</a>
+                <div class="page-head"><h1>"New hub"</h1></div>
+                notices(saved: msg.saved.clone(), error: msg.error.clone())
+                <p class="secondary lead">"A hub sits by the machine and records every shot. Adding it here gives you its token, which you enter on the hub's setup page."</p>
+                <form class="form" method="post" action="/settings/add-hub">
+                    <section class="card form">
+                        <div class="field">
+                            <label for="hub-name">"Name"</label>
+                            <input id="hub-name" name="name" required="" maxlength="60" placeholder="Kitchen">
+                        </div>
+                        <div class="field">
+                            <label for="hub-zone">"Time zone"</label>
+                            zone_select(id: "hub-zone", name: "zone", selected: zone.clone())
+                            <span class="help">"The hub's clock; it follows summer time on its own."</span>
+                        </div>
+                    </section>
+                    <div class="actions">
+                        <button class="pill main" type="submit">icon(name: "plus") "Add hub"</button>
+                        <a class="pill" href="/settings#devices">icon(name: "close") "Cancel"</a>
+                    </div>
+                </form>
+            </main>
+        }
+        .boxed());
+    }
     let h = match p.store().hub(&id).await {
         Ok(h) => h,
         Err(_) => return Err(topcoat::router::error::not_found().into()),
@@ -284,7 +314,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             </section>
             </div></div>
         </main>
-    })
+    }
+    .boxed())
 }
 
 fn capitalize(s: &str) -> String {

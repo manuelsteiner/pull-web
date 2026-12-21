@@ -247,6 +247,11 @@ ul.list li { border-top: 1px solid var(--divider); }
 ul.list li:first-child { border-top: 0; }
 ul.list li > a, ul.list li.row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; color: var(--text); text-decoration: none; }
 ul.list li > a:hover { background: linear-gradient(90deg, transparent, var(--hover) 12%, var(--hover) 88%, transparent); }
+/* A default grinder or kettle: a small filled star after its name. */
+.default-mark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
+.default-mark .icon { width: 15px; height: 15px; fill: currentColor; stroke-width: 1.2; }
+h1 .default-mark { vertical-align: 2px; margin-left: 10px; }
+h1 .default-mark .icon { width: 22px; height: 22px; }
 ul.list .what { flex: 1; min-width: 0; display: grid; gap: 1px; }
 ul.list .what > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ul.list .when { flex: none; width: 128px; font-size: var(--fs-secondary); }

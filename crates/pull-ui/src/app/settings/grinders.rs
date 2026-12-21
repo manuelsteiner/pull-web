@@ -57,7 +57,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <li>
                                 <a class="tool" href=(format!("{HERE}/{}", g.id))>
                                     <span class="what">
-                                        <span>(&g.name) if g.default_for_new { <span class="muted">" · default"</span> }</span>
+                                        <span>(&g.name) if g.default_for_new { crate::ui::default_mark() }</span>
                                         <span class="secondary">
                                             if g.archived_at.is_some() { "Archived · " }
                                             (plural(g.shots))
@@ -110,7 +110,7 @@ pub async fn save(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
 pub async fn make_default(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).set_default_grinder(&f.id, true, None).await {
-        Ok(()) => back(HERE, "saved", "Default set"),
+        Ok(()) => back(HERE, "saved", "Made default"),
         Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }

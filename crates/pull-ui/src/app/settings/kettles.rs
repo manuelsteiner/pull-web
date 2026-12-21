@@ -94,7 +94,7 @@ pub async fn save(cx: &Cx, Form(f): Form<KettleForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).edit_kettle(&f.id, &f.input(), None).await {
         Ok(k) => back(&here(&k.id), "saved", &format!("Saved {}", k.name)),
-        Err(e) => back(&here(&f.id), "error", &user_error(e)?),
+        Err(e) => back(&format!("{}/edit", here(&f.id)), "error", &user_error(e)?),
     })
 }
 
@@ -103,7 +103,7 @@ pub async fn make_default(cx: &Cx, Form(f): Form<KettleForm>) -> Result<SeeOther
     guard(cx).await?;
     let on = f.default == "1";
     Ok(match pull(cx).set_default_kettle(&f.id, on, None).await {
-        Ok(()) => back(&here(&f.id), "saved", if on { "New brews start with this kettle" } else { "No default kettle" }),
+        Ok(()) => back(&here(&f.id), "saved", if on { "Made default" } else { "Removed as default" }),
         Err(e) => back(&here(&f.id), "error", &user_error(e)?),
     })
 }

@@ -159,10 +159,15 @@ Details and CSS in [../design/](../design/README.md). The short version:
   open each item, and New, as a page in the same slot, like a hub or a
   machine: "Section › List ›" on wide screens, "‹ List" on the phone, and
   Save, Archive (or Make default, Bring back) and Delete in one row; Delete
-  shows only while nothing uses the item. Two-column sub-pages (machine, hub, firmware) keep two
+  shows only while nothing uses the item. Devices do the same for their
+  forms: New hub, New machine and New kettle are pages, and a machine's or
+  kettle's Edit opens `…/{id}/edit` in the slot ("‹ Micra", Save and
+  Cancel). A default grinder or kettle shows a small star after its name
+  (`ui::default_mark`). Two-column sub-pages (machine, hub, firmware) keep two
   columns in the slot from 1280 px, one below. The phone drills down as
   before.
-- Sheets: small, focused tasks open in one component (pull.js `Sheet`), a
+- Sheets: small, focused tasks inside a card (log care, a wake-up time,
+  a token) open in one component (pull.js `Sheet`), a
   centred modal from 600 px and a bottom sheet on the phone, closed by
   Esc, the backdrop, a swipe down or the back gesture. A `<details
   class="add">` (or `data-sheet="Title"`) opens its form in it and unfolds

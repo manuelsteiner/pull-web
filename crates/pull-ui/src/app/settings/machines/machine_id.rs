@@ -7,7 +7,7 @@ use topcoat::{
     Result,
     context::Cx,
     router::{content::Form, error::SeeOther, module_param, page, query_params, route},
-    view::{View, view},
+    view::{View, ViewExt, view},
 };
 
 use crate::{
@@ -15,9 +15,11 @@ use crate::{
     ui::{ask, back, ble_token_input, guard, icon, notices, password_input, pull, seen, user_error},
 };
 
+pub mod edit;
+
 module_param!(pub machine_id: String else bad_request);
 
-fn here(id: &str) -> String {
+pub(crate) fn here(id: &str) -> String {
     format!("/settings/machines/{id}")
 }
 
@@ -26,11 +28,49 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     guard(cx).await?;
     let p = pull(cx);
     let id = machine_id(cx)?.clone();
+    let msg = query_params::<Msg>(cx)?.clone();
+    if id == "new" {
+        return Ok(view! {
+            <main id="main" class="narrow">
+                <a class="back" href="/settings">icon(name: "back") "Settings"</a>
+                <div class="page-head"><h1>"New machine"</h1></div>
+                notices(saved: msg.saved.clone(), error: msg.error.clone())
+                <p class="secondary lead">"Add your espresso machine and its BLE token, so the hub and the app can talk to it."</p>
+                <form class="form" method="post" action="/settings/add-machine">
+                    <section class="card form">
+                        <div class="field-row two">
+                            <div class="field">
+                                <label for="m-name">"Name"</label>
+                                <input id="m-name" name="name" required="" maxlength="60" placeholder="Micra">
+                            </div>
+                            <div class="field">
+                                <label for="m-model">"Model"</label>
+                                <input id="m-model" name="model" maxlength="60" value="Linea Micra">
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label for="m-serial">"Serial number"</label>
+                            <input id="m-serial" name="serial" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                        </div>
+                        <div class="field">
+                            <label for="m-token">"BLE token"</label>
+                            ble_token_input(id: "m-token", required: false)
+                            <span class="help">"From Apollo 2's lmtoken. Only the hub and the app get it; it changes only when the machine is paired again. Can be added later."</span>
+                        </div>
+                    </section>
+                    <div class="actions">
+                        <button class="pill main" type="submit">icon(name: "plus") "Add machine"</button>
+                        <a class="pill" href="/settings#devices">icon(name: "close") "Cancel"</a>
+                    </div>
+                </form>
+            </main>
+        }
+        .boxed());
+    }
     let m = match p.machine(&id).await {
         Ok(m) => m,
         Err(_) => return Err(topcoat::router::error::not_found().into()),
     };
-    let msg = query_params::<Msg>(cx)?.clone();
     let tz = p.local_tz().await;
     let all = p.machines().await?;
     let hubs: Vec<String> = p
@@ -348,30 +388,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                 </div>
                 if !m.note.is_empty() { <p class="note">(&m.note)</p> }
                 <div class="button-row">
-                    <details class="add">
-                        <summary class="pill small">icon(name: "edit") "Edit"</summary>
-                        <form method="post" action=(format!("{}/edit", here(&id))) class="form">
-                    <div class="field-row two">
-                        <div class="field">
-                            <label for="name">"Name"</label>
-                            <input id="name" name="name" required="" maxlength="60" value=(&m.name)>
-                        </div>
-                        <div class="field">
-                            <label for="model">"Model"</label>
-                            <input id="model" name="model" maxlength="60" value=(&m.model)>
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="serial">"Serial number"</label>
-                        <input id="serial" name="serial" maxlength="60" autocomplete="off" spellcheck="false" value=(&m.serial)>
-                    </div>
-                    <div class="field">
-                        <label for="note">"Note"</label>
-                        <input id="note" name="note" maxlength="200" value=(&m.note)>
-                    </div>
-                    <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                </form>
-                    </details>
+                    <a class="pill small" href=(format!("{}/edit", here(&id)))>icon(name: "edit") "Edit"</a>
                     <form method="post" action=(format!("{}/archive", here(&id)))>
                         if m.archived_at.is_some() {
                             <button class="pill small" type="submit" name="archived" value="0">icon(name: "unarchive") "Bring back"</button>
@@ -562,7 +579,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
 
             </div></div>
         </main>
-    })
+    }
+    .boxed())
 }
 
 /// "PoweredOn" → "Powered on".
@@ -1009,29 +1027,6 @@ pub async fn clear_token(cx: &Cx) -> Result<SeeOther> {
     let input = pull_service::MachineInput { ble_token: Some(None), ..Default::default() };
     pull(cx).update_machine(&id, &input).await?;
     Ok(back(&here(&id), "saved", "Token removed"))
-}
-
-#[derive(Deserialize)]
-pub struct EditForm {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    model: String,
-    #[serde(default)]
-    serial: String,
-    #[serde(default)]
-    note: String,
-}
-
-#[route(POST "./edit")]
-pub async fn edit(cx: &Cx, Form(f): Form<EditForm>) -> Result<SeeOther> {
-    guard(cx).await?;
-    let id = machine_id(cx)?.clone();
-    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), note: Some(f.note), ..Default::default() };
-    match pull(cx).update_machine(&id, &input).await {
-        Ok(_) => Ok(back(&here(&id), "saved", "Saved")),
-        Err(e) => Ok(back(&here(&id), "error", &user_error(e)?)),
-    }
 }
 
 #[route(POST "./remove")]

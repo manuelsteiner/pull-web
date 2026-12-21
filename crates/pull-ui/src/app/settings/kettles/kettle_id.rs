@@ -14,6 +14,8 @@ use topcoat::{
     view::{View, ViewExt, view},
 };
 
+pub mod edit;
+
 use super::{HERE, here, kettle_fields};
 use crate::{
     app::Msg,
@@ -91,7 +93,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-            <div class="page-head"><h1>(&k.name)</h1></div>
+            <div class="page-head"><h1>(&k.name) if k.default_for_new { crate::ui::default_mark() }</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
             <div class="page-cols"><div class="col-a">
@@ -207,19 +209,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     <div class="r"><span class="l">"Type"</span><span>(kind_label)</span></div>
                     if smart { <div class="r"><span class="l">"Address"</span><span>(&k.address)</span></div> }
                     <div class="r"><span class="l">"Brews"</span><span>(k.brews.to_string())</span></div>
-                    <div class="r"><span class="l">"Default"</span><span>(if k.default_for_new { "Yes, for new brews" } else { "No" })</span></div>
                     if k.archived_at.is_some() { <div class="r"><span class="l">"Status"</span><span>"Archived: not offered for new brews"</span></div> }
                 </div>
                 if !k.note.is_empty() { <p class="note">(&k.note)</p> }
                 <div class="button-row">
-                    <details class="add">
-                        <summary class="pill small">icon(name: "edit") "Edit"</summary>
-                        <form method="post" action=(format!("{HERE}/save")) class="form">
-                            <input type="hidden" name="id" value=(&k.id)>
-                            kettle_fields(k: Some(k.clone()))
-                            <div class="actions"><button class="pill main" type="submit">icon(name: "check") "Save"</button></div>
-                        </form>
-                    </details>
+                    <a class="pill small" href=(format!("{}/edit", here(&id)))>icon(name: "edit") "Edit"</a>
                     if k.archived_at.is_none() {
                         <form method="post" action=(format!("{HERE}/default"))>
                             <input type="hidden" name="id" value=(&k.id)>

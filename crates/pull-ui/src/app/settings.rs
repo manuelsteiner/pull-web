@@ -69,7 +69,15 @@ async fn shell(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let cur = section_of(path);
     // A page that is its section (Firmware) needs no "Firmware ›" above its title.
     let label = cur.filter(|_| path.trim_end_matches('/') != "/settings/firmware").and_then(|c| SECTIONS.iter().find(|(id, _)| *id == c)).map(|(_, l)| *l);
-    let list = list_of(path);
+    // An Edit page has its machine or kettle there instead of a list.
+    let list = match list_of(path) {
+        Some((href, l)) => Some((href.to_owned(), l.to_owned())),
+        None => match path.strip_prefix("/settings/").map(|r| r.trim_end_matches('/').split('/').collect::<Vec<_>>()).as_deref() {
+            Some(["machines", id, "edit"]) => pull(cx).machine(id).await.ok().map(|m| (format!("/settings/machines/{id}"), m.name)),
+            Some(["kettles", id, "edit"]) => pull(cx).kettle(id).await.ok().map(|k| (format!("/settings/kettles/{id}"), k.name)),
+            _ => None,
+        },
+    };
     let shell_class = match (label.is_some(), list.is_some()) {
         (true, true) => "settings-shell has-crumb in-list",
         (true, false) => "settings-shell has-crumb",
@@ -210,20 +218,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </li>
                     }
                 </ul>
-                <details class="add">
-                    <summary class="pill small">icon(name: "plus") "Add a hub"</summary>
-                    <form class="form" method="post" action="/settings/add-hub">
-                        <div class="field">
-                            <label for="hub-name">"Name"</label>
-                            <input id="hub-name" name="name" required="" maxlength="60" placeholder="Kitchen">
-                        </div>
-                        <div class="field">
-                            <label for="hub-zone">"Time zone"</label>
-                            zone_select(id: "hub-zone", name: "zone", selected: zone.clone())
-                        </div>
-                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add hub"</button></div>
-                    </form>
-                </details>
+                <div class="actions top-gap"><a class="pill small" href="/settings/hubs/new">icon(name: "plus") "Add a hub"</a></div>
             </section>
 
             <section class="card">
@@ -242,6 +237,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                         } else {
                                             if !m.model.is_empty() { (&m.model) " · " }
                                             if m.ble_token.is_some() { <span class="dot green"></span> "Token set" } else { <span class="dot amber"></span> "No token" }
+                                            " · " (if m.shots == 1 { "1 shot".to_owned() } else { format!("{} shots", m.shots) })
                                         }
                                     </span>
                                 </span>
@@ -250,31 +246,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </li>
                     }
                 </ul>
-                <details class="add">
-                    <summary class="pill small">icon(name: "plus") "Add a machine"</summary>
-                    <form class="form" method="post" action="/settings/add-machine">
-                        <div class="field-row two">
-                            <div class="field">
-                                <label for="m-name">"Name"</label>
-                                <input id="m-name" name="name" required="" maxlength="60" placeholder="Micra">
-                            </div>
-                            <div class="field">
-                                <label for="m-model">"Model"</label>
-                                <input id="m-model" name="model" maxlength="60" value="Linea Micra">
-                            </div>
-                        </div>
-                        <div class="field">
-                            <label for="m-serial">"Serial number"</label>
-                            <input id="m-serial" name="serial" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false">
-                        </div>
-                        <div class="field">
-                            <label for="m-token">"BLE token"</label>
-                            crate::ui::ble_token_input(id: "m-token", required: false)
-                            <span class="help">"From Apollo 2's lmtoken. Only the hub and the app get it; it changes only when the machine is paired again. Can be added later."</span>
-                        </div>
-                        <div class="actions"><button class="pill main" type="submit">icon(name: "plus") "Add machine"</button></div>
-                    </form>
-                </details>
+                <div class="actions top-gap"><a class="pill small" href="/settings/machines/new">icon(name: "plus") "Add a machine"</a></div>
             </section>
 
             <section class="card">
@@ -286,11 +258,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     for k in &kettles {
                         <li class=(if k.archived_at.is_some() { "archived" } else { "" })>
                             <a href=(format!("/settings/kettles/{}", k.id))>
-                                <span class="what"><span>(&k.name)</span>
+                                <span class="what"><span>(&k.name) if k.default_for_new { crate::ui::default_mark() }</span>
                                     <span class="secondary">
                                         if k.archived_at.is_some() { "Archived · " }
                                         (k.kind_label().unwrap_or("Plain kettle"))
-                                        if k.default_for_new { " · Default" }
                                         " · " (crate::app::settings::kettles::plural(k.brews))
                                     </span>
                                 </span>
@@ -570,7 +541,7 @@ pub async fn add_hub(cx: &Cx, Form(f): Form<AddHubForm>) -> Result<SeeOther> {
             let key = stash_token(&d.name, token);
             Ok(see_other(format!("/settings/hubs/{}?token={key}", d.id)))
         }
-        Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
+        Err(e) => Ok(back("/settings/hubs/new", "error", &user_error(e)?)),
     }
 }
 
@@ -592,7 +563,7 @@ pub async fn add_machine(cx: &Cx, Form(f): Form<AddMachineForm>) -> Result<SeeOt
     let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)), ..Default::default() };
     match pull(cx).create_machine(&input).await {
         Ok(m) => Ok(see_other(format!("/settings/machines/{}?saved=Machine+added", m.id))),
-        Err(e) => Ok(back("/settings", "error", &user_error(e)?)),
+        Err(e) => Ok(back("/settings/machines/new", "error", &user_error(e)?)),
     }
 }
 

@@ -392,6 +392,8 @@ pub fn icon_paths(name: &str) -> &'static str {
         // A gooseneck kettle: body, lid knob, handle, the long spout.
         "kettle" => r#"<path d="M7.4 8.5h9.2l1.4 10.2a1.3 1.3 0 0 1-1.3 1.5H7.3a1.3 1.3 0 0 1-1.3-1.5z"/><path d="M9.5 8.5a2.5 2 0 0 1 5 0"/><path d="M12 6.5V5.5"/><path d="M17.2 10.8h1.1a1.9 1.9 0 0 1 1.9 1.9v2.6a1.9 1.9 0 0 1-1.9 1.9h-.4"/><path d="M6.6 15.8C3.4 15.6 3.6 9.2 2 7.2"/>"#,
         "machine" => r#"<path d="M7 4H17A2 2 0 0 1 19 6V18A2 2 0 0 1 17 20H7A2 2 0 0 1 5 18V6A2 2 0 0 1 7 4Z"/><path d="M9.5 7.5H14.5V9H9.5ZM14.5 8.25H20.5"/><path d="M12 10.3V12.4"/><path d="M10 13.8H14V16.3A1.5 1.5 0 0 1 12.5 17.8H11.5A1.5 1.5 0 0 1 10 16.3Z"/>"#,
+        // The default grinder or kettle, beside its name.
+        "star" => r#"<path d="M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8z"/>"#,
         "download" => r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#,
         "close" => r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#,
         // Three dots on the centre line, drawn as zero-length round strokes.
@@ -473,6 +475,12 @@ pub async fn icon(cx: &Cx, name: &'static str, #[default] label: Option<&'static
             (topcoat::view::Unescaped::new_unchecked(paths))
         </svg>
     })
+}
+
+/// The star beside a default grinder's or kettle's name, read out as "Default".
+#[component]
+pub async fn default_mark(cx: &Cx) -> Result<impl View> {
+    Ok(view! { <span class="default-mark" title="Default">icon(name: "star", label: Some("Default"))</span> })
 }
 
 /// "UTC+1", "UTC−3:30".

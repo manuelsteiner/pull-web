@@ -31,11 +31,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         }
     };
     let title = g.as_ref().map(|x| x.name.clone()).unwrap_or_else(|| "New grinder".into());
-    let status = g.as_ref().map(|x| format!("{}{}{}", if x.archived_at.is_some() { "Archived · " } else { "" }, if x.default_for_new { "Default · " } else { "" }, plural(x.shots)));
+    let status = g.as_ref().map(|x| format!("{}{}", if x.archived_at.is_some() { "Archived · " } else { "" }, plural(x.shots)));
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(HERE)>icon(name: "back") "Grinders"</a>
-            <div class="page-head"><h1>(&title)</h1></div>
+            <div class="page-head"><h1>(&title) if g.as_ref().is_some_and(|x| x.default_for_new) { crate::ui::default_mark() }</h1></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             if let Some(st) = &status { <p class="secondary lead">(st)</p> }
             <form class="form" method="post" action=(if g.is_some() { format!("{HERE}/save") } else { format!("{HERE}/add") })>
