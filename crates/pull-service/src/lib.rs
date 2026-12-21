@@ -321,6 +321,17 @@ impl Pull {
         Ok(v)
     }
 
+    /// The Beans list's order: as [`Pull::beans_in_order`], but a filter
+    /// brew opens a bag as a shot does, and the open bags go by their last
+    /// use of either kind. The hub, its page and the shot pickers keep the
+    /// espresso order.
+    pub async fn beans_by_use(&self, archived: Option<bool>, tz: &pull_domain::tz::Tz) -> Result<Vec<Bean>> {
+        let mut v = self.beans(archived).await?;
+        let today = tz.day(now());
+        pull_domain::lineup::sort(&mut v, |b| used_bag(b, today));
+        Ok(v)
+    }
+
     pub async fn bean(&self, id: &str) -> Result<Bean> {
         Ok(self.0.store.bean(id).await?)
     }
@@ -980,6 +991,11 @@ impl Pull {
 }
 
 /// What [`pull_domain::lineup`] needs of a bag, `today` as days since 1970.
+/// [`lineup_bag`] with filter brews counted as use.
+pub fn used_bag(b: &Bean, today: i64) -> pull_domain::lineup::Bag<'_> {
+    pull_domain::lineup::Bag { shots: b.shots + b.brews, last_pulled_at: b.last_pulled_at.max(b.last_brewed_at), ..lineup_bag(b, today) }
+}
+
 pub fn lineup_bag(b: &Bean, today: i64) -> pull_domain::lineup::Bag<'_> {
     pull_domain::lineup::Bag {
         archived_at: b.row.archived_at,

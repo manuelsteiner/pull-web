@@ -11,6 +11,10 @@
 //!   (then by last pull, latest first).
 //!
 //! Ties: roast date (older first, none last), then name.
+//!
+//! The web's Beans list counts a filter brew as use too (`shots` is then
+//! shots + brews, `last_pulled_at` the latest of either); the hub and its
+//! carousel go by shots only.
 
 use std::cmp::Ordering;
 
