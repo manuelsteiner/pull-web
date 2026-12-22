@@ -477,6 +477,20 @@ pub async fn icon(cx: &Cx, name: &'static str, #[default] label: Option<&'static
     })
 }
 
+/// A curve's samples, the same for shots and filter brews: "1964 of 1966".
+/// A few lost over Bluetooth is normal and stays quiet; past 5 % an amber dot
+/// and the number say so.
+#[component]
+pub async fn sample_count(cx: &Cx, n: i64, total: i64) -> Result<impl View> {
+    let lost = (total - n).max(0);
+    let many = lost * 20 > total;
+    Ok(view! {
+        if many { <span class="dot amber"></span> }
+        (n) " of " (total)
+        if many { <span class="muted">" · " (lost) " lost over Bluetooth"</span> }
+    })
+}
+
 /// The star beside a default grinder's or kettle's name, read out as "Default".
 #[component]
 pub async fn default_mark(cx: &Cx) -> Result<impl View> {

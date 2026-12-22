@@ -14,7 +14,7 @@ use topcoat::{
 
 use crate::{
     app::{Msg, brews::brew_id::shot::curve_chart},
-    ui::{back, file_url, guard, icon, notices, pull, quick_rating, tenths, user_error},
+    ui::{back, file_url, guard, icon, notices, pull, quick_rating, sample_count, tenths, user_error},
 };
 
 module_param!(pub brew_id: String else bad_request);
@@ -175,13 +175,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="r"><span class="l">"Drawdown"</span><span>(facts.drawdown_ds.map(clock).unwrap_or_else(|| "–".into()))</span></div>
                             <div class="r"><span class="l">"Mean pour rate"</span><span>(fmt_rate(facts.pour_rate))</span></div>
                             <div class="r"><span class="l">"Peak pour rate"</span><span>(fmt_rate(facts.peak_rate))</span></div>
-                            <div class="r"><span class="l">"Samples"</span>
-                                <span>
-                                    if c.samples_total > c.n { <span class=(if (c.samples_total - c.n) * 20 > c.samples_total { "dot amber" } else { "dot green" })></span> }
-                                    (c.n) " of " (c.samples_total)
-                                    if c.samples_total > c.n { <span class="muted">" · " (c.samples_total - c.n) " lost over Bluetooth"</span> }
-                                </span>
-                            </div>
+                            <div class="r"><span class="l">"Samples"</span><span>sample_count(n: c.n, total: c.samples_total)</span></div>
                         </div>
                     </section>
                 }

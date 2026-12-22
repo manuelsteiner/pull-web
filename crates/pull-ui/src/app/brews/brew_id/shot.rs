@@ -10,7 +10,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{file_url, icon, notices, pull, quick_rating, tenths},
+    ui::{file_url, icon, notices, pull, quick_rating, sample_count, tenths},
 };
 
 /// How the shot ended. The hub only knows how it stopped (pull-hub's
@@ -314,13 +314,7 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
                             <div class="r"><span class="l">"Mean flow"</span><span>(fmt_flow(c.mean_flow))</span></div>
                             <div class="r"><span class="l">"Peak flow"</span><span>(fmt_flow(c.peak_flow))</span></div>
                             <div class="r"><span class="l">"Flow at the end"</span><span>(fmt_flow(c.end_flow))</span></div>
-                            <div class="r"><span class="l">"Samples"</span>
-                                <span>
-                                    if c.samples_total > c.n { <span class=(if (c.samples_total - c.n) * 20 > c.samples_total { "dot amber" } else { "dot green" })></span> }
-                                    (c.n) " of " (c.samples_total)
-                                    if c.samples_total > c.n { <span class="muted">" · " (c.samples_total - c.n) " lost over Bluetooth"</span> }
-                                </span>
-                            </div>
+                            <div class="r"><span class="l">"Samples"</span><span>sample_count(n: c.n, total: c.samples_total)</span></div>
                         </div>
                     </section>
                 }
