@@ -485,9 +485,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="fig-group">
                                 <div class="fig-head"><b>"Espresso"</b></div>
                                 <div class="figures">
-                                    <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
-                                    <div><span class="label">"Target"</span><span class="num-unit mid"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
-                                    <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
+                                    <div><span class="label">"Dose"</span><span class="num-unit big"><span class="n">(r.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Target"</span><span class="num-unit big"><span class="n">(r.target_g)</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Grind"</span><span class="num-unit big"><span class="n">(b.last_grind.clone().unwrap_or_else(|| "–".into()))</span></span></div>
                                 </div>
                             </div>
                         }
@@ -495,9 +495,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="fig-group">
                                 <div class="fig-head"><b>"Filter"</b> if !filter_head.is_empty() { <span>"· " (&filter_head)</span> }</div>
                                 <div class="figures">
-                                    <div><span class="label">"Dose"</span><span class="num-unit mid"><span class="n">(l.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
-                                    <div><span class="label">"Water"</span><span class="num-unit mid"><span class="n">(l.water_dg.map(crate::app::brews::brew_id::grams).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
-                                    <div><span class="label">"Grind"</span><span class="num-unit mid"><span class="n">(if l.grind.trim().is_empty() { "–".to_owned() } else { l.grind.trim().to_owned() })</span></span></div>
+                                    <div><span class="label">"Dose"</span><span class="num-unit big"><span class="n">(l.dose_dg.map(tenths).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Water"</span><span class="num-unit big"><span class="n">(l.water_dg.map(crate::app::brews::brew_id::grams).unwrap_or_else(|| "–".into()))</span><span class="unit">"g"</span></span></div>
+                                    <div><span class="label">"Grind"</span><span class="num-unit big"><span class="n">(if l.grind.trim().is_empty() { "–".to_owned() } else { l.grind.trim().to_owned() })</span></span></div>
                                 </div>
                             </div>
                         }

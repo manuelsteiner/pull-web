@@ -88,13 +88,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
             <div class=(if curve.is_some() { "shot-detail two-col" } else { "shot-detail no-curve" })>
               <div class="col-a">
                 <div class="head">
-                    <div class="shot-figures">
-                        <div class="fig">
+                    <div class="figures">
+                        <div>
                             <span class="label">"Time"</span>
                             <span class="num-unit big" aria-label=(time_text.clone())><span class="n">(time_n)</span> if !time_unit.is_empty() { <span class="unit">(time_unit)</span> }</span>
                             if let Some(d) = facts.drawdown_ds { <span class="ctx">"drawdown " (clock(d))</span> }
                         </div>
-                        <div class="fig">
+                        <div>
                             <span class="label">"Water"</span>
                             if let Some(w) = s.water_dg {
                                 <span class="num-unit big" aria-label=(format!("{} grams", grams(w)))><span class="n" data-count="">(grams(w))</span><span class="unit">"g"</span></span>
@@ -104,10 +104,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             if let Some(t) = s.water_temp_c { <span class="ctx">(format!("{t:.0}")) " °C"</span> }
                         </div>
                         if let Some(r) = &ratio {
-                            <div class="fig">
+                            <div>
                                 <span class="label">"Ratio"</span>
                                 <span class="num-unit big" aria-label=(format!("1 to {r}"))><span class="pre">"1:"</span><span class="n" data-count="">(r)</span></span>
-                                if let Some(d) = s.dose_dg { <span class="ctx">(grams(d)) " g in"</span> }
+                                if let Some(d) = s.dose_dg { <span class="ctx">(tenths(d)) " g in"</span> }
                             </div>
                         }
                     </div>

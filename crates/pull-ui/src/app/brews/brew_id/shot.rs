@@ -223,13 +223,13 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
                 <div class="head">
                     // Time, Yield, Ratio: a label, the value (pull.js counts it
                     // up once), and what it's measured against.
-                    <div class="shot-figures">
-                        <div class="fig">
+                    <div class="figures">
+                        <div>
                             <span class="label">"Time"</span>
                             <span class="num-unit big" aria-label=(format!("{} seconds", tenths(s.duration_ds)))><span class="n" data-count="">(tenths(s.duration_ds))</span><span class="unit">"s"</span></span>
                             if let Some(pl) = &pre_line { <span class="ctx">(pl)</span> }
                         </div>
-                        <div class="fig">
+                        <div>
                             <span class="label">"Yield"</span>
                             if let Some(y) = s.yield_dg {
                                 <span class="num-unit big" aria-label=(format!("{} grams", tenths(y)))><span class="n" data-count="">(tenths(y))</span><span class="unit">"g"</span></span>
@@ -239,7 +239,7 @@ pub async fn page(cx: &Cx, id: String) -> Result<impl View> {
                             if let Some(t) = s.target_g { <span class="ctx">"goal " (t) " g"</span> }
                         </div>
                         if let Some(r) = &ratio_n {
-                            <div class="fig">
+                            <div>
                                 <span class="label">"Ratio"</span>
                                 <span class="num-unit big" aria-label=(format!("1 to {r}"))><span class="pre">"1:"</span><span class="n" data-count="">(r)</span></span>
                                 if let Some(d) = s.dose_dg { <span class="ctx">(tenths(d)) " g in"</span> }

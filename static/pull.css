@@ -464,8 +464,16 @@ details.archived-list[open] summary .icon { transform: none; }
 .hero-body { display: grid; gap: 14px; min-width: 0; }
 .flavours { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 0; padding: 0; list-style: none; }
 .flavours li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--hairline); color: var(--muted); font-size: var(--fs-label); line-height: 1.3; }
-.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 0 2px; }
-.figures > div { display: grid; gap: 4px; }
+/* The big numbers at the top of a bean, a shot and a brew: always three equal
+   columns set apart by space, never by lines. Sized by their own width (a
+   side column, a phone), so the values shrink rather than wrap. */
+.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 0 2px; container-type: inline-size; }
+.figures > div { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.figures .label { font-size: var(--fs-label); color: var(--muted); }
+.figures .num-unit.big { font-size: clamp(1.5rem, 9cqi, 2rem); white-space: nowrap; }
+.figures .num-unit.big .n { font-size: 1em; }
+.figures .num-unit.big .unit, .figures .num-unit .pre { font-size: .45em; color: var(--muted); }
+.figures .ctx { font-size: var(--fs-label); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The bean page's figures, one group per way it's brewed (espresso, filter). */
 .fig-group { display: grid; gap: 6px; }
 .fig-group + .fig-group { margin-top: 16px; }
@@ -730,19 +738,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 
 .shot-detail { display: grid; gap: 16px; }
 .shot-detail .head { display: grid; gap: 8px; padding: 0 0 8px; }
-/* Time, Yield, Ratio in equal columns between hairlines; on narrow screens
-   the values shrink rather than wrap. */
-/* Sized by the column, not the window: on desktop the figures sit in the
-   340 px side column. */
-.shot-figures { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); container-type: inline-size; }
-.shot-figures .fig { display: grid; gap: 4px; align-content: start; min-width: 0; padding: 2px 14px; border-left: 1px solid var(--hairline); }
-.shot-figures .fig:first-child { border-left: 0; padding-left: 0; }
-.shot-figures .label { font-size: var(--fs-label); color: var(--muted); }
-.shot-figures .num-unit.big { font-size: clamp(1.5rem, 9cqi, 3.5rem); white-space: nowrap; }
-.shot-figures .num-unit.big .n { font-size: 1em; }
-.shot-figures .num-unit.big .unit { font-size: .42em; }
-.shot-figures .num-unit .pre { font-size: .42em; color: var(--muted); align-self: baseline; }
-.shot-figures .ctx { font-size: var(--fs-label); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The date, and the shot's drops at the right to rate it in place. */
 .shot-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .shot-detail .lead { font-size: 1.0625rem; }

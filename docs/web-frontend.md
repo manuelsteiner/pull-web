@@ -59,6 +59,9 @@ looking at it. It replaces the PocketBase admin UI.
 - **Add a shot by hand**: for the case nobody saved (a paddle shot while
   the hub was unplugged): time, yield, bean, and the usual fields.
 - **Delete** with undo (soft delete, 10 s toast).
+- **Big numbers** at the top of a bean, a shot and a filter brew: the same
+  `.figures` row, three equal columns set apart by space, no vertical
+  lines; one size; a dim line under a value only on shots and brews.
 - **Compare** (built 29 Nov): this shot against another, weight and flow
   overlaid, then a table of the numbers (This, Other, Difference) and a
   Setup list for the words (puck prep, grinder, grind, pre-brew, bean).
