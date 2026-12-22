@@ -1217,12 +1217,13 @@ main.cols-page > .back, main.cols-page > .page-head, main.cols-page > .notice, m
 .page-cols:first-child, .notice + .page-cols { margin-top: 0; }
 @media (min-width: 1000px) { .page-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 @media (max-width: 999px) { .page-cols .col-a, .page-cols .col-b { display: contents; } }
-/* Compare: weight and flow side by side on wide screens; the table stays readable. */
+/* Compare: weight and flow side by side on wide screens; the table as
+   wide as its card, in four equal columns. */
 .compare-charts { display: grid; gap: 8px; }
 @media (min-width: 1000px) {
   .compare-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
   .compare-charts > .chart.curve + .chart.curve { margin-top: 0; }
-  .compare-page .compare-table, .compare-page .setup { max-width: 760px; }
+  .compare-page .compare-table { table-layout: fixed; }
 }
 
 /* Account on the shared width: you and sign-in left, sessions right. */
