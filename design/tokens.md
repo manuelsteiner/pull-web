@@ -27,7 +27,7 @@ it holds for the web unchanged. The web-only additions are at the end.
   --card:         #141413;
   --card-border:  #2A2927;
   --sheet-edge:   #211F1D;
-  --divider:      #1A1918;
+  --divider:      #2A2927;
   --toast-border: #2E3A2C;
   --amber-line:   #4A3A26;   /* border of an amber notice box (from the hub's setup page) */
 

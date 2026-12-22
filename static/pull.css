@@ -9,7 +9,7 @@
   --background: #000000; --text: #F2EEE7; --muted: #8C877F; --dim: #5F5C57;
   --track: #1F1E1D; --hairline: #2E2D2B; --crema: #C9A97A; --straw: #D6C08F; --green: #A9C9A4; --amber: #E3A65B; --dot-green: #4FA846;
   --dot-inactive: #3A3936; --card: #141413; --card-border: #2A2927; --sheet-edge: #211F1D;
-  --divider: #1A1918; --toast-border: #2E3A2C; --amber-line: #4A3A26;
+  --divider: #2A2927; --toast-border: #2E3A2C; --amber-line: #4A3A26;
   --hover: color-mix(in srgb, var(--text) 5%, var(--card));
   --selected: color-mix(in srgb, var(--text) 9%, var(--card));
   --focus: var(--crema); --scrim: rgb(0 0 0 / 0.6); --input: var(--background);
