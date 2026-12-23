@@ -175,7 +175,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                             ask(q: if i == 0 { "Delete the cover photo?".to_owned() } else { format!("Delete photo {}?", i + 1) }, detail: if i == 0 && photos.len() > 1 { "The next photo becomes the cover. This can't be undone." } else { "This can't be undone." }, ok: "Delete", kind: "danger")
                                             <input type="hidden" name="image_id" value=(&ph.id)>
                                             <input type="hidden" name="action" value="delete">
-                                            <button class="icon-btn small danger" type="submit" aria-label=(format!("Delete photo {}", i + 1)) title="Delete">icon(name: "trash")</button>
+                                            <button type="submit" aria-label=(format!("Delete photo {}", i + 1))>icon(name: "trash") "Delete"</button>
                                         </form>
                                     </figure>
                                 }

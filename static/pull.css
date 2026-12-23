@@ -913,7 +913,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .ph .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ph .badge { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.72); color: #F2EEE7;
              font-size: var(--fs-tag); letter-spacing: 0.06em; text-transform: uppercase; }
-.ph .ops { display: grid; justify-items: center; padding-top: 4px; }
+.ph .ops button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px 0 2px; border: 0; border-radius: 8px; background: none;
+                  color: var(--amber); font: inherit; font-size: var(--fs-label); cursor: pointer; }
+.ph .ops button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ph .ops .icon { width: 15px; height: 15px; }
 .cover-pick .img { display: block; }
 .cover-pick > summary { border-radius: 12px; }
 .icon-btn.small { width: 30px; height: 30px; }
