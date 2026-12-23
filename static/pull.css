@@ -703,8 +703,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 
 .drops { display: inline-flex; gap: 5px; vertical-align: middle; }
 .drops svg { width: 10px; height: 12px; }
-.drops path { stroke: var(--hairline); stroke-width: 1.5px; fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.drops .full path { stroke: var(--text); fill: var(--text); }
+.drops path { stroke: var(--dot-inactive); stroke-width: 1.5px; fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.drops .full path { stroke: var(--crema); fill: var(--crema); }
 .big-drops .drops { gap: 10px; }
 .big-drops .drops svg { width: 18px; height: 21px; }
 .rating { display: inline-flex; gap: 4px; border: 0; padding: 0; margin: 0; }
@@ -846,7 +846,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .bean-stats .share span { display: block; height: 100%; background: var(--muted); border-radius: 2px; }
 .score { flex: none; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .score svg { width: 10px; height: 12px; }
-.score path { stroke: var(--text); fill: var(--text); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.score path { stroke: var(--crema); fill: var(--crema); stroke-width: 1.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .stat-table.flush { margin-top: 0; }
 /* A table right under another: as far as one under a chart. */
 :is(.table-scroll, .stat-table) + .stat-table:not(.flush) { margin-top: 32px; }
