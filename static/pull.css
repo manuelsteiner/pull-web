@@ -711,14 +711,14 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .rating label { cursor: pointer; padding: 6px 5px; display: grid; }
 .rating input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .rating svg { width: 24px; height: 27px; }
-.rating path { stroke: var(--hairline); stroke-width: 1.5px; fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill 150ms, stroke 150ms; }
-.rating label.on path { stroke: var(--text); fill: var(--text); }
-/* Hover as the quick rating below, in the form's own tone. */
+.rating path { stroke: var(--dot-inactive); stroke-width: 1.5px; fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: fill 150ms, stroke 150ms; }
+.rating label.on path { stroke: var(--crema); fill: var(--crema); }
+/* Colours and hover as the quick rating below. */
 @media (hover: hover) {
-  .rating:hover label path { stroke: var(--text); fill: color-mix(in srgb, var(--text) 45%, transparent); }
-  .rating:hover label.on path { fill: var(--text); }
-  .rating label:hover ~ label path { stroke: var(--hairline); fill: transparent; }
-  .rating label:hover ~ label.on path { stroke: var(--text); fill: color-mix(in srgb, var(--text) 30%, transparent); }
+  .rating:hover label path { stroke: var(--crema); fill: color-mix(in srgb, var(--crema) 45%, transparent); }
+  .rating:hover label.on path { fill: var(--crema); }
+  .rating label:hover ~ label path { stroke: var(--dot-inactive); fill: transparent; }
+  .rating label:hover ~ label.on path { stroke: var(--crema); fill: color-mix(in srgb, var(--crema) 30%, transparent); }
 }
 .rating input:focus-visible + svg { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 /* Quick rating (shot and bag pages): five drop buttons, crema when set.
