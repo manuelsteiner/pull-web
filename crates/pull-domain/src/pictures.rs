@@ -76,6 +76,7 @@ pub const PICTURES: &[Picture] = &[
     pic(B, "moccamaster", "Filter machine", "moccamaster,technivorm,filter machine,batch brew,aiden,ratio six"),
     pic(B, "xbloom", "xBloom", "xbloom"),
     pic(B, "moka", "Moka pot", "moka,bialetti,mokka,brikka,herdkanne"),
+    pic(B, "moka-venus", "Bialetti Venus", "venus,bialetti venus,moka venus"),
     pic(B, "siphon", "Siphon", "siphon,syphon,vacuum pot"),
     pic(B, "cezve", "Cezve", "cezve,ibrik,turkish,briki"),
     pic(B, "coldbrew", "Cold brew bottle", "cold brew,cold drip,mizudashi,toddy"),
@@ -231,7 +232,7 @@ mod tests {
     fn names_find_their_picture() {
         let brewer = |n: &str, m: &str| shown(Kind::Brewer, None, &[n], Some(m));
         for (n, k) in [
-            ("Origami", "origami"), ("Hario V60 02", "v60"), ("Hario Switch", "switch"), ("V60 Switch", "switch"), ("Orea O1", "orea-o1"), ("Orea O2", "orea-o2"),
+            ("Bialetti Venus", "moka-venus"), ("Bialetti Moka Express", "moka"), ("Origami", "origami"), ("Hario V60 02", "v60"), ("Hario Switch", "switch"), ("V60 Switch", "switch"), ("Orea O1", "orea-o1"), ("Orea O2", "orea-o2"),
             ("Orea Z1 MK2", "orea-z1"), ("Fellow Stagg [X]", "stagg-x"), ("Kalita Wave 185", "wave"), ("AeroPress Go", "aeropress"), ("Clever Dripper", "clever"),
         ] {
             assert_eq!(brewer(n, "pourover"), k, "{n}");
