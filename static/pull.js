@@ -282,7 +282,7 @@
     var plain = method ? null : tiles[tiles.length - 1];
     function update() {
       var hit = null;
-      from.forEach(function (i) { hit = hit || match(i.value); });
+      from.forEach(function (i) { hit = hit || match(i.options ? (i.value ? i.options[i.selectedIndex].text : "") : i.value); });
       hit = hit || (method ? tile(methods[method.value] || "dripper") : plain);
       if (!hit) return;
       auto.querySelector(".pic").innerHTML = hit.querySelector(".pic").innerHTML;

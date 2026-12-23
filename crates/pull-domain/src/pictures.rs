@@ -1,4 +1,4 @@
-//! The drawings of brewers, machines and prep tools: which there are, what
+//! The drawings of brewers, machines, prep tools, grinders and kettles: which there are, what
 //! they're called, and which one fits a name. The art is made by
 //! design/pictures/pictures.py (pictures.txt).
 
@@ -9,6 +9,8 @@ pub enum Kind {
     Brewer,
     Machine,
     Prep,
+    Grinder,
+    Kettle,
 }
 
 impl Kind {
@@ -17,6 +19,8 @@ impl Kind {
             Kind::Brewer => "brewer",
             Kind::Machine => "machine",
             Kind::Prep => "prep",
+            Kind::Grinder => "grinder",
+            Kind::Kettle => "kettle",
         }
     }
 
@@ -26,6 +30,8 @@ impl Kind {
             Kind::Brewer => "dripper",
             Kind::Machine => "machine",
             Kind::Prep => "tools",
+            Kind::Grinder => "grinder",
+            Kind::Kettle => "kettle-stove",
         }
     }
 }
@@ -44,7 +50,7 @@ const fn pic(kind: Kind, key: &'static str, label: &'static str, words: &'static
     Picture { key, kind, label, words }
 }
 
-use Kind::{Brewer as B, Machine as M, Prep as P};
+use Kind::{Brewer as B, Grinder as G, Kettle as K, Machine as M, Prep as P};
 
 /// In the order they are offered.
 pub const PICTURES: &[Picture] = &[
@@ -110,6 +116,23 @@ pub const PICTURES: &[Picture] = &[
     pic(P, "server", "Server", "server,carafe,decanter"),
     pic(P, "spoon", "Spoon", "spoon,stir,swirl"),
     pic(P, "tools", "Other", "tool"),
+    pic(G, "allground", "AllGround", "allground,all ground,fiorenzato,f64,f83"),
+    pic(G, "sculptor", "Timemore Sculptor", "sculptor,064,078,timemore sculptor"),
+    pic(G, "ode", "Fellow Ode", "ode,opus,fellow"),
+    pic(G, "niche", "Niche Zero", "niche"),
+    pic(G, "df64", "Single-dose grinder", "df64,df83,df54,single dos,lagom,option o,acaia orbit,zerno,weber,kafatek"),
+    pic(G, "eureka", "Eureka Mignon", "eureka,mignon,specialita"),
+    pic(G, "encore", "Baratza Encore", "encore,baratza,virtuoso,sette,smart grinder,wilfa"),
+    pic(G, "ek43", "EK43", "ek43,ek 43,mahlkonig,mahlkönig,ditting"),
+    pic(G, "aergrind", "Aergrind", "aergrind,feldgrind,feld,made by knock,knock"),
+    pic(G, "comandante", "Comandante", "comandante,c40,c60"),
+    pic(G, "hand-grinder", "Hand grinder", "hand grinder,handmühle,manual,1zpresso,kingrinder,timemore,chestnut,hario,porlex,rhino,kinu,orphan"),
+    pic(G, "grinder", "Grinder", "grinder,mazzer,mahlwerk"),
+    pic(K, "stagg-ekg", "Stagg EKG", "stagg,ekg,fellow,corvo"),
+    pic(K, "gooseneck-electric", "Electric gooseneck", "gooseneck,brewista,timemore,electric gooseneck,variable,temperature,acaia"),
+    pic(K, "buono", "Hario Buono", "buono,hario,kalita"),
+    pic(K, "kettle-electric", "Electric kettle", "electric,wasserkocher,smeg,bosch,philips,xiaomi"),
+    pic(K, "kettle-stove", "Stovetop kettle", "stove,whistling,induction"),
 ];
 
 pub fn of(kind: Kind) -> impl Iterator<Item = &'static Picture> {
@@ -227,6 +250,19 @@ mod tests {
             ("Distributor", "", "distributor"), ("Thingy", "a brush, really", "brush"), ("Thingy", "", "tools"),
         ] {
             assert_eq!(shown(Kind::Prep, None, &[n, note], None), k, "{n}");
+        }
+    }
+
+    #[test]
+    fn grinders_and_kettles_find_theirs() {
+        for (n, k) in [
+            ("Fiorenzato AllGround Sense", "allground"), ("Made By Knock Aergrind", "aergrind"), ("Timemore Sculptor 078SSP", "sculptor"), ("Timemore C3", "hand-grinder"),
+            ("Comandante C40", "comandante"), ("Fellow Ode Gen 2", "ode"), ("Mahlkönig EK43", "ek43"), ("Something", "grinder"),
+        ] {
+            assert_eq!(shown(Kind::Grinder, None, &[n], None), k, "{n}");
+        }
+        for (n, k) in [("Stagg EKG Pro", "stagg-ekg"), ("Hario Buono", "buono"), ("Electric gooseneck", "gooseneck-electric"), ("Grandma's", "kettle-stove")] {
+            assert_eq!(shown(Kind::Kettle, None, &[n], None), k, "{n}");
         }
     }
 

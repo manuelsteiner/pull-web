@@ -459,7 +459,7 @@ pub(crate) fn prep_field(b: &serde_json::Map<String, Value>) -> Result<Option<Ve
 }
 
 pub fn grinder_json(g: &pull_store::Grinder) -> Value {
-    json!({ "id": g.id, "name": g.name, "note": g.note, "archived_at": g.archived_at, "default_for_new": g.default_for_new, "shots": g.shots, "created_at": g.created_at })
+    json!({ "id": g.id, "name": g.name, "note": g.note, "archived_at": g.archived_at, "default_for_new": g.default_for_new, "shots": g.shots, "created_at": g.created_at, "picture": g.picture, "picture_shown": g.picture_shown() })
 }
 
 pub fn prep_tool_json(t: &pull_store::PrepTool) -> Value {

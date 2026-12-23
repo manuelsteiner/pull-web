@@ -616,7 +616,7 @@ with (`name` is the tool's current name). Usually one step, but any number.
 GET  /api/v1/prep-tools?mode=all|espresso|filter   {"prep_tools": [{"id", "name", "setting", "note", "mode", "archived_at", "shots", "picture", "picture_shown"}]}   shots:read
 POST /api/v1/prep-tools                 {"name", "setting"?, "note"?, "mode"?} → 201        shots:write
 PATCH /api/v1/prep-tools/{id}           any of name, setting, note, mode, picture; "archived": true|false
-GET  /api/v1/pictures                   {"pictures": [{"key", "kind": brewer|machine|prep, "label"}]}: the drawings to choose from. `picture` on a brewer, machine or prep tool is the chosen key (null or "" sent: automatic, by the name); `picture_shown` is the one to draw
+GET  /api/v1/pictures                   {"pictures": [{"key", "kind": brewer|machine|prep|grinder|kettle, "label"}]}: the drawings to choose from. `picture` on a brewer, machine, prep tool, grinder or kettle is the chosen key (null or "" sent: automatic, by the name); `picture_shown` is the one to draw
 DELETE /api/v1/prep-tools/{id}          only a tool no shot used (409: archive it)
 PATCH /api/v1/shots/{id}                {"prep": [{"tool_id", "setting"?}, …]}   the whole list; [] or null clears
 ```

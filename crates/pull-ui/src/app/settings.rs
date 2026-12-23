@@ -259,6 +259,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     for k in &kettles {
                         <li class=(if k.archived_at.is_some() { "archived" } else { "" })>
                             <a href=(format!("/settings/kettles/{}", k.id))>
+                                crate::ui::picture(key: k.picture_shown(), class: "row")
                                 <span class="what"><span>(&k.name) if k.default_for_new { crate::ui::default_mark() }</span>
                                     <span class="secondary">
                                         if k.archived_at.is_some() { "Archived · " }

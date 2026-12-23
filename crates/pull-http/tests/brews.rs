@@ -230,6 +230,13 @@ async fn pictures_follow_the_name_until_one_is_chosen() {
     let (_, p) = call(&app, "POST", "/api/v1/prep-tools", t, Some(json!({"name": "Nope", "picture": "brush"}))).await;
     assert_eq!(p["picture_shown"], "brush", "a refused one left nothing behind");
 
+    for (path, name, auto, other) in [("grinders", "Fiorenzato AllGround Sense", "allground", "niche"), ("kettles", "Hario Buono", "buono", "stagg-ekg")] {
+        let (_, g) = call(&app, "POST", &format!("/api/v1/{path}"), t, Some(json!({"name": name}))).await;
+        assert_eq!((&g["picture"], &g["picture_shown"]), (&Value::Null, &json!(auto)));
+        let (_, g) = call(&app, "PATCH", &format!("/api/v1/{path}/{}", g["id"].as_str().unwrap()), t, Some(json!({"picture": other}))).await;
+        assert_eq!((&g["picture_shown"], &g["name"]), (&json!(other), &json!(name)));
+    }
+
     let (_, m) = call(&app, "POST", "/api/v1/machines", t, Some(json!({"name": "Micra", "model": "Linea Micra"}))).await;
     assert_eq!(m["picture_shown"], "linea-micra");
     let (_, m) = call(&app, "PATCH", &format!("/api/v1/machines/{}", m["id"].as_str().unwrap()), t, Some(json!({"picture": "e61"}))).await;

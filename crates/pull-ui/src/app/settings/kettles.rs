@@ -12,7 +12,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{back, guard, pull, user_error};
+use crate::ui::{back, guard, picture_field, pull, user_error};
 
 pub(crate) const HERE: &str = "/settings/kettles";
 
@@ -27,6 +27,8 @@ pub(crate) fn plural(n: i64) -> String {
 /// A kettle's fields, on New kettle and in its Edit.
 #[topcoat::view::component]
 pub(crate) async fn kettle_fields(cx: &Cx, k: Option<pull_store::Kettle>) -> Result<impl View> {
+    let chosen = k.as_ref().and_then(|k| k.picture.clone());
+    let auto = k.as_ref().map_or("kettle-stove", |k| pull_store::Kettle { picture: None, ..k.clone() }.picture_shown());
     let (name, kind, address, note) = k.map(|k| (k.name, k.kind.unwrap_or_default(), k.address, k.note)).unwrap_or_default();
     Ok(view! {
         <div class="field-row two">
@@ -53,6 +55,7 @@ pub(crate) async fn kettle_fields(cx: &Cx, k: Option<pull_store::Kettle>) -> Res
             <label for="k-note">"Note"</label>
             <input id="k-note" name="note" maxlength="200" value=(&note) placeholder="On the counter by the window">
         </div>
+        picture_field(kind: pull_domain::pictures::Kind::Kettle, chosen: chosen, auto: auto, from: "k-kind k-name k-note")
     })
 }
 
@@ -72,6 +75,8 @@ pub struct KettleForm {
     archived: String,
     #[serde(default)]
     default: String,
+    #[serde(default)]
+    picture: String,
 }
 
 impl KettleForm {
@@ -84,7 +89,10 @@ impl KettleForm {
 pub async fn add(cx: &Cx, Form(f): Form<KettleForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).add_kettle(&f.input(), None).await {
-        Ok(k) => back(&here(&k.id), "saved", &format!("Added {}", k.name)),
+        Ok(k) => match pull(cx).set_picture(pull_domain::pictures::Kind::Kettle, &k.id, &f.picture, None).await {
+            Ok(()) => back(&here(&k.id), "saved", &format!("Added {}", k.name)),
+            Err(e) => back(&format!("{}/edit", here(&k.id)), "error", &user_error(e)?),
+        },
         Err(e) => back(&here("new"), "error", &user_error(e)?),
     })
 }
@@ -93,7 +101,10 @@ pub async fn add(cx: &Cx, Form(f): Form<KettleForm>) -> Result<SeeOther> {
 pub async fn save(cx: &Cx, Form(f): Form<KettleForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).edit_kettle(&f.id, &f.input(), None).await {
-        Ok(k) => back(&here(&k.id), "saved", &format!("Saved {}", k.name)),
+        Ok(k) => match pull(cx).set_picture(pull_domain::pictures::Kind::Kettle, &k.id, &f.picture, None).await {
+            Ok(()) => back(&here(&k.id), "saved", &format!("Saved {}", k.name)),
+            Err(e) => back(&format!("{}/edit", here(&k.id)), "error", &user_error(e)?),
+        },
         Err(e) => back(&format!("{}/edit", here(&f.id)), "error", &user_error(e)?),
     })
 }

@@ -278,14 +278,21 @@ struct GrinderBody {
     name: String,
     #[serde(default)]
     note: String,
+    picture: Option<String>,
 }
 
 async fn create_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<GrinderBody>) -> Result<Response, ApiError> {
-    let g = pull.add_grinder(&b.name, &b.note, Some(&d.id)).await?;
+    let picture = b.picture.unwrap_or_default();
+    pull_domain::pictures::check(pull_domain::pictures::Kind::Grinder, &picture).map_err(|e| ApiError::bad(e.0))?;
+    let mut g = pull.add_grinder(&b.name, &b.note, Some(&d.id)).await?;
+    if !picture.trim().is_empty() {
+        pull.set_picture(pull_domain::pictures::Kind::Grinder, &g.id, &picture, Some(&d.id)).await?;
+        g = pull.grinder(&g.id).await?;
+    }
     Ok((StatusCode::CREATED, Json(crate::api::grinder_json(&g))).into_response())
 }
 
-/// Any of name, note; `archived: true|false`; `default_for_new: true|false`.
+/// Any of name, note, picture; `archived: true|false`; `default_for_new: true|false`.
 async fn update_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
     let b = body_object(&v)?;
     let cur = pull.grinder(&id).await?;
@@ -296,6 +303,9 @@ async fn update_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
     }
     if let Some(Some(a)) = field::<bool>(b, "archived")? {
         pull.archive_grinder(&id, a, Some(&d.id)).await?;
+    }
+    if let Some(k) = field::<String>(b, "picture")? {
+        pull.set_picture(pull_domain::pictures::Kind::Grinder, &id, &k.unwrap_or_default(), Some(&d.id)).await?;
     }
     if let Some(Some(def)) = field::<bool>(b, "default_for_new")? {
         pull.set_default_grinder(&id, def, Some(&d.id)).await?;
@@ -309,7 +319,7 @@ async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The drawings a brewer, machine or prep tool can show; the art itself is
+/// The drawings gear can show; the art itself is
 /// in the app and in the web pages.
 async fn pictures(_: ClientAuth) -> Json<Value> {
     Json(json!({ "pictures": pull_domain::pictures::PICTURES.iter().map(|p| json!({ "key": p.key, "kind": p.kind.as_str(), "label": p.label })).collect::<Vec<_>>() }))

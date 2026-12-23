@@ -17,9 +17,18 @@ pub struct Grinder {
     pub created_at: i64,
     /// Shots on it (not deleted).
     pub shots: i64,
+    /// The chosen drawing; None: automatic.
+    pub picture: Option<String>,
 }
 
-const SELECT: &str = "SELECT g.id, g.name, g.note, g.archived_at, g.default_for_new != 0 AS default_for_new, g.created_at,
+impl Grinder {
+    /// The drawing to show (`pull_domain::pictures`).
+    pub fn picture_shown(&self) -> &'static str {
+        pull_domain::pictures::shown(pull_domain::pictures::Kind::Grinder, self.picture.as_deref(), &[&self.name, &self.note], None)
+    }
+}
+
+const SELECT: &str = "SELECT g.id, g.name, g.note, g.archived_at, g.default_for_new != 0 AS default_for_new, g.created_at, g.picture,
   (SELECT COUNT(*) FROM brews s WHERE s.grinder_id = g.id AND s.deleted_at IS NULL) AS shots
 FROM grinders g";
 

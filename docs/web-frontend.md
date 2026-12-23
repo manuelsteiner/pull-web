@@ -62,7 +62,7 @@ looking at it. It replaces the PocketBase admin UI.
 - **Big numbers** at the top of a bean, a shot and a filter brew: the same
   `.figures` row, three equal columns set apart by space, no vertical
   lines; one size; a dim line under a value only on shots and brews.
-- **Pictures** of brewers, machines and prep tools: our own drawings, one set
+- **Pictures** of brewers, machines, prep tools, grinders and kettles: our own drawings, one set
   of shapes and tones for light and dark (design/pictures/pictures.py; the app
   gets the same as SVGs). 48 px in the lists, 88 px by the title. Automatic
   picks by the longest word that fits the name, then the note or model, then

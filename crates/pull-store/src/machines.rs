@@ -68,13 +68,15 @@ const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at
   (SELECT COUNT(*) FROM brews b WHERE b.machine_id = machines.id AND b.deleted_at IS NULL) AS shots";
 
 impl Store {
-    /// The drawing of a brewer, machine or prep tool; None: automatic.
+    /// The drawing of a piece of gear; None: automatic.
     pub async fn set_picture(&self, kind: pull_domain::pictures::Kind, id: &str, picture: Option<&str>, device: Option<&str>) -> Result<()> {
         use pull_domain::pictures::Kind;
         let (sql, entity) = match kind {
             Kind::Brewer => ("UPDATE brewers SET picture = ?, updated_at = ? WHERE id = ?", Some("brewer")),
             Kind::Machine => ("UPDATE machines SET picture = ?, updated_at = ? WHERE id = ?", None),
             Kind::Prep => ("UPDATE prep_tools SET picture = ?, updated_at = ? WHERE id = ?", Some("prep_tool")),
+            Kind::Grinder => ("UPDATE grinders SET picture = ?, updated_at = ? WHERE id = ?", Some("grinder")),
+            Kind::Kettle => ("UPDATE kettles SET picture = ?, updated_at = ? WHERE id = ?", Some("kettle")),
         };
         if sqlx::query(sql).bind(picture).bind(now()).bind(id).execute(&self.pool).await?.rows_affected() == 0 {
             return Err(Error::NotFound);

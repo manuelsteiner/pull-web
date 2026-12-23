@@ -56,7 +56,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         return Ok(view! {
             <main id="main" class="narrow">
                 <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-                <div class="page-head"><h1>"New kettle"</h1></div>
+                <div class="page-head pic-head">crate::ui::picture(key: "kettle-stove", class: "head") <div><h1>"New kettle"</h1></div></div>
                 notices(saved: msg.saved.clone(), error: msg.error.clone())
                 <p class="secondary lead">"Every filter brew can say which kettle heated its water. A smart kettle also shows its temperature on the brew screen, takes the recipe's temperature, and heats when you tap Heat."</p>
                 <form class="form" method="post" action=(format!("{HERE}/add"))>
@@ -93,7 +93,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-            <div class="page-head"><h1>(&k.name) if k.default_for_new { crate::ui::default_mark() }</h1></div>
+            <div class="page-head pic-head">
+                crate::ui::picture(key: k.picture_shown(), class: "head")
+                <div><h1>(&k.name) if k.default_for_new { crate::ui::default_mark() }</h1></div>
+            </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
             <div class="page-cols"><div class="col-a">

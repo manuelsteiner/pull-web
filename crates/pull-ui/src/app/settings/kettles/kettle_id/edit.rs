@@ -26,7 +26,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(here(&id))>icon(name: "back") (&k.name)</a>
-            <div class="page-head"><h1>"Edit kettle"</h1></div>
+            <div class="page-head pic-head">crate::ui::picture(key: k.picture_shown(), class: "head") <div><h1>"Edit kettle"</h1></div></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             <form class="form" method="post" action=(format!("{HERE}/save"))>
                 <input type="hidden" name="id" value=(&k.id)>

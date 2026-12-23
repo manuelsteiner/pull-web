@@ -222,7 +222,7 @@ pub async fn mode_glyph(cx: &Cx, shot: bool) -> Result<impl View> {
     })
 }
 
-/// A drawing of a brewer, machine or prep tool (`pull_domain::pictures`).
+/// A drawing of a piece of gear (`pull_domain::pictures`).
 /// Decorative: the name is always next to it.
 #[component]
 pub async fn picture(cx: &Cx, key: &'static str, class: &'static str) -> Result<impl View> {

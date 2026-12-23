@@ -25,9 +25,17 @@ pub struct Kettle {
     pub created_at: i64,
     /// Brews with it (not deleted).
     pub brews: i64,
+    /// The chosen drawing; None: automatic.
+    pub picture: Option<String>,
 }
 
 impl Kettle {
+    /// The drawing to show (`pull_domain::pictures`); a smart kettle's type
+    /// says more than its name.
+    pub fn picture_shown(&self) -> &'static str {
+        pull_domain::pictures::shown(pull_domain::pictures::Kind::Kettle, self.picture.as_deref(), &[self.kind_label().unwrap_or(""), &self.name, &self.note], None)
+    }
+
     /// Smart: a known kind and an address to reach it at.
     pub fn smart(&self) -> bool {
         self.kind.is_some() && !self.address.is_empty()
@@ -48,7 +56,7 @@ pub struct KettleInput {
     pub note: String,
 }
 
-const SELECT: &str = "SELECT k.id, k.name, k.kind, k.address, k.note, k.default_for_new != 0 AS default_for_new, k.archived_at, k.created_at,
+const SELECT: &str = "SELECT k.id, k.name, k.kind, k.address, k.note, k.default_for_new != 0 AS default_for_new, k.archived_at, k.created_at, k.picture,
   (SELECT COUNT(*) FROM brews s WHERE s.kettle_id = k.id AND s.deleted_at IS NULL) AS brews
 FROM kettles k";
 

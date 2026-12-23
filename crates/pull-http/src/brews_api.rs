@@ -65,7 +65,7 @@ pub fn brewer_json(w: &pull_store::Brewer) -> Value {
 pub fn kettle_json(k: &pull_store::Kettle) -> Value {
     json!({
         "id": k.id, "name": k.name, "kind": k.kind, "kind_label": k.kind_label(), "smart": k.smart(), "address": k.address,
-        "note": k.note, "default": k.default_for_new, "archived_at": k.archived_at, "brews": k.brews, "created_at": k.created_at,
+        "note": k.note, "default": k.default_for_new, "archived_at": k.archived_at, "brews": k.brews, "created_at": k.created_at, "picture": k.picture, "picture_shown": k.picture_shown(),
     })
 }
 
@@ -341,17 +341,23 @@ struct KettleBody {
     note: String,
     #[serde(default)]
     default: Option<bool>,
+    picture: Option<String>,
 }
 
 async fn create_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<KettleBody>) -> Result<Response, ApiError> {
+    let picture = b.picture.unwrap_or_default();
+    pull_domain::pictures::check(pull_domain::pictures::Kind::Kettle, &picture).map_err(|e| ApiError::bad(e.0))?;
     let k = pull.add_kettle(&pull_store::KettleInput { name: b.name, kind: b.kind, address: b.address, note: b.note }, Some(&d.id)).await?;
     if let Some(def) = b.default {
         pull.set_default_kettle(&k.id, def, Some(&d.id)).await?;
     }
+    if !picture.trim().is_empty() {
+        pull.set_picture(pull_domain::pictures::Kind::Kettle, &k.id, &picture, Some(&d.id)).await?;
+    }
     Ok((StatusCode::CREATED, Json(kettle_json(&pull.kettle(&k.id).await?))).into_response())
 }
 
-/// Any of name, kind (null: plain), address, note; `default` and
+/// Any of name, kind (null: plain), address, note, picture; `default` and
 /// `archived` true|false.
 async fn update_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let b = object(&body)?;
@@ -367,6 +373,9 @@ async fn update_kettle(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path
     }
     if let Some(Some(a)) = patch_field::<bool>(&b, "archived")? {
         pull.archive_kettle(&id, a, Some(&d.id)).await?;
+    }
+    if let Some(k) = patch_field::<String>(&b, "picture")? {
+        pull.set_picture(pull_domain::pictures::Kind::Kettle, &id, &k.unwrap_or_default(), Some(&d.id)).await?;
     }
     if let Some(Some(def)) = patch_field::<bool>(&b, "default")? {
         pull.set_default_kettle(&id, def, Some(&d.id)).await?;

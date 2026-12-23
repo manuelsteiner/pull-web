@@ -13,7 +13,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, pull, user_error},
+    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
 };
 
 pub(crate) const HERE: &str = "/settings/grinders";
@@ -25,6 +25,8 @@ pub(crate) fn plural(n: i64) -> String {
 /// A grinder's fields, on its page and on New grinder.
 #[topcoat::view::component]
 pub(crate) async fn grinder_fields(cx: &Cx, g: Option<pull_store::Grinder>) -> Result<impl View> {
+    let chosen = g.as_ref().and_then(|g| g.picture.clone());
+    let auto = g.as_ref().map_or("grinder", |g| pull_store::Grinder { picture: None, ..g.clone() }.picture_shown());
     let (name, note) = g.map(|g| (g.name, g.note)).unwrap_or_default();
     Ok(view! {
         <div class="field">
@@ -35,6 +37,7 @@ pub(crate) async fn grinder_fields(cx: &Cx, g: Option<pull_store::Grinder>) -> R
             <label for="g-note">"Note"</label>
             <input id="g-note" name="note" maxlength="500" value=(&note)>
         </div>
+        picture_field(kind: pull_domain::pictures::Kind::Grinder, chosen: chosen, auto: auto, from: "g-name g-note")
     })
 }
 
@@ -56,6 +59,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         for g in &grinders {
                             <li>
                                 <a class="tool" href=(format!("{HERE}/{}", g.id))>
+                                    picture(key: g.picture_shown(), class: "row")
                                     <span class="what">
                                         <span>(&g.name) if g.default_for_new { crate::ui::default_mark() }</span>
                                         <span class="secondary">
@@ -86,13 +90,18 @@ pub struct GrinderForm {
     note: String,
     #[serde(default)]
     archived: String,
+    #[serde(default)]
+    picture: String,
 }
 
 #[route(POST "./add")]
 pub async fn add(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).add_grinder(&f.name, &f.note, None).await {
-        Ok(g) => back(HERE, "saved", &format!("Added {}", g.name)),
+        Ok(g) => match pull(cx).set_picture(pull_domain::pictures::Kind::Grinder, &g.id, &f.picture, None).await {
+            Ok(()) => back(HERE, "saved", &format!("Added {}", g.name)),
+            Err(e) => back(&format!("{HERE}/{}", g.id), "error", &user_error(e)?),
+        },
         Err(e) => back(&format!("{HERE}/new"), "error", &user_error(e)?),
     })
 }
@@ -101,7 +110,10 @@ pub async fn add(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
 pub async fn save(cx: &Cx, Form(f): Form<GrinderForm>) -> Result<SeeOther> {
     guard(cx).await?;
     Ok(match pull(cx).edit_grinder(&f.id, &f.name, &f.note, None).await {
-        Ok(g) => back(HERE, "saved", &format!("Saved {}", g.name)),
+        Ok(g) => match pull(cx).set_picture(pull_domain::pictures::Kind::Grinder, &g.id, &f.picture, None).await {
+            Ok(()) => back(HERE, "saved", &format!("Saved {}", g.name)),
+            Err(e) => back(&format!("{HERE}/{}", g.id), "error", &user_error(e)?),
+        },
         Err(e) => back(&format!("{HERE}/{}", f.id), "error", &user_error(e)?),
     })
 }
