@@ -238,14 +238,16 @@ pub async fn picture(cx: &Cx, key: &'static str, class: &'static str) -> Result<
 /// Automatic current while they're typed.
 #[component]
 pub async fn picture_pick(cx: &Cx, kind: pull_domain::pictures::Kind, chosen: Option<String>, auto: &'static str, from: &'static str, #[default] method: Option<&'static str>) -> Result<impl View> {
-    use pull_domain::pictures::{find, for_method, of};
+    use pull_domain::pictures::{find, for_method, of, offered, shown};
     let now = chosen.as_deref().and_then(|k| find(kind, k));
     let auto_label = find(kind, auto).map(|p| p.label).unwrap_or_default();
     let methods: String = pull_domain::brew::Method::FILTER.iter().map(|m| format!("{}={}", m.as_str(), for_method(m.as_str()))).collect::<Vec<_>>().join(" ");
-    let all: Vec<&'static pull_domain::pictures::Picture> = of(kind).collect();
+    // Shown by name; `rank` is the matching order, for ties.
+    let all: Vec<(&'static pull_domain::pictures::Picture, usize)> = offered(kind).into_iter().map(|p| (p, of(kind).position(|q| q.key == p.key).unwrap_or(0))).collect();
+    let plain = shown(kind, None, &[], None);
     let says = now.map_or_else(|| format!("Picture: Automatic, {auto_label}"), |p| format!("Picture: {}", p.label));
     Ok(view! {
-        <details class="pic-pick" data-from=(from) data-method=(method.unwrap_or_default()) data-methods=(methods)>
+        <details class="pic-pick" data-from=(from) data-method=(method.unwrap_or_default()) data-methods=(methods) data-plain=(plain)>
             <summary aria-label=(says) title="Change picture">
                 picture(key: now.map_or(auto, |p| p.key), class: "head")
                 <span class="pic-edit">icon(name: "edit")</span>
@@ -256,8 +258,8 @@ pub async fn picture_pick(cx: &Cx, kind: pull_domain::pictures::Kind, chosen: Op
                         <input type="radio" name="picture" value="" form="gear" checked=(now.is_none())>
                         picture(key: auto, class: "") <span>"Automatic"</span> <small>(auto_label)</small>
                     </label>
-                    for p in all {
-                        <label class="pic-tile" data-words=(p.words)>
+                    for (p, rank) in all {
+                        <label class="pic-tile" data-words=(p.words) data-rank=(rank)>
                             <input type="radio" name="picture" value=(p.key) form="gear" checked=(now.is_some_and(|n| n.key == p.key))>
                             picture(key: p.key, class: "") <span>(p.label)</span>
                         </label>

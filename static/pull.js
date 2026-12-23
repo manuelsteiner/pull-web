@@ -274,16 +274,16 @@
     function tile(key) { return tiles.filter(function (t) { return t.querySelector("input").value === key; })[0]; }
     function match(text) {
       var t = " " + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), best = null, len = 0;
-      tiles.slice(1).forEach(function (el) {
+      ranked.forEach(function (el) {
         el.dataset.words.split(",").forEach(function (w) { if (w.length > len && t.indexOf(" " + w) >= 0) { best = el; len = w.length; } });
       });
       return best;
     }
-    var plain = method ? null : tiles[tiles.length - 1];
+    var ranked = tiles.slice(1).sort(function (a, b) { return a.dataset.rank - b.dataset.rank; });
     function update() {
       var hit = null;
       from.forEach(function (i) { hit = hit || match(i.options ? (i.value ? i.options[i.selectedIndex].text : "") : i.value); });
-      hit = hit || (method ? tile(methods[method.value] || "dripper") : plain);
+      hit = hit || tile(method && methods[method.value] || box.dataset.plain);
       if (!hit) return;
       auto.querySelector(".pic").innerHTML = hit.querySelector(".pic").innerHTML;
       var on = tiles.filter(function (t) { return t.querySelector("input").checked; })[0] || auto;

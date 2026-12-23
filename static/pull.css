@@ -1413,7 +1413,8 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 /* Drawings of gear: in lists and by the title. On an add or edit page the
    one by the title has a pencil and opens the set: a popover on desktop, a
    sheet on the phone. */
-.pic { display: block; flex: none; width: 48px; height: 48px; stroke-linejoin: round; stroke-linecap: round; }
+/* No clicks of its own: pull.js swaps the shapes, which would eat one. */
+.pic { pointer-events: none; display: block; flex: none; width: 48px; height: 48px; stroke-linejoin: round; stroke-linecap: round; }
 .pic.row { margin: 2px 0; }
 .archived .pic { opacity: 0.55; }
 .pic.head { width: 88px; height: 88px; margin: 0 0 -6px -8px; }

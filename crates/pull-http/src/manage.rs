@@ -323,7 +323,9 @@ async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
 /// The drawings gear can show; the art itself is
 /// in the app and in the web pages.
 async fn pictures(_: ClientAuth) -> Json<Value> {
-    Json(json!({ "pictures": pull_domain::pictures::PICTURES.iter().map(|p| json!({ "key": p.key, "kind": p.kind.as_str(), "label": p.label })).collect::<Vec<_>>() }))
+    use pull_domain::pictures::{Kind::*, offered};
+    let all: Vec<Value> = [Brewer, Machine, Prep, Grinder, Kettle].into_iter().flat_map(offered).map(|p| json!({ "key": p.key, "kind": p.kind.as_str(), "label": p.label })).collect();
+    Json(json!({ "pictures": all }))
 }
 
 #[derive(Deserialize, Default)]

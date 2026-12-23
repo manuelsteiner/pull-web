@@ -52,7 +52,8 @@ const fn pic(kind: Kind, key: &'static str, label: &'static str, words: &'static
 
 use Kind::{Brewer as B, Grinder as G, Kettle as K, Machine as M, Prep as P};
 
-/// In the order they are offered.
+/// The order settles ties between words of the same length; `offered` is
+/// the order they are shown in.
 pub const PICTURES: &[Picture] = &[
     pic(B, "origami", "Origami", "origami"),
     pic(B, "v60", "V60", "v60,hario"),
@@ -138,6 +139,13 @@ pub const PICTURES: &[Picture] = &[
 
 pub fn of(kind: Kind) -> impl Iterator<Item = &'static Picture> {
     PICTURES.iter().filter(move |p| p.kind == kind)
+}
+
+/// To choose from: by name, "Other" at the end.
+pub fn offered(kind: Kind) -> Vec<&'static Picture> {
+    let mut v: Vec<_> = of(kind).collect();
+    v.sort_by_key(|p| (p.key == "tools", p.label.to_lowercase()));
+    v
 }
 
 pub fn find(kind: Kind, key: &str) -> Option<&'static Picture> {
@@ -252,6 +260,16 @@ mod tests {
         ] {
             assert_eq!(shown(Kind::Prep, None, &[n, note], None), k, "{n}");
         }
+    }
+
+    #[test]
+    fn offered_by_name() {
+        let labels = |k| offered(k).iter().map(|p| p.label).collect::<Vec<_>>();
+        assert_eq!(labels(Kind::Kettle), ["Electric gooseneck", "Electric kettle", "Hario Buono", "Stagg EKG", "Stovetop kettle"]);
+        assert_eq!(labels(Kind::Brewer).last(), Some(&"xBloom"));
+        assert_eq!(labels(Kind::Prep).last(), Some(&"Other"));
+        let all: usize = [Kind::Brewer, Kind::Machine, Kind::Prep, Kind::Grinder, Kind::Kettle].map(|k| offered(k).len()).iter().sum();
+        assert_eq!(all, PICTURES.len());
     }
 
     #[test]
