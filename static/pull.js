@@ -264,7 +264,7 @@
 
   // ---- The drawing by the title: Automatic follows the name while it's typed ----
   // As pull_domain::pictures `matching`: the longest word that fits wins.
-  document.querySelectorAll(".pic-pick").forEach(function (box) {
+  document.querySelectorAll(".pic-pick[data-from]").forEach(function (box) {
     var tiles = Array.prototype.slice.call(box.querySelectorAll(".pic-tile")), auto = tiles[0];
     var from = box.dataset.from.split(" ").map(function (id) { return document.getElementById(id); }).filter(Boolean);
     var method = box.dataset.method && document.getElementById(box.dataset.method);
@@ -316,6 +316,15 @@
     update();
   });
 
+  // ---- The cover photo: a pick posts; the cover itself only closes ----
+  document.querySelectorAll(".cover-pick").forEach(function (box) {
+    var sum = box.querySelector("summary"), now = box.querySelector('[aria-pressed="true"]');
+    function close() { box.open = false; sum.focus({ preventScroll: true }); }
+    now.addEventListener("click", function (e) { e.preventDefault(); close(); });
+    box.addEventListener("keydown", function (e) { if (e.key === "Escape" && box.open) { e.stopPropagation(); close(); } });
+    document.addEventListener("click", function (e) { if (box.open && !box.contains(e.target)) box.open = false; });
+  });
+
   // ---- Password fields: show/hide ----
   document.querySelectorAll(".eye").forEach(function (b) {
     var input = document.getElementById(b.getAttribute("aria-controls"));
@@ -334,8 +343,9 @@
   // ---- Uploads: submit on choose, accept drops ----
   document.querySelectorAll("form.upload").forEach(function (form) {
     var input = form.querySelector("input[type=file]");
-    // A Replace button takes drops on the image it replaces.
-    var zone = form.querySelector(".drop-zone") || form.closest("[data-drop]");
+    // Without a drop zone the image it replaces takes the drop.
+    var zone = form.querySelector(".drop-zone") || form;
+    var note = form.querySelector(".drop-zone span") || form.parentNode.querySelector(".up-note");
     input.addEventListener("change", function () {
       if (!input.files.length) return;
       // A cutout shows on the card's hub previews at once, before the upload ends.
@@ -349,7 +359,7 @@
           img.src = url;
         });
       }
-      form.querySelector("label span").textContent = "Uploading…";
+      note.textContent = "Uploading…";
       form.submit();
     });
     ["dragenter", "dragover"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("over"); }); });

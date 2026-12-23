@@ -10,7 +10,7 @@ use topcoat::{
 use super::{bean_id, edit_path, hub_preview, view_path};
 use crate::{
     app::{Msg, beans::BeanForm},
-    ui::{back, file_url, guard, icon, notices, pull, tenths, user_error},
+    ui::{ask, back, file_url, guard, icon, notices, pull, tenths, user_error},
 };
 
 #[page]
@@ -104,24 +104,22 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="section-head"><h2>"Cutout"</h2></div>
                         <p class="secondary">"The bag on a transparent background, shown on the hub's ready screen."</p>
                         if let Some(c) = &cutout {
-                            <div class="cutout-current" data-drop="">
-                                <div class="box"><img src=(file_url(&c.id, &c.sha256, "hub")) alt=(format!("{} bag cutout", r.name))></div>
+                            <div class="cutout-current">
+                                <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
+                                    <label class="img-pick" title="Replace the cutout: click, or drop a PNG or WebP with transparency">
+                                        <input type="file" name="file" accept="image/png,image/webp" aria-label="Replace the cutout">
+                                        <span class="box"><img src=(file_url(&c.id, &c.sha256, "hub")) alt=(format!("{} bag cutout", r.name))></span>
+                                        <span class="pic-edit">icon(name: "edit")</span>
+                                    </label>
+                                    <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
+                                </form>
                                 <div class="secondary">
-                                    (c.width) " × " (c.height) " px"
+                                    <span class="up-note" role="status">(c.width) " × " (c.height) " px"</span>
                                     if c.transparent == 0 {
                                         <p class="dim">"No transparent background: it will show as a rectangle."</p>
                                     }
-                                </div>
-                                <div class="button-row">
-                                    <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
-                                        <label class="pill small file-pill" title="PNG or WebP with transparency. You can also drop it on the image.">
-                                            <input type="file" name="file" accept="image/png,image/webp">
-                                            icon(name: "edit")
-                                            <span>"Replace"</span>
-                                        </label>
-                                        <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
-                                    </form>
                                     <form method="post" action=(format!("/beans/{id}/image"))>
+                                        ask(q: "Remove the cutout?", detail: "This can't be undone.", ok: "Remove", kind: "danger")
                                         <input type="hidden" name="image_id" value=(&c.id)>
                                         <input type="hidden" name="action" value="delete">
                                         <button class="pill small danger" type="submit">icon(name: "trash") "Remove"</button>
@@ -147,14 +145,37 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             <div class="photo-grid">
                                 for (i, ph) in photos.iter().enumerate() {
                                     <figure class="ph">
-                                        <div class="img">
-                                            <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt=(format!("Photo {} of {}", i + 1, photos.len())) loading="lazy">
-                                            if i == 0 { <span class="badge">"Cover"</span> }
-                                        </div>
+                                        if i == 0 && photos.len() > 1 {
+                                            <details class="pic-pick cover-pick">
+                                                <summary aria-label="Cover photo: change" title="Change cover">
+                                                    <span class="img">
+                                                        <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt="">
+                                                        <span class="badge">"Cover"</span>
+                                                    </span>
+                                                    <span class="pic-edit">icon(name: "edit")</span>
+                                                </summary>
+                                                <form class="pic-pop" method="post" action=(format!("/beans/{id}/image"))>
+                                                    <input type="hidden" name="action" value="cover">
+                                                    <div class="pic-grid" role="group" aria-label="Cover photo">
+                                                        for (n, o) in photos.iter().enumerate() {
+                                                            <button class="pic-tile" type="submit" name="image_id" value=(&o.id) aria-pressed=(if n == 0 { "true" } else { "false" }) aria-label=(if n == 0 { "Photo 1, the cover".to_owned() } else { format!("Make photo {} the cover", n + 1) })>
+                                                                <img src=(file_url(&o.id, &o.sha256, "thumb")) alt="" loading="lazy">
+                                                            </button>
+                                                        }
+                                                    </div>
+                                                </form>
+                                            </details>
+                                        } else {
+                                            <div class="img">
+                                                <img src=(file_url(&ph.id, &ph.sha256, "thumb")) alt=(format!("Photo {} of {}", i + 1, photos.len())) loading="lazy">
+                                                if i == 0 { <span class="badge">"Cover"</span> }
+                                            </div>
+                                        }
                                         <form class="ops" method="post" action=(format!("/beans/{id}/image"))>
+                                            ask(q: if i == 0 { "Delete the cover photo?".to_owned() } else { format!("Delete photo {}?", i + 1) }, detail: if i == 0 && photos.len() > 1 { "The next photo becomes the cover. This can't be undone." } else { "This can't be undone." }, ok: "Delete", kind: "danger")
                                             <input type="hidden" name="image_id" value=(&ph.id)>
-                                            if i > 0 { <button class="link" type="submit" name="action" value="cover">"Make cover"</button> } else { <span class="dim">"Shown first"</span> }
-                                            <button class="icon-btn small danger" type="submit" name="action" value="delete" aria-label=(format!("Delete photo {}", i + 1))>icon(name: "trash")</button>
+                                            <input type="hidden" name="action" value="delete">
+                                            <button class="icon-btn small danger" type="submit" aria-label=(format!("Delete photo {}", i + 1)) title="Delete">icon(name: "trash")</button>
                                         </form>
                                     </figure>
                                 }

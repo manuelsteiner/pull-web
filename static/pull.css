@@ -614,21 +614,13 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 .drop-zone input { display: none; }
 .drop-zone b { color: var(--text); font-weight: 500; }
 .upload { margin-top: 12px; }
-/* The image with its size and buttons beside it; on a phone the buttons go
-   beneath. */
-.cutout-current { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 12px 0 20px; }
-.cutout-current .button-row { margin: 0; align-self: start; }
-.cutout-current .secondary { align-self: end; }
-@media (min-width: 600px) { .cutout-current .box { grid-row: span 2; } }
-@media (max-width: 599px) {
-  .cutout-current { row-gap: 12px; }
-  .cutout-current .secondary { align-self: center; }
-  .cutout-current .button-row { grid-column: 1 / -1; }
-}
-.cutout-current.over .box { outline: 1.5px dashed var(--text); outline-offset: 3px; }
-.file-pill { position: relative; cursor: pointer; }
-.file-pill input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; }
-.file-pill:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The image is the button that replaces it (pencil), its size and Remove beside it. */
+.cutout-current { display: flex; gap: 20px; align-items: center; margin: 12px 0 24px; }
+.cutout-current .upload { margin: 0; flex: none; }
+.img-pick { position: relative; display: block; border-radius: 12px; cursor: pointer; }
+.img-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; }
+.img-pick:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 4px; }
+.upload.over .img-pick { outline: 1.5px dashed var(--text); outline-offset: 4px; }
 .cutout-current .box { width: 132px; height: 112px; flex: none; border-radius: 12px; display: grid; place-items: center;
   background-color: var(--background);
   background-image: linear-gradient(45deg, var(--divider) 25%, transparent 25%), linear-gradient(-45deg, var(--divider) 25%, transparent 25%),
@@ -921,9 +913,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: n
 .ph .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ph .badge { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.72); color: #F2EEE7;
              font-size: var(--fs-tag); letter-spacing: 0.06em; text-transform: uppercase; }
-.ph .ops { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 32px; font-size: var(--fs-secondary); }
-.ph .ops .link { background: none; border: 0; padding: 4px 0; color: var(--text); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 3px; }
-.ph .ops .link:hover { text-decoration-color: var(--text); }
+.ph { position: relative; }
+.ph .ops { position: absolute; right: 6px; top: 6px; }
+.ph .ops .icon-btn { background: var(--card); }
+.cover-pick .img { display: block; }
+.cover-pick > summary { border-radius: 12px; }
 .icon-btn.small { width: 30px; height: 30px; }
 .icon-btn.small .icon { width: 15px; height: 15px; }
 .danger-row .center { text-align: center; max-width: 46ch; }
@@ -1449,17 +1443,21 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 .pic-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 4px; border-radius: 10px; border: 1px solid transparent; cursor: pointer;
             text-align: center; font-size: var(--fs-tag); line-height: 1.3; color: var(--muted); }
 .pic-tile .pic { width: 64px; height: 64px; }
+button.pic-tile { font: inherit; background: none; padding: 4px; }
+.pic-tile > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 7px; display: block; }
+.pic-tile[aria-pressed="true"] { border-color: var(--crema); }
+.cover-pick .pic-pop { width: min(400px, calc(100vw - 40px)); }
 .pic-tile input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
 .pic-tile small { font-size: inherit; color: var(--muted); margin-top: -4px; }
 .pic-tile:has(input:checked) { border-color: var(--crema); color: var(--text); }
 @media (hover: hover) {
-  .pic-pick > summary:hover .pic-edit { color: var(--text); border-color: var(--muted); background: var(--selected); }
+  .pic-pick > summary:hover .pic-edit, .img-pick:hover .pic-edit { color: var(--text); border-color: var(--muted); background: var(--selected); }
   .pic-tile { transition: background 120ms, border-color 120ms, color 120ms; }
   .pic-tile:hover { background: var(--selected); color: var(--text); }
-  .pic-tile:hover:not(:has(input:checked)) { border-color: var(--hairline); }
+  .pic-tile:hover:not(:has(input:checked)):not([aria-pressed="true"]) { border-color: var(--hairline); }
 }
 @media (max-width: 599px) {
-  .pic-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 70; width: auto; max-height: 72vh;
+  .pic-pop, .cover-pick .pic-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 70; width: auto; max-height: 72vh;
              border-radius: 22px; animation: sheet-in 260ms var(--ease-standard); }
   .pic-pick[open] > summary::before { content: ""; position: fixed; inset: 0; background: var(--scrim); z-index: 69; cursor: default; }
 }

@@ -69,7 +69,9 @@ looking at it. It replaces the PocketBase admin UI.
   the brew method (`pull_domain::pictures`); on an add or edit page
   the drawing by the title has a pencil and opens the set to override it (a
   popover, a sheet on the phone), and follows the name while it's typed. A
-  page that only shows the thing has no pencil.
+  page that only shows the thing has no pencil. The same pencil on a bag's
+  edit page: the cutout is the button that replaces it, the cover photo opens
+  the photos to pick another.
 - **Dial-in** on a bean compares within one setup: a grinder for shots; a
   brewer, recipe and grinder for filter brews. With more than one, a chip
   right of the heading (under it on the phone) names what differs and picks
