@@ -230,6 +230,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                     for m in &machines {
                         <li class=(if m.archived_at.is_some() { "archived" } else { "" })>
                             <a href=(format!("/settings/machines/{}", m.id))>
+                                crate::ui::picture(key: m.picture_shown(), class: "row")
                                 <span class="what"><span>(&m.name)</span>
                                     <span class="secondary">
                                         if m.archived_at.is_some() {
@@ -555,12 +556,14 @@ pub struct AddMachineForm {
     serial: String,
     #[serde(default)]
     ble_token: String,
+    #[serde(default)]
+    picture: String,
 }
 
 #[route(POST "./add-machine")]
 pub async fn add_machine(cx: &Cx, Form(f): Form<AddMachineForm>) -> Result<SeeOther> {
     guard(cx).await?;
-    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)), ..Default::default() };
+    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), ble_token: Some((!f.ble_token.trim().is_empty()).then_some(f.ble_token)), picture: Some(f.picture), ..Default::default() };
     match pull(cx).create_machine(&input).await {
         Ok(m) => Ok(see_other(format!("/settings/machines/{}?saved=Machine+added", m.id))),
         Err(e) => Ok(back("/settings/machines/new", "error", &user_error(e)?)),

@@ -62,6 +62,7 @@ pub fn router() -> Router<Pull> {
         .route("/machines/{id}/care/{entry}", axum::routing::patch(patch_care).delete(delete_care))
         .route("/grinders", get(grinders).post(create_grinder))
         .route("/grinders/{id}", axum::routing::patch(update_grinder).delete(delete_grinder))
+        .route("/pictures", get(pictures))
         .route("/prep-tools", get(prep_tools).post(create_prep_tool))
         .route("/prep-tools/{id}", axum::routing::patch(update_prep_tool).delete(delete_prep_tool))
         .route("/stats", get(overview))
@@ -308,6 +309,12 @@ async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The drawings a brewer, machine or prep tool can show; the art itself is
+/// in the app and in the web pages.
+async fn pictures(_: ClientAuth) -> Json<Value> {
+    Json(json!({ "pictures": pull_domain::pictures::PICTURES.iter().map(|p| json!({ "key": p.key, "kind": p.kind.as_str(), "label": p.label })).collect::<Vec<_>>() }))
+}
+
 #[derive(Deserialize, Default)]
 struct PrepToolsQuery {
     /// `espresso`, `filter` or `all` (the default).
@@ -334,17 +341,24 @@ struct PrepToolBody {
     #[serde(default)]
     note: String,
     mode: Option<String>,
+    picture: Option<String>,
 }
 
 async fn create_prep_tool(State(pull): State<Pull>, _: ClientAuth, Json(b): Json<PrepToolBody>) -> Result<Response, ApiError> {
+    let picture = b.picture.unwrap_or_default();
+    pull_domain::pictures::check(pull_domain::pictures::Kind::Prep, &picture).map_err(|e| ApiError::bad(e.0))?;
     let mut t = pull.add_prep_tool(&b.name, &b.setting, &b.note).await?;
     if let Some(m) = b.mode.as_deref().filter(|m| *m != "espresso") {
         t = pull.set_prep_tool_mode(&t.id, m).await?;
     }
+    if !picture.trim().is_empty() {
+        pull.set_picture(pull_domain::pictures::Kind::Prep, &t.id, &picture, None).await?;
+        t = pull.prep_tool(&t.id).await?;
+    }
     Ok((StatusCode::CREATED, Json(crate::api::prep_tool_json(&t))).into_response())
 }
 
-/// Any of name, setting, note; `archived: true|false` puts it away or back.
+/// Any of name, setting, note, picture; `archived: true|false` puts it away or back.
 async fn update_prep_tool(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<String>, Json(v): Json<Value>) -> Result<Json<Value>, ApiError> {
     let b = body_object(&v)?;
     let cur = pull.prep_tool(&id).await?;
@@ -358,6 +372,9 @@ async fn update_prep_tool(State(pull): State<Pull>, _: ClientAuth, Path(id): Pat
     }
     if let Some(Some(m)) = field::<String>(b, "mode")? {
         pull.set_prep_tool_mode(&id, &m).await?;
+    }
+    if let Some(k) = field::<String>(b, "picture")? {
+        pull.set_picture(pull_domain::pictures::Kind::Prep, &id, &k.unwrap_or_default(), None).await?;
     }
     Ok(Json(crate::api::prep_tool_json(&pull.prep_tool(&id).await?)))
 }
@@ -559,7 +576,7 @@ fn phone_only(d: &pull_service::Device) -> Result<(), ApiError> {
 fn machine_json(m: &pull_service::Machine) -> Value {
     json!({ "id": m.id, "name": m.name, "model": m.model, "serial": m.serial, "has_ble_token": m.ble_token.is_some(), "token_set_at": m.token_set_at,
             "lm_username": m.lm_username, "pre_extraction": pull_service::pre_extraction_view(m), "cloud": pull_service::machine_cloud_view(m),
-            "note": m.note, "archived_at": m.archived_at, "shots": m.shots,
+            "note": m.note, "archived_at": m.archived_at, "shots": m.shots, "picture": m.picture, "picture_shown": m.picture_shown(),
             "created_at": m.created_at, "updated_at": m.updated_at })
 }
 
@@ -571,6 +588,7 @@ fn machine_input(b: &Map<String, Value>) -> Result<pull_service::MachineInput, A
         ble_token: field::<String>(b, "ble_token")?,
         note: field::<String>(b, "note")?.map(Option::unwrap_or_default),
         archived: field::<bool>(b, "archived")?.flatten(),
+        picture: field::<String>(b, "picture")?.map(Option::unwrap_or_default),
     })
 }
 

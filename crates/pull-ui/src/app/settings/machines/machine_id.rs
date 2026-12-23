@@ -37,7 +37,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         return Ok(view! {
             <main id="main" class="narrow">
                 <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-                <div class="page-head"><h1>"New machine"</h1></div>
+                <div class="page-head pic-head">crate::ui::picture(key: "linea-micra", class: "head") <div><h1>"New machine"</h1></div></div>
                 notices(saved: msg.saved.clone(), error: msg.error.clone())
                 <p class="secondary lead">"Add your espresso machine and its BLE token, so the hub and the app can talk to it."</p>
                 <form class="form" method="post" action="/settings/add-machine">
@@ -61,6 +61,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                             ble_token_input(id: "m-token", required: false)
                             <span class="help">"From Apollo 2's lmtoken. Only the hub and the app get it; it changes only when the machine is paired again. Can be added later."</span>
                         </div>
+                        crate::ui::picture_field(kind: pull_domain::pictures::Kind::Machine, chosen: None, auto: "linea-micra", from: "m-model m-name")
                     </section>
                     <div class="actions">
                         <button class="pill main" type="submit">icon(name: "plus") "Add machine"</button>
@@ -161,7 +162,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="cols-page">
             <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-            <div class="page-head"><h1>(&m.name)</h1></div>
+            <div class="page-head pic-head">
+                crate::ui::picture(key: m.picture_shown(), class: "head")
+                <div><h1>(&m.name)</h1> if !m.model.is_empty() { <p class="secondary">(&m.model)</p> }</div>
+            </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
 
             <div class="page-cols"><div class="col-a">

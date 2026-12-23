@@ -833,6 +833,18 @@ impl Pull {
         Ok(self.0.store.trash_note("shot", "Brew", Some(&b.id), &b.id).await?)
     }
 
+    /// The drawing of a brewer, machine or prep tool, by its key; empty:
+    /// automatic, the one the name says.
+    pub async fn set_picture(&self, kind: pull_domain::pictures::Kind, id: &str, key: &str, device: Option<&str>) -> Result<()> {
+        let picture = pull_domain::pictures::check(kind, key).map_err(|e| Error::Invalid(e.0))?;
+        self.0.store.set_picture(kind, id, picture, device).await?;
+        self.emit(match kind {
+            pull_domain::pictures::Kind::Machine => Event::MachineChanged(id.to_owned()),
+            _ => Event::GearChanged,
+        });
+        Ok(())
+    }
+
     pub async fn brewers(&self) -> Result<Vec<pull_store::Brewer>> {
         Ok(self.0.store.brewers().await?)
     }

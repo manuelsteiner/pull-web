@@ -270,7 +270,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
     let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
     let get = *method == Method::GET;
     match (seg.as_slice(), get) {
-        (["me"], true) | (["time-zones"], true) => Access::Any,
+        (["me"], true) | (["time-zones"], true) | (["pictures"], true) => Access::Any,
         (["beans"] | ["beans", _] | ["beans", _, "photos"] | ["roasters"], true) => Access::Scopes(&["beans:read"]),
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
         (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"] | ["runs", "match"], true) => Access::Scopes(&["shots:read"]),
@@ -463,7 +463,7 @@ pub fn grinder_json(g: &pull_store::Grinder) -> Value {
 }
 
 pub fn prep_tool_json(t: &pull_store::PrepTool) -> Value {
-    json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots, "mode": t.mode })
+    json!({ "id": t.id, "name": t.name, "setting": t.setting, "note": t.note, "archived_at": t.archived_at, "shots": t.shots, "mode": t.mode, "picture": t.picture, "picture_shown": t.picture_shown() })
 }
 
 /// `null` clears, a missing key leaves it.

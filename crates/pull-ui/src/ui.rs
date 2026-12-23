@@ -222,6 +222,52 @@ pub async fn mode_glyph(cx: &Cx, shot: bool) -> Result<impl View> {
     })
 }
 
+/// A drawing of a brewer, machine or prep tool (`pull_domain::pictures`).
+/// Decorative: the name is always next to it.
+#[component]
+pub async fn picture(cx: &Cx, key: &'static str, class: &'static str) -> Result<impl View> {
+    Ok(view! {
+        <svg class=(format!("pic {class}")) viewBox="0 0 96 96" aria-hidden="true">(topcoat::view::Unescaped::new_unchecked(pull_domain::pictures::art(key)))</svg>
+    })
+}
+
+/// The Picture field: Automatic (what the name says) or one picked from
+/// the set. `from`: the ids of the inputs that say what it is, `method` a
+/// brewer's; pull.js keeps Automatic and the page's own picture current.
+#[component]
+pub async fn picture_field(cx: &Cx, kind: pull_domain::pictures::Kind, chosen: Option<String>, auto: &'static str, from: &'static str, #[default] method: Option<&'static str>) -> Result<impl View> {
+    use pull_domain::pictures::{find, for_method, of};
+    let now = chosen.as_deref().and_then(|k| find(kind, k));
+    let auto_label = find(kind, auto).map(|p| p.label).unwrap_or_default();
+    let methods: String = pull_domain::brew::Method::FILTER.iter().map(|m| format!("{}={}", m.as_str(), for_method(m.as_str()))).collect::<Vec<_>>().join(" ");
+    let all: Vec<&'static pull_domain::pictures::Picture> = of(kind).collect();
+    Ok(view! {
+        <div class="field">
+            <span class="field-label" id="picture-label">"Picture"</span>
+            <details class="pic-pick" data-from=(from) data-method=(method.unwrap_or_default()) data-methods=(methods) data-plain=(auto)>
+                <summary aria-describedby="picture-label">
+                    picture(key: now.map_or(auto, |p| p.key), class: "")
+                    <span class="v">(now.map_or("Automatic", |p| p.label))</span>
+                    <span class="s">if now.is_none() { (auto_label) }</span>
+                    icon(name: "down")
+                </summary>
+                <div class="pic-grid" role="radiogroup" aria-labelledby="picture-label">
+                    <label class="pic-tile">
+                        <input type="radio" name="picture" value="" checked=(now.is_none())>
+                        picture(key: auto, class: "") <span>"Automatic"</span>
+                    </label>
+                    for p in all {
+                        <label class="pic-tile" data-words=(p.words)>
+                            <input type="radio" name="picture" value=(p.key) checked=(now.is_some_and(|n| n.key == p.key))>
+                            picture(key: p.key, class: "") <span>(p.label)</span>
+                        </label>
+                    }
+                </div>
+            </details>
+        </div>
+    })
+}
+
 /// Five rating drops, read-only; nothing when not rated.
 #[component]
 pub async fn drops(cx: &Cx, rating: Option<i64>) -> Result<impl View> {

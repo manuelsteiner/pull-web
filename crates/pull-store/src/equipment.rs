@@ -19,9 +19,16 @@ pub struct Brewer {
     pub created_at: i64,
     /// Brews with it (not deleted).
     pub brews: i64,
+    /// The chosen drawing; None: automatic.
+    pub picture: Option<String>,
 }
 
 impl Brewer {
+    /// The drawing to show (`pull_domain::pictures`).
+    pub fn picture_shown(&self) -> &'static str {
+        pull_domain::pictures::shown(pull_domain::pictures::Kind::Brewer, self.picture.as_deref(), &[&self.name], Some(&self.method))
+    }
+
     pub fn method(&self) -> Method {
         Method::parse(&self.method).unwrap_or(Method::Other)
     }
@@ -63,7 +70,7 @@ pub struct RecipeInput {
     pub source_url: Option<String>,
 }
 
-const BREWER: &str = "SELECT w.id, w.name, w.method, w.note, w.archived_at, w.created_at,
+const BREWER: &str = "SELECT w.id, w.name, w.method, w.note, w.archived_at, w.created_at, w.picture,
   (SELECT COUNT(*) FROM brews s WHERE s.brewer_id = w.id AND s.deleted_at IS NULL) AS brews
 FROM brewers w";
 

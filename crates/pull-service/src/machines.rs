@@ -17,11 +17,13 @@ pub struct MachineInput {
     pub note: Option<String>,
     /// Archive (`true`) or bring back (`false`).
     pub archived: Option<bool>,
+    /// The drawing's key; empty is automatic.
+    pub picture: Option<String>,
 }
 
 impl std::fmt::Debug for MachineInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MachineInput").field("name", &self.name).field("model", &self.model).field("serial", &self.serial).field("ble_token", &self.ble_token.as_ref().map(|t| t.as_ref().map(|_| "<set>"))).field("note", &self.note).field("archived", &self.archived).finish()
+        f.debug_struct("MachineInput").field("name", &self.name).field("model", &self.model).field("serial", &self.serial).field("ble_token", &self.ble_token.as_ref().map(|t| t.as_ref().map(|_| "<set>"))).field("note", &self.note).field("archived", &self.archived).field("picture", &self.picture).finish()
     }
 }
 
@@ -74,7 +76,12 @@ impl Pull {
             None => None,
         };
         let note = note_text(m.note.as_deref().unwrap_or(""))?;
-        let made = self.store().create_machine(&name, &model, &serial, &note, token.as_deref()).await?;
+        let picture = m.picture.as_deref().map(|k| pull_domain::pictures::check(pull_domain::pictures::Kind::Machine, k)).transpose().map_err(|e| Error::Invalid(e.0))?.flatten();
+        let mut made = self.store().create_machine(&name, &model, &serial, &note, token.as_deref()).await?;
+        if picture.is_some() {
+            self.store().set_picture(pull_domain::pictures::Kind::Machine, &made.id, picture, None).await?;
+            made = self.store().machine(&made.id).await?;
+        }
         self.emit(Event::MachineChanged(made.id.clone()));
         Ok(made)
     }
@@ -90,7 +97,11 @@ impl Pull {
             None => None,
         };
         let note = match &m.note { Some(v) => note_text(v)?, None => cur.note };
+        let picture = m.picture.as_deref().map(|k| pull_domain::pictures::check(pull_domain::pictures::Kind::Machine, k)).transpose().map_err(|e| Error::Invalid(e.0))?;
         self.store().update_machine(id, &name, &model, &serial, &note).await?;
+        if let Some(k) = picture {
+            self.store().set_picture(pull_domain::pictures::Kind::Machine, id, k, None).await?;
+        }
         if let Some(t) = token {
             self.store().set_machine_token(id, t.as_deref()).await?;
         }

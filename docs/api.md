@@ -613,9 +613,10 @@ carries `prep`: its steps in order, each a tool and the setting it was used
 with (`name` is the tool's current name). Usually one step, but any number.
 
 ```
-GET  /api/v1/prep-tools?mode=all|espresso|filter   {"prep_tools": [{"id", "name", "setting", "note", "mode", "archived_at", "shots"}]}   shots:read
+GET  /api/v1/prep-tools?mode=all|espresso|filter   {"prep_tools": [{"id", "name", "setting", "note", "mode", "archived_at", "shots", "picture", "picture_shown"}]}   shots:read
 POST /api/v1/prep-tools                 {"name", "setting"?, "note"?, "mode"?} → 201        shots:write
-PATCH /api/v1/prep-tools/{id}           any of name, setting, note, mode; "archived": true|false
+PATCH /api/v1/prep-tools/{id}           any of name, setting, note, mode, picture; "archived": true|false
+GET  /api/v1/pictures                   {"pictures": [{"key", "kind": brewer|machine|prep, "label"}]}: the drawings to choose from. `picture` on a brewer, machine or prep tool is the chosen key (null or "" sent: automatic, by the name); `picture_shown` is the one to draw
 DELETE /api/v1/prep-tools/{id}          only a tool no shot used (409: archive it)
 PATCH /api/v1/shots/{id}                {"prep": [{"tool_id", "setting"?}, …]}   the whole list; [] or null clears
 ```
@@ -690,9 +691,9 @@ until the second pour; `drawdown_ds` runs from the last pour's end to the
 stop; `pour_rate` is the mean flow while pouring, `peak_rate` the highest.
 
 ```
-GET    /api/v1/brewers                  {"brewers": [{"id", "name", "method", "method_label", "note", "archived_at", "brews"}]}
+GET    /api/v1/brewers                  {"brewers": [{"id", "name", "method", "method_label", "note", "archived_at", "brews", "picture", "picture_shown"}]}
 POST   /api/v1/brewers                  {"name", "method", "note"?} → 201
-PATCH  /api/v1/brewers/{id}             any of name, method, note; "archived": true|false
+PATCH  /api/v1/brewers/{id}             any of name, method, note, picture; "archived": true|false
 DELETE /api/v1/brewers/{id}             only a brewer no brew used (409: archive it)
 GET    /api/v1/recipes                  {"recipes": [{"id", "name", "method", "dose_dg", "water_dg", "water_temp_c", "text", "cues", "source_url", "archived_at", "brews"}]}
 POST   /api/v1/recipes                  {"name", "method", "text"?, "dose_dg"?, "water_dg"?, "water_temp_c"?, "source_url"?} → 201

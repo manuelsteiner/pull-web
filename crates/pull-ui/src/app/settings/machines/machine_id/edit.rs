@@ -12,7 +12,7 @@ use topcoat::{
 use super::{here, machine_id};
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, pull, user_error},
+    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
 };
 
 #[page]
@@ -23,10 +23,11 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let Ok(m) = pull(cx).machine(&id).await else {
         return Err(topcoat::router::error::not_found().into());
     };
+    let auto = pull_store::Machine { picture: None, ..m.clone() }.picture_shown();
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(here(&id))>icon(name: "back") (&m.name)</a>
-            <div class="page-head"><h1>"Edit machine"</h1></div>
+            <div class="page-head pic-head">picture(key: m.picture_shown(), class: "head") <div><h1>"Edit machine"</h1></div></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
             <form class="form" method="post" action=(format!("{}/edit", here(&id)))>
                 <section class="card form">
@@ -48,6 +49,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="note">"Note"</label>
                         <input id="note" name="note" maxlength="200" value=(&m.note)>
                     </div>
+                    picture_field(kind: pull_domain::pictures::Kind::Machine, chosen: m.picture.clone(), auto: auto, from: "model name")
                 </section>
                 <div class="actions">
                     <button class="pill main" type="submit">icon(name: "check") "Save"</button>
@@ -68,13 +70,15 @@ pub struct EditForm {
     serial: String,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    picture: String,
 }
 
 #[route(POST)]
 pub async fn save(cx: &Cx, Form(f): Form<EditForm>) -> Result<SeeOther> {
     guard(cx).await?;
     let id = machine_id(cx)?.clone();
-    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), note: Some(f.note), ..Default::default() };
+    let input = pull_service::MachineInput { name: Some(f.name), model: Some(f.model), serial: Some(f.serial), note: Some(f.note), picture: Some(f.picture), ..Default::default() };
     match pull(cx).update_machine(&id, &input).await {
         Ok(_) => Ok(back(&here(&id), "saved", "Saved")),
         Err(e) => Ok(back(&format!("{}/edit", here(&id)), "error", &user_error(e)?)),

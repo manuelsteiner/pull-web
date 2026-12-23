@@ -262,6 +262,44 @@
     sel.addEventListener("change", sync);
   });
 
+  // ---- Picture field: Automatic follows the name while it's typed ----
+  // As pull_domain::pictures `matching`: the longest word that fits wins.
+  document.querySelectorAll(".pic-pick").forEach(function (box) {
+    var tiles = Array.prototype.slice.call(box.querySelectorAll(".pic-tile")), auto = tiles[0];
+    var from = box.dataset.from.split(" ").map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    var method = box.dataset.method && document.getElementById(box.dataset.method);
+    var methods = {};
+    box.dataset.methods.split(" ").forEach(function (m) { var kv = m.split("="); methods[kv[0]] = kv[1]; });
+    var sum = box.querySelector("summary"), head = document.querySelector(".pic.head");
+    function tile(key) { return tiles.filter(function (t) { return t.querySelector("input").value === key; })[0]; }
+    function match(text) {
+      var t = " " + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), best = null, len = 0;
+      tiles.slice(1).forEach(function (el) {
+        el.dataset.words.split(",").forEach(function (w) { if (w.length > len && t.indexOf(" " + w) >= 0) { best = el; len = w.length; } });
+      });
+      return best;
+    }
+    var plain = method ? null : tiles[tiles.length - 1];
+    function update() {
+      var hit = null;
+      from.forEach(function (i) { hit = hit || match(i.value); });
+      hit = hit || (method ? tile(methods[method.value] || "dripper") : plain);
+      if (!hit) return;
+      auto.querySelector(".pic").innerHTML = hit.querySelector(".pic").innerHTML;
+      var on = tiles.filter(function (t) { return t.querySelector("input").checked; })[0] || auto;
+      var art = on.querySelector(".pic").innerHTML;
+      sum.querySelector(".pic").innerHTML = art;
+      if (head) head.innerHTML = art;
+      sum.querySelector(".v").textContent = on.querySelector("span").textContent;
+      sum.querySelector(".s").textContent = on === auto ? hit.querySelector("span").textContent : "";
+    }
+    from.concat(method || []).forEach(function (i) { i.addEventListener("input", update); i.addEventListener("change", update); });
+    box.addEventListener("change", update);
+    // A tap picks and closes; the arrow keys keep it open.
+    tiles.forEach(function (t) { t.addEventListener("pointerup", function () { setTimeout(function () { box.open = false; }, 160); }); });
+    update();
+  });
+
   // ---- Password fields: show/hide ----
   document.querySelectorAll(".eye").forEach(function (b) {
     var input = document.getElementById(b.getAttribute("aria-controls"));

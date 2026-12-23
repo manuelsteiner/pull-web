@@ -11,7 +11,7 @@ use topcoat::{
 use super::{HERE, tool_fields, plural};
 use crate::{
     app::Msg,
-    ui::{guard, icon, notices, pull},
+    ui::{guard, icon, notices, picture, pull},
 };
 
 module_param!(pub tool_id: String else bad_request);
@@ -35,9 +35,14 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(HERE)>icon(name: "back") "Prep tools"</a>
-            <div class="page-head"><h1>(&title)</h1></div>
+            <div class="page-head pic-head">
+                picture(key: t.as_ref().map_or("tools", |x| x.picture_shown()), class: "head")
+                <div>
+                    <h1>(&title)</h1>
+                    if let Some(st) = &status { <p class="secondary">(st)</p> }
+                </div>
+            </div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            if let Some(st) = &status { <p class="secondary lead">(st)</p> }
             <form class="form" method="post" action=(if t.is_some() { format!("{HERE}/save") } else { format!("{HERE}/add") })>
                 if let Some(x) = &t { <input type="hidden" name="id" value=(&x.id)> }
                 <section class="card form">

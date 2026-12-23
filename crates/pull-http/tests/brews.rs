@@ -204,3 +204,34 @@ async fn recipes_and_prep_modes() {
     assert_eq!(names(call(&app, "GET", "/api/v1/prep-tools?mode=espresso", t, None).await.1), ["WDT"]);
     assert_eq!(names(call(&app, "GET", "/api/v1/prep-tools?mode=filter", t, None).await.1), ["Hario paper"]);
 }
+
+/// Brewers, machines and prep tools carry a drawing: by name, or chosen.
+#[tokio::test]
+async fn pictures_follow_the_name_until_one_is_chosen() {
+    let (app, _, t) = setup().await;
+    let t = t.as_str();
+    let (s, all) = call(&app, "GET", "/api/v1/pictures", t, None).await;
+    assert_eq!(s, 200);
+    assert!(all["pictures"].as_array().unwrap().iter().any(|p| p["key"] == "chemex" && p["kind"] == "brewer" && p["label"] == "Chemex"));
+
+    let (_, w) = call(&app, "POST", "/api/v1/brewers", t, Some(json!({"name": "Orea Z1 MK2", "method": "pourover"}))).await;
+    assert_eq!((&w["picture"], &w["picture_shown"]), (&Value::Null, &json!("orea-z1")));
+    let path = format!("/api/v1/brewers/{}", w["id"].as_str().unwrap());
+    let (_, w) = call(&app, "PATCH", &path, t, Some(json!({"picture": "chemex"}))).await;
+    assert_eq!((&w["picture"], &w["picture_shown"], &w["name"]), (&json!("chemex"), &json!("chemex"), &json!("Orea Z1 MK2")));
+    assert_eq!(call(&app, "PATCH", &path, t, Some(json!({"picture": "wdt"}))).await.0, 400, "a prep tool's drawing");
+    let (_, w) = call(&app, "PATCH", &path, t, Some(json!({"name": "Origami"}))).await;
+    assert_eq!(w["picture"], "chemex", "left alone when not sent");
+    let (_, w) = call(&app, "PATCH", &path, t, Some(json!({"picture": null}))).await;
+    assert_eq!((&w["picture"], &w["picture_shown"]), (&Value::Null, &json!("origami")));
+
+    let (s, _) = call(&app, "POST", "/api/v1/prep-tools", t, Some(json!({"name": "Nope", "picture": "chemex"}))).await;
+    assert_eq!(s, 400);
+    let (_, p) = call(&app, "POST", "/api/v1/prep-tools", t, Some(json!({"name": "Nope", "picture": "brush"}))).await;
+    assert_eq!(p["picture_shown"], "brush", "a refused one left nothing behind");
+
+    let (_, m) = call(&app, "POST", "/api/v1/machines", t, Some(json!({"name": "Micra", "model": "Linea Micra"}))).await;
+    assert_eq!(m["picture_shown"], "linea-micra");
+    let (_, m) = call(&app, "PATCH", &format!("/api/v1/machines/{}", m["id"].as_str().unwrap()), t, Some(json!({"picture": "e61"}))).await;
+    assert_eq!((&m["picture_shown"], &m["model"]), (&json!("e61"), &json!("Linea Micra")));
+}

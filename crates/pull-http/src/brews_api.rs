@@ -59,7 +59,7 @@ pub fn brew_json(s: &Brew) -> Value {
 }
 
 pub fn brewer_json(w: &pull_store::Brewer) -> Value {
-    json!({ "id": w.id, "name": w.name, "method": w.method, "method_label": w.method().label(), "note": w.note, "archived_at": w.archived_at, "brews": w.brews, "created_at": w.created_at })
+    json!({ "id": w.id, "name": w.name, "method": w.method, "method_label": w.method().label(), "note": w.note, "archived_at": w.archived_at, "brews": w.brews, "created_at": w.created_at, "picture": w.picture, "picture_shown": w.picture_shown() })
 }
 
 pub fn kettle_json(k: &pull_store::Kettle) -> Value {
@@ -281,14 +281,21 @@ struct BrewerBody {
     method: String,
     #[serde(default)]
     note: String,
+    picture: Option<String>,
 }
 
 async fn create_brewer(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Json(b): Json<BrewerBody>) -> Result<Response, ApiError> {
-    let w = pull.add_brewer(&b.name, &b.method, &b.note, Some(&d.id)).await?;
+    let picture = b.picture.unwrap_or_default();
+    pull_domain::pictures::check(pull_domain::pictures::Kind::Brewer, &picture).map_err(|e| ApiError::bad(e.0))?;
+    let mut w = pull.add_brewer(&b.name, &b.method, &b.note, Some(&d.id)).await?;
+    if !picture.trim().is_empty() {
+        pull.set_picture(pull_domain::pictures::Kind::Brewer, &w.id, &picture, Some(&d.id)).await?;
+        w = pull.brewer(&w.id).await?;
+    }
     Ok((StatusCode::CREATED, Json(brewer_json(&w))).into_response())
 }
 
-/// Any of name, method, note; `archived: true|false`.
+/// Any of name, method, note, picture; `archived: true|false`.
 async fn update_brewer(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path(id): Path<String>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let b = object(&body)?;
     let cur = pull.brewer(&id).await?;
@@ -300,6 +307,9 @@ async fn update_brewer(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Path
     }
     if let Some(Some(a)) = patch_field::<bool>(&b, "archived")? {
         pull.archive_brewer(&id, a, Some(&d.id)).await?;
+    }
+    if let Some(k) = patch_field::<String>(&b, "picture")? {
+        pull.set_picture(pull_domain::pictures::Kind::Brewer, &id, &k.unwrap_or_default(), Some(&d.id)).await?;
     }
     Ok(Json(brewer_json(&pull.brewer(&id).await?)))
 }

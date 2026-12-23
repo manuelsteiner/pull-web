@@ -62,6 +62,12 @@ looking at it. It replaces the PocketBase admin UI.
 - **Big numbers** at the top of a bean, a shot and a filter brew: the same
   `.figures` row, three equal columns set apart by space, no vertical
   lines; one size; a dim line under a value only on shots and brews.
+- **Pictures** of brewers, machines and prep tools: our own drawings, one set
+  of shapes and tones for light and dark (design/pictures/pictures.py; the app
+  gets the same as SVGs). 48 px in the lists, 88 px by the title. Automatic
+  picks by the longest word that fits the name, then the note or model, then
+  the brew method (`pull_domain::pictures`); the Picture field on the edit
+  page overrides it.
 - **Dial-in** on a bean compares within one setup: a grinder for shots; a
   brewer, recipe and grinder for filter brews. With more than one, a chip
   right of the heading (under it on the phone) names what differs and picks

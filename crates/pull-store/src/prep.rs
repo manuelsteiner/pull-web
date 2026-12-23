@@ -21,9 +21,16 @@ pub struct PrepTool {
     pub shots: i64,
     /// `espresso`, `filter` or `both`.
     pub mode: String,
+    /// The chosen drawing; None: automatic.
+    pub picture: Option<String>,
 }
 
 impl PrepTool {
+    /// The drawing to show (`pull_domain::pictures`).
+    pub fn picture_shown(&self) -> &'static str {
+        pull_domain::pictures::shown(pull_domain::pictures::Kind::Prep, self.picture.as_deref(), &[&self.name, &self.note], None)
+    }
+
     /// Offered for espresso shots (puck prep).
     pub fn for_espresso(&self) -> bool {
         self.mode != "filter"
@@ -74,7 +81,7 @@ pub(crate) fn check_text(what: &str, v: &str, max: usize) -> Result<()> {
     Ok(())
 }
 
-const TOOL: &str = "SELECT t.id, t.name, t.setting, t.note, t.archived_at, t.mode,
+const TOOL: &str = "SELECT t.id, t.name, t.setting, t.note, t.archived_at, t.mode, t.picture,
   (SELECT COUNT(*) FROM brews s, json_each(s.prep) j WHERE s.deleted_at IS NULL AND j.value->>'tool' = t.id) AS shots
 FROM prep_tools t";
 

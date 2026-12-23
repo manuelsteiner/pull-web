@@ -37,6 +37,15 @@ pub struct Machine {
     pub archived_at: Option<i64>,
     /// Espresso shots made on it (not deleted).
     pub shots: i64,
+    /// The chosen drawing; None: automatic.
+    pub picture: Option<String>,
+}
+
+impl Machine {
+    /// The drawing to show (`pull_domain::pictures`).
+    pub fn picture_shown(&self) -> &'static str {
+        pull_domain::pictures::shown(pull_domain::pictures::Kind::Machine, self.picture.as_deref(), &[&self.model, &self.name], None)
+    }
 }
 
 impl std::fmt::Debug for Machine {
@@ -55,10 +64,27 @@ impl std::fmt::Debug for Machine {
     }
 }
 
-const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at, lm_overview, care_unit, backflush_every, detergent_every, care_from, note, archived_at,
+const COLS: &str = "id, name, model, serial, ble_token, token_set_at, created_at, updated_at, lm_username, lm_password, lm_serial, lm_state, lm_error, lm_read_at, lm_overview, care_unit, backflush_every, detergent_every, care_from, note, archived_at, picture,
   (SELECT COUNT(*) FROM brews b WHERE b.machine_id = machines.id AND b.deleted_at IS NULL) AS shots";
 
 impl Store {
+    /// The drawing of a brewer, machine or prep tool; None: automatic.
+    pub async fn set_picture(&self, kind: pull_domain::pictures::Kind, id: &str, picture: Option<&str>, device: Option<&str>) -> Result<()> {
+        use pull_domain::pictures::Kind;
+        let (sql, entity) = match kind {
+            Kind::Brewer => ("UPDATE brewers SET picture = ?, updated_at = ? WHERE id = ?", Some("brewer")),
+            Kind::Machine => ("UPDATE machines SET picture = ?, updated_at = ? WHERE id = ?", None),
+            Kind::Prep => ("UPDATE prep_tools SET picture = ?, updated_at = ? WHERE id = ?", Some("prep_tool")),
+        };
+        if sqlx::query(sql).bind(picture).bind(now()).bind(id).execute(&self.pool).await?.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+        match entity {
+            Some(e) => self.change(e, id, "upsert", device).await,
+            None => Ok(()),
+        }
+    }
+
     pub async fn machines(&self) -> Result<Vec<Machine>> {
         Ok(sqlx::query_as::<_, Machine>(q!("SELECT {COLS} FROM machines ORDER BY created_at, id")).fetch_all(&self.pool).await?)
     }
