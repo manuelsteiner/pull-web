@@ -56,10 +56,10 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
         return Ok(view! {
             <main id="main" class="narrow">
                 <a class="back" href="/settings">icon(name: "back") "Settings"</a>
-                <div class="page-head pic-head">crate::ui::picture(key: "kettle-stove", class: "head") <div><h1>"New kettle"</h1></div></div>
+                <div class="page-head pic-head">crate::ui::picture_pick(kind: pull_domain::pictures::Kind::Kettle, chosen: None, auto: "kettle-stove", from: "k-kind k-name k-note") <div><h1>"New kettle"</h1></div></div>
                 notices(saved: msg.saved.clone(), error: msg.error.clone())
                 <p class="secondary lead">"Every filter brew can say which kettle heated its water. A smart kettle also shows its temperature on the brew screen, takes the recipe's temperature, and heats when you tap Heat."</p>
-                <form class="form" method="post" action=(format!("{HERE}/add"))>
+                <form class="form" id="gear" method="post" action=(format!("{HERE}/add"))>
                     <section class="card form">
                         kettle_fields(k: None)
                     </section>

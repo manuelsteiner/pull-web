@@ -1410,8 +1410,9 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
   .chip-pick + .pick-btn { height: 40px; }
 }
 
-/* Drawings of brewers, machines and prep tools: in lists, by the title, and
-   in the Picture field (a closed pick that opens into tiles). */
+/* Drawings of gear: in lists and by the title. On an add or edit page the
+   one by the title has a pencil and opens the set: a popover on desktop, a
+   sheet on the phone. */
 .pic { display: block; flex: none; width: 48px; height: 48px; stroke-linejoin: round; stroke-linecap: round; }
 .pic.row { margin: 2px 0; }
 .archived .pic { opacity: 0.55; }
@@ -1419,22 +1420,35 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 .pic-head { gap: 16px; }
 .pic-head > div { min-width: 0; }
 .pic-head p { margin: 2px 0 0; }
-.field-label { font-size: var(--fs-label); color: var(--muted); }
-.pic-pick { background: var(--input); border: 1px solid var(--card-border); border-radius: 12px; }
-.pic-pick > summary { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 12px 0 10px; border-radius: 12px; list-style: none; cursor: pointer; }
+.pic-pick { position: relative; flex: none; }
+.pic-pick > summary { position: relative; border-radius: 16px; list-style: none; cursor: pointer; }
 .pic-pick > summary::-webkit-details-marker { display: none; }
-.pic-pick:hover { border-color: var(--hairline); }
-.pic-pick > summary .pic { width: 40px; height: 40px; }
-.pic-pick > summary .s { margin-left: auto; color: var(--muted); font-size: var(--fs-secondary); }
-.pic-pick > summary .icon { width: 18px; height: 18px; color: var(--muted); transition: transform 200ms var(--ease-standard); }
-.pic-pick[open] > summary .icon { transform: rotate(180deg); }
-.pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 6px 8px 8px; }
+.pic-pick > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.pic-edit { position: absolute; right: -4px; bottom: -6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px;
+            background: var(--card); border: 1px solid var(--card-border); color: var(--muted); transition: color 150ms, border-color 150ms, background 150ms; }
+.pic-edit .icon { width: 15px; height: 15px; }
+.pic-pick[open] .pic-edit { color: var(--text); border-color: var(--crema); }
+.pic-pop { position: absolute; left: 0; top: calc(100% + 16px); z-index: 20; width: min(620px, calc(100vw - 40px)); max-height: min(480px, 64vh); overflow-y: auto; overscroll-behavior: contain;
+           background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; box-shadow: var(--float-shadow); }
+.pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 8px; }
 .pic-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 8px 4px; border-radius: 10px; border: 1px solid transparent; cursor: pointer;
             text-align: center; font-size: var(--fs-tag); line-height: 1.3; color: var(--muted); }
 .pic-tile .pic { width: 64px; height: 64px; }
 .pic-tile input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.pic-tile:hover { background: var(--hover); }
-.pic-tile:has(input:checked) { background: var(--card); border-color: var(--crema); color: var(--text); }
+.pic-tile small { font-size: inherit; color: var(--muted); margin-top: -4px; }
+.pic-tile:has(input:checked) { border-color: var(--crema); color: var(--text); }
+@media (hover: hover) {
+  .pic-pick > summary:hover .pic-edit { color: var(--text); border-color: var(--muted); background: var(--selected); }
+  .pic-tile { transition: background 120ms, border-color 120ms, color 120ms; }
+  .pic-tile:hover { background: var(--selected); color: var(--text); }
+  .pic-tile:hover:not(:has(input:checked)) { border-color: var(--hairline); }
+}
+@media (max-width: 599px) {
+  .pic-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 70; width: auto; max-height: 72vh;
+             border-radius: 22px; animation: sheet-in 260ms var(--ease-standard); }
+  .pic-pick[open] > summary::before { content: ""; position: fixed; inset: 0; background: var(--scrim); z-index: 69; cursor: default; }
+}
+@media (prefers-reduced-motion: reduce) { .pic-pop { animation: none; } }
 .pic-tile:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 /* pictures: tones from design/pictures/pictures.py, don't edit here */

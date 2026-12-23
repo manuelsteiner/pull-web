@@ -14,7 +14,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
+    ui::{back, guard, icon, notices, picture, pull, user_error},
 };
 
 pub(crate) const HERE: &str = "/settings/brewers";
@@ -38,8 +38,6 @@ async fn method_select(cx: &Cx, id: String, selected: String) -> Result<impl Vie
 /// A brewer's fields, on its page and on New brewer.
 #[topcoat::view::component]
 pub(crate) async fn brewer_fields(cx: &Cx, w: Option<pull_store::Brewer>) -> Result<impl View> {
-    let chosen = w.as_ref().and_then(|w| w.picture.clone());
-    let auto = w.as_ref().map_or("dripper", |w| pull_store::Brewer { picture: None, ..w.clone() }.picture_shown());
     let (name, method, note) = w.map(|w| (w.name, w.method, w.note)).unwrap_or_else(|| (String::new(), "pourover".into(), String::new()));
     Ok(view! {
         <div class="field-row two">
@@ -56,7 +54,6 @@ pub(crate) async fn brewer_fields(cx: &Cx, w: Option<pull_store::Brewer>) -> Res
             <label for="w-note">"Note"</label>
             <input id="w-note" name="note" maxlength="200" value=(&note) placeholder="Size 2, with the wave papers">
         </div>
-        picture_field(kind: pull_domain::pictures::Kind::Brewer, chosen: chosen, auto: auto, from: "w-name", method: Some("w-method"))
     })
 }
 

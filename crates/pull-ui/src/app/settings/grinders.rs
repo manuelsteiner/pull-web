@@ -13,7 +13,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
+    ui::{back, guard, icon, notices, picture, pull, user_error},
 };
 
 pub(crate) const HERE: &str = "/settings/grinders";
@@ -25,8 +25,6 @@ pub(crate) fn plural(n: i64) -> String {
 /// A grinder's fields, on its page and on New grinder.
 #[topcoat::view::component]
 pub(crate) async fn grinder_fields(cx: &Cx, g: Option<pull_store::Grinder>) -> Result<impl View> {
-    let chosen = g.as_ref().and_then(|g| g.picture.clone());
-    let auto = g.as_ref().map_or("grinder", |g| pull_store::Grinder { picture: None, ..g.clone() }.picture_shown());
     let (name, note) = g.map(|g| (g.name, g.note)).unwrap_or_default();
     Ok(view! {
         <div class="field">
@@ -37,7 +35,6 @@ pub(crate) async fn grinder_fields(cx: &Cx, g: Option<pull_store::Grinder>) -> R
             <label for="g-note">"Note"</label>
             <input id="g-note" name="note" maxlength="500" value=(&note)>
         </div>
-        picture_field(kind: pull_domain::pictures::Kind::Grinder, chosen: chosen, auto: auto, from: "g-name g-note")
     })
 }
 

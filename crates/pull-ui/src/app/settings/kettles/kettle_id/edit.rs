@@ -23,12 +23,13 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let Ok(k) = pull(cx).kettle(&id).await else {
         return Err(topcoat::router::error::not_found().into());
     };
+    let auto = pull_store::Kettle { picture: None, ..k.clone() }.picture_shown();
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(here(&id))>icon(name: "back") (&k.name)</a>
-            <div class="page-head pic-head">crate::ui::picture(key: k.picture_shown(), class: "head") <div><h1>"Edit kettle"</h1></div></div>
+            <div class="page-head pic-head">crate::ui::picture_pick(kind: pull_domain::pictures::Kind::Kettle, chosen: k.picture.clone(), auto: auto, from: "k-kind k-name k-note") <div><h1>"Edit kettle"</h1></div></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <form class="form" method="post" action=(format!("{HERE}/save"))>
+            <form class="form" id="gear" method="post" action=(format!("{HERE}/save"))>
                 <input type="hidden" name="id" value=(&k.id)>
                 <section class="card form">
                     kettle_fields(k: Some(k.clone()))

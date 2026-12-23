@@ -262,7 +262,7 @@
     sel.addEventListener("change", sync);
   });
 
-  // ---- Picture field: Automatic follows the name while it's typed ----
+  // ---- The drawing by the title: Automatic follows the name while it's typed ----
   // As pull_domain::pictures `matching`: the longest word that fits wins.
   document.querySelectorAll(".pic-pick").forEach(function (box) {
     var tiles = Array.prototype.slice.call(box.querySelectorAll(".pic-tile")), auto = tiles[0];
@@ -270,7 +270,7 @@
     var method = box.dataset.method && document.getElementById(box.dataset.method);
     var methods = {};
     box.dataset.methods.split(" ").forEach(function (m) { var kv = m.split("="); methods[kv[0]] = kv[1]; });
-    var sum = box.querySelector("summary"), head = document.querySelector(".pic.head");
+    var sum = box.querySelector("summary");
     function tile(key) { return tiles.filter(function (t) { return t.querySelector("input").value === key; })[0]; }
     function match(text) {
       var t = " " + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), best = null, len = 0;
@@ -289,14 +289,30 @@
       var on = tiles.filter(function (t) { return t.querySelector("input").checked; })[0] || auto;
       var art = on.querySelector(".pic").innerHTML;
       sum.querySelector(".pic").innerHTML = art;
-      if (head) head.innerHTML = art;
-      sum.querySelector(".v").textContent = on.querySelector("span").textContent;
-      sum.querySelector(".s").textContent = on === auto ? hit.querySelector("span").textContent : "";
+      var name = hit.querySelector("span").textContent;
+      auto.querySelector("small").textContent = name;
+      sum.setAttribute("aria-label", "Picture: " + (on === auto ? "Automatic, " + name : on.querySelector("span").textContent));
     }
     from.concat(method || []).forEach(function (i) { i.addEventListener("input", update); i.addEventListener("change", update); });
     box.addEventListener("change", update);
-    // A tap picks and closes; the arrow keys keep it open.
-    tiles.forEach(function (t) { t.addEventListener("pointerup", function () { setTimeout(function () { box.open = false; }, 160); }); });
+    // A click picks and closes, as do Enter and Space; the arrow keys keep
+    // it open to look around. (An arrow key's own click has detail 0.)
+    function close() { box.open = false; sum.focus({ preventScroll: true }); }
+    tiles.forEach(function (t) {
+      t.addEventListener("click", function (e) { if (e.detail > 0) setTimeout(function () { box.open = false; }, 160); });
+    });
+    box.querySelector(".pic-pop").addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (e.target.type === "radio" && !e.target.checked) { e.target.checked = true; update(); }
+      close();
+    });
+    box.addEventListener("keydown", function (e) { if (e.key === "Escape" && box.open) { e.stopPropagation(); close(); } });
+    document.addEventListener("click", function (e) { if (box.open && !box.contains(e.target)) box.open = false; });
+    box.addEventListener("toggle", function () {
+      var on = box.open && box.querySelector("input:checked");
+      if (on) on.focus({ preventScroll: true });
+    });
     update();
   });
 

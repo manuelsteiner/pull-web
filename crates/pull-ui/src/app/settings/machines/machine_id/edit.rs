@@ -12,7 +12,7 @@ use topcoat::{
 use super::{here, machine_id};
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
+    ui::{back, guard, icon, notices, picture_pick, pull, user_error},
 };
 
 #[page]
@@ -27,9 +27,9 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     Ok(view! {
         <main id="main" class="narrow">
             <a class="back" href=(here(&id))>icon(name: "back") (&m.name)</a>
-            <div class="page-head pic-head">picture(key: m.picture_shown(), class: "head") <div><h1>"Edit machine"</h1></div></div>
+            <div class="page-head pic-head">picture_pick(kind: pull_domain::pictures::Kind::Machine, chosen: m.picture.clone(), auto: auto, from: "model name") <div><h1>"Edit machine"</h1></div></div>
             notices(saved: msg.saved.clone(), error: msg.error.clone())
-            <form class="form" method="post" action=(format!("{}/edit", here(&id)))>
+            <form class="form" id="gear" method="post" action=(format!("{}/edit", here(&id)))>
                 <section class="card form">
                     <div class="field-row two">
                         <div class="field">
@@ -49,7 +49,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <label for="note">"Note"</label>
                         <input id="note" name="note" maxlength="200" value=(&m.note)>
                     </div>
-                    picture_field(kind: pull_domain::pictures::Kind::Machine, chosen: m.picture.clone(), auto: auto, from: "model name")
                 </section>
                 <div class="actions">
                     <button class="pill main" type="submit">icon(name: "check") "Save"</button>

@@ -231,40 +231,40 @@ pub async fn picture(cx: &Cx, key: &'static str, class: &'static str) -> Result<
     })
 }
 
-/// The Picture field: Automatic (what the name says) or one picked from
-/// the set. `from`: the ids of the inputs that say what it is, `method` a
-/// brewer's; pull.js keeps Automatic and the page's own picture current.
+/// The drawing by the title on an add or edit page, a button with a pencil
+/// that opens the set: Automatic (what the name says) or one picked from
+/// it, saved with the page's form (id "gear"). `from`: the ids of the inputs
+/// that say what it is, `method` a brewer's; pull.js keeps the drawing and
+/// Automatic current while they're typed.
 #[component]
-pub async fn picture_field(cx: &Cx, kind: pull_domain::pictures::Kind, chosen: Option<String>, auto: &'static str, from: &'static str, #[default] method: Option<&'static str>) -> Result<impl View> {
+pub async fn picture_pick(cx: &Cx, kind: pull_domain::pictures::Kind, chosen: Option<String>, auto: &'static str, from: &'static str, #[default] method: Option<&'static str>) -> Result<impl View> {
     use pull_domain::pictures::{find, for_method, of};
     let now = chosen.as_deref().and_then(|k| find(kind, k));
     let auto_label = find(kind, auto).map(|p| p.label).unwrap_or_default();
     let methods: String = pull_domain::brew::Method::FILTER.iter().map(|m| format!("{}={}", m.as_str(), for_method(m.as_str()))).collect::<Vec<_>>().join(" ");
     let all: Vec<&'static pull_domain::pictures::Picture> = of(kind).collect();
+    let says = now.map_or_else(|| format!("Picture: Automatic, {auto_label}"), |p| format!("Picture: {}", p.label));
     Ok(view! {
-        <div class="field">
-            <span class="field-label" id="picture-label">"Picture"</span>
-            <details class="pic-pick" data-from=(from) data-method=(method.unwrap_or_default()) data-methods=(methods) data-plain=(auto)>
-                <summary aria-describedby="picture-label">
-                    picture(key: now.map_or(auto, |p| p.key), class: "")
-                    <span class="v">(now.map_or("Automatic", |p| p.label))</span>
-                    <span class="s">if now.is_none() { (auto_label) }</span>
-                    icon(name: "down")
-                </summary>
-                <div class="pic-grid" role="radiogroup" aria-labelledby="picture-label">
+        <details class="pic-pick" data-from=(from) data-method=(method.unwrap_or_default()) data-methods=(methods)>
+            <summary aria-label=(says) title="Change picture">
+                picture(key: now.map_or(auto, |p| p.key), class: "head")
+                <span class="pic-edit">icon(name: "edit")</span>
+            </summary>
+            <div class="pic-pop">
+                <div class="pic-grid" role="radiogroup" aria-label="Picture">
                     <label class="pic-tile">
-                        <input type="radio" name="picture" value="" checked=(now.is_none())>
-                        picture(key: auto, class: "") <span>"Automatic"</span>
+                        <input type="radio" name="picture" value="" form="gear" checked=(now.is_none())>
+                        picture(key: auto, class: "") <span>"Automatic"</span> <small>(auto_label)</small>
                     </label>
                     for p in all {
                         <label class="pic-tile" data-words=(p.words)>
-                            <input type="radio" name="picture" value=(p.key) checked=(now.is_some_and(|n| n.key == p.key))>
+                            <input type="radio" name="picture" value=(p.key) form="gear" checked=(now.is_some_and(|n| n.key == p.key))>
                             picture(key: p.key, class: "") <span>(p.label)</span>
                         </label>
                     }
                 </div>
-            </details>
-        </div>
+            </div>
+        </details>
     })
 }
 

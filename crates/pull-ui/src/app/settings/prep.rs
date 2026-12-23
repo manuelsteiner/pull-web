@@ -15,7 +15,7 @@ use topcoat::{
 
 use crate::{
     app::Msg,
-    ui::{back, guard, icon, notices, picture, picture_field, pull, user_error},
+    ui::{back, guard, icon, notices, picture, pull, user_error},
 };
 
 pub(crate) const HERE: &str = "/settings/prep";
@@ -28,8 +28,6 @@ pub(crate) fn plural(n: usize, one: &str, many: &str) -> String {
 #[topcoat::view::component]
 pub(crate) async fn tool_fields(cx: &Cx, t: Option<pull_store::PrepTool>) -> Result<impl View> {
     let new = t.is_none();
-    let chosen = t.as_ref().and_then(|t| t.picture.clone());
-    let auto = t.as_ref().map_or("tools", |t| pull_store::PrepTool { picture: None, ..t.clone() }.picture_shown());
     let (name, setting, note, mode) = t.map(|t| (t.name, t.setting, t.note, t.mode)).unwrap_or_else(|| (String::new(), String::new(), String::new(), "espresso".into()));
     Ok(view! {
         <div class="field-row two">
@@ -52,7 +50,6 @@ pub(crate) async fn tool_fields(cx: &Cx, t: Option<pull_store::PrepTool>) -> Res
                 mode_select(id: "t-mode".to_owned(), selected: mode.clone())
             </div>
         </div>
-        picture_field(kind: pull_domain::pictures::Kind::Prep, chosen: chosen, auto: auto, from: "t-name t-note")
         if new { <span class="help">"Leave the setting empty for steps like WDT, a puck screen or a rinse."</span> }
     })
 }

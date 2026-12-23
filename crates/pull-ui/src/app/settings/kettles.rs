@@ -12,7 +12,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::ui::{back, guard, picture_field, pull, user_error};
+use crate::ui::{back, guard, pull, user_error};
 
 pub(crate) const HERE: &str = "/settings/kettles";
 
@@ -27,8 +27,6 @@ pub(crate) fn plural(n: i64) -> String {
 /// A kettle's fields, on New kettle and in its Edit.
 #[topcoat::view::component]
 pub(crate) async fn kettle_fields(cx: &Cx, k: Option<pull_store::Kettle>) -> Result<impl View> {
-    let chosen = k.as_ref().and_then(|k| k.picture.clone());
-    let auto = k.as_ref().map_or("kettle-stove", |k| pull_store::Kettle { picture: None, ..k.clone() }.picture_shown());
     let (name, kind, address, note) = k.map(|k| (k.name, k.kind.unwrap_or_default(), k.address, k.note)).unwrap_or_default();
     Ok(view! {
         <div class="field-row two">
@@ -55,7 +53,6 @@ pub(crate) async fn kettle_fields(cx: &Cx, k: Option<pull_store::Kettle>) -> Res
             <label for="k-note">"Note"</label>
             <input id="k-note" name="note" maxlength="200" value=(&note) placeholder="On the counter by the window">
         </div>
-        picture_field(kind: pull_domain::pictures::Kind::Kettle, chosen: chosen, auto: auto, from: "k-kind k-name k-note")
     })
 }
 
