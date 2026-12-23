@@ -270,7 +270,7 @@ pub(crate) fn access(method: &axum::http::Method, path: &str) -> Access {
     let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
     let get = *method == Method::GET;
     match (seg.as_slice(), get) {
-        (["me"], true) | (["time-zones"], true) | (["pictures"], true) => Access::Any,
+        (["me"], true) | (["time-zones"], true) | (["pictures"] | ["pictures", "match"], true) => Access::Any,
         (["beans"] | ["beans", _] | ["beans", _, "photos"] | ["roasters"], true) => Access::Scopes(&["beans:read"]),
         (["beans", ..] | ["images", _] | ["roasters", ..], false) => Access::Scopes(&["beans:write"]),
         (["shots"] | ["shots", "match"] | ["shots", _] | ["shots", _, "curve"] | ["runs", "match"], true) => Access::Scopes(&["shots:read"]),

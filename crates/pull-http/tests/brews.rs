@@ -241,4 +241,22 @@ async fn pictures_follow_the_name_until_one_is_chosen() {
     assert_eq!(m["picture_shown"], "linea-micra");
     let (_, m) = call(&app, "PATCH", &format!("/api/v1/machines/{}", m["id"].as_str().unwrap()), t, Some(json!({"picture": "e61"}))).await;
     assert_eq!((&m["picture_shown"], &m["model"]), (&json!("e61"), &json!("Linea Micra")));
+
+    // Before it's saved: the same answer as the saved record's.
+    for (q, key) in [
+        ("kind=grinder&name=Niche%20Zero", "niche"),
+        ("kind=grinder&name=", "grinder"),
+        ("kind=brewer&name=Mine&method=aeropress", "aeropress"),
+        ("kind=brewer&name=Orea%20Z1%20MK2&method=pourover", "orea-z1"),
+        ("kind=machine&name=Kitchen&model=Linea%20Micra", "linea-micra"),
+        ("kind=kettle&name=Hario%20Buono&type=stagg_ekg_pro", "stagg-ekg"),
+        ("kind=kettle&name=Hario%20Buono&type=", "buono"),
+        ("kind=prep&name=Mine&note=puck%20screen", "puck-screen"),
+    ] {
+        let (s, m) = call(&app, "GET", &format!("/api/v1/pictures/match?{q}"), t, None).await;
+        assert_eq!((s, &m["key"]), (200, &json!(key)), "{q}");
+        assert!(m["label"].is_string(), "{q}");
+    }
+    let (s, _) = call(&app, "GET", "/api/v1/pictures/match?kind=spoon", t, None).await;
+    assert_eq!(s, 400);
 }

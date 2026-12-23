@@ -63,6 +63,7 @@ pub fn router() -> Router<Pull> {
         .route("/grinders", get(grinders).post(create_grinder))
         .route("/grinders/{id}", axum::routing::patch(update_grinder).delete(delete_grinder))
         .route("/pictures", get(pictures))
+        .route("/pictures/match", get(picture_match))
         .route("/prep-tools", get(prep_tools).post(create_prep_tool))
         .route("/prep-tools/{id}", axum::routing::patch(update_prep_tool).delete(delete_prep_tool))
         .route("/stats", get(overview))
@@ -323,6 +324,37 @@ async fn delete_grinder(State(pull): State<Pull>, ClientAuth(d): ClientAuth, Pat
 /// in the app and in the web pages.
 async fn pictures(_: ClientAuth) -> Json<Value> {
     Json(json!({ "pictures": pull_domain::pictures::PICTURES.iter().map(|p| json!({ "key": p.key, "kind": p.kind.as_str(), "label": p.label })).collect::<Vec<_>>() }))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PictureMatchQuery {
+    kind: String,
+    name: String,
+    note: String,
+    /// A machine's.
+    model: String,
+    /// A brewer's.
+    method: String,
+    /// A kettle's `kind`, e.g. `stagg_ekg_pro`.
+    r#type: String,
+}
+
+/// What Automatic draws for a thing with these fields, before it's saved:
+/// the same as its `picture_shown` would be.
+async fn picture_match(_: ClientAuth, Query(q): Query<PictureMatchQuery>) -> Result<Json<Value>, ApiError> {
+    use pull_domain::pictures::{Kind, find, shown};
+    let ty = pull_store::KETTLE_KINDS.iter().find(|(id, _)| *id == q.r#type).map_or("", |(_, label)| label);
+    let (kind, texts, method) = match q.kind.as_str() {
+        "brewer" => (Kind::Brewer, vec![q.name.as_str()], Some(q.method.as_str())),
+        "machine" => (Kind::Machine, vec![q.model.as_str(), &q.name], None),
+        "prep" => (Kind::Prep, vec![q.name.as_str(), &q.note], None),
+        "grinder" => (Kind::Grinder, vec![q.name.as_str(), &q.note], None),
+        "kettle" => (Kind::Kettle, vec![ty, &q.name, &q.note], None),
+        _ => return Err(ApiError::bad("kind is brewer, machine, prep, grinder or kettle")),
+    };
+    let key = shown(kind, None, &texts, method);
+    Ok(Json(json!({ "key": key, "label": find(kind, key).map(|p| p.label) })))
 }
 
 #[derive(Deserialize, Default)]
