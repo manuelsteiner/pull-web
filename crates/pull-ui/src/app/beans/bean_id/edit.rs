@@ -104,13 +104,23 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         <div class="section-head"><h2>"Cutout"</h2></div>
                         <p class="secondary">"The bag on a transparent background, shown on the hub's ready screen."</p>
                         if let Some(c) = &cutout {
-                            <div class="cutout-current">
+                            <div class="cutout-current" data-drop="">
                                 <div class="box"><img src=(file_url(&c.id, &c.sha256, "hub")) alt=(format!("{} bag cutout", r.name))></div>
                                 <div class="secondary">
                                     (c.width) " × " (c.height) " px"
                                     if c.transparent == 0 {
                                         <p class="dim">"No transparent background: it will show as a rectangle."</p>
                                     }
+                                </div>
+                                <div class="button-row">
+                                    <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
+                                        <label class="pill small file-pill" title="PNG or WebP with transparency. You can also drop it on the image.">
+                                            <input type="file" name="file" accept="image/png,image/webp">
+                                            icon(name: "edit")
+                                            <span>"Replace"</span>
+                                        </label>
+                                        <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
+                                    </form>
                                     <form method="post" action=(format!("/beans/{id}/image"))>
                                         <input type="hidden" name="image_id" value=(&c.id)>
                                         <input type="hidden" name="action" value="delete">
@@ -118,30 +128,16 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                     </form>
                                 </div>
                             </div>
-                        }
-                        if cutout.is_some() {
-                            <details class="add" data-inline="">
-                                <summary class="pill small">icon(name: "edit") "Replace cutout"</summary>
-                        <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
-                            <label class="drop-zone">
-                                <input type="file" name="file" accept="image/png,image/webp">
-                                icon(name: "photo")
-                                <span>"Drop the cutout here or " <b>"choose a file"</b></span>
-                                <span class="help">"PNG or WebP with transparency."</span>
-                            </label>
-                            <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
-                        </form>
-                            </details>
                         } else {
-                        <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
-                            <label class="drop-zone">
-                                <input type="file" name="file" accept="image/png,image/webp">
-                                icon(name: "photo")
-                                <span>"Drop the cutout here or " <b>"choose a file"</b></span>
-                                <span class="help">"PNG or WebP with transparency."</span>
-                            </label>
-                            <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
-                        </form>
+                            <form method="post" enctype="multipart/form-data" action=(format!("/beans/{id}/cutout")) class="upload">
+                                <label class="drop-zone">
+                                    <input type="file" name="file" accept="image/png,image/webp">
+                                    icon(name: "photo")
+                                    <span>"Drop the cutout here or " <b>"choose a file"</b></span>
+                                    <span class="help">"PNG or WebP with transparency."</span>
+                                </label>
+                                <noscript><button class="pill small" type="submit">icon(name: "upload") "Upload"</button></noscript>
+                            </form>
                         }
                         hub_preview(name: r.name.clone(), origin: r.origin_line(), target_g: r.target_g, tag: tag, cutout: cutout.clone())
                     </section>

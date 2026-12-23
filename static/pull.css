@@ -614,7 +614,21 @@ select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.o
 .drop-zone input { display: none; }
 .drop-zone b { color: var(--text); font-weight: 500; }
 .upload { margin-top: 12px; }
-.cutout-current { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+/* The image with its size and buttons beside it; on a phone the buttons go
+   beneath. */
+.cutout-current { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 12px 0 20px; }
+.cutout-current .button-row { margin: 0; align-self: start; }
+.cutout-current .secondary { align-self: end; }
+@media (min-width: 600px) { .cutout-current .box { grid-row: span 2; } }
+@media (max-width: 599px) {
+  .cutout-current { row-gap: 12px; }
+  .cutout-current .secondary { align-self: center; }
+  .cutout-current .button-row { grid-column: 1 / -1; }
+}
+.cutout-current.over .box { outline: 1.5px dashed var(--text); outline-offset: 3px; }
+.file-pill { position: relative; cursor: pointer; }
+.file-pill input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; }
+.file-pill:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .cutout-current .box { width: 132px; height: 112px; flex: none; border-radius: 12px; display: grid; place-items: center;
   background-color: var(--background);
   background-image: linear-gradient(45deg, var(--divider) 25%, transparent 25%), linear-gradient(-45deg, var(--divider) 25%, transparent 25%),

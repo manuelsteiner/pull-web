@@ -334,7 +334,8 @@
   // ---- Uploads: submit on choose, accept drops ----
   document.querySelectorAll("form.upload").forEach(function (form) {
     var input = form.querySelector("input[type=file]");
-    var zone = form.querySelector(".drop-zone");
+    // A Replace button takes drops on the image it replaces.
+    var zone = form.querySelector(".drop-zone") || form.closest("[data-drop]");
     input.addEventListener("change", function () {
       if (!input.files.length) return;
       // A cutout shows on the card's hub previews at once, before the upload ends.
@@ -348,11 +349,11 @@
           img.src = url;
         });
       }
-      zone.querySelector("span").textContent = "Uploading…";
+      form.querySelector("label span").textContent = "Uploading…";
       form.submit();
     });
     ["dragenter", "dragover"].forEach(function (ev) { zone.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("over"); }); });
-    ["dragleave", "drop"].forEach(function (ev) { zone.addEventListener(ev, function () { zone.classList.remove("over"); }); });
+    ["dragleave", "drop"].forEach(function (ev) { zone.addEventListener(ev, function (e) { if (ev === "drop" || !zone.contains(e.relatedTarget)) zone.classList.remove("over"); }); });
     zone.addEventListener("drop", function (e) {
       e.preventDefault();
       if (!e.dataTransfer.files.length) return;
@@ -1253,7 +1254,7 @@ var Sheet = (function () {
   // Inline forms (<details class="add">, or any <details data-sheet="Title">)
   // open in a sheet; without JS they unfold in place. Their content moves
   // into the sheet and back.
-  var sheetable = Array.prototype.slice.call(document.querySelectorAll("details.add:not([open]):not([data-inline]), details[data-sheet]"));
+  var sheetable = Array.prototype.slice.call(document.querySelectorAll("details.add:not([open]), details[data-sheet]"));
   function openDetails(d, extra) {
     var s = d.querySelector(":scope > summary");
     var kids = Array.prototype.filter.call(d.children, function (c) { return c !== s; });
