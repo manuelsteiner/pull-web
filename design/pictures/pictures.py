@@ -154,7 +154,7 @@ T['tamper-electric']=cup(31,65,80,32,65,88.500,3.500,3.500,c='m',s='g2',inner=Fa
 T['wdt']=p('hd bt th2','M30 40L22 82')+p('k','M14 84C14 80 28 78.500 46 78.500S78 80 78 84 64 88.500 46 88.500 14 87.500 14 84Z')+needles((38,41.5,45,48,51,54.5,58),38,80,1.5)+cup(35,61,12,38,58,40,3.4,3,c='k',s='k3',inner=False)+el('ki',48,12,13,3.4)+rr('k2',28,26,8,12,3)
 T['wdt-flick']='<g transform="rotate(38 48 48)">'+needles((43,45.5,48,50.5,53),66,94,2.6)+p('m','M42 6H54V14H42Z')+p('g','M40 14H56V60L51 68H45L40 60Z')+p('g2 ns','M40 14H45V68L40 60Z')+p('ol','M40 14H56V60L51 68H45L40 60Z')+rr('ac nf',45.5,24,5.5,26,2.5)+'</g>'
 T['distributor']=cup(22,74,60,22,74,74,7,7,c='m',s='g2',inner=False)+cup(18,78,38,18,78,58,8,8,c='k',s='k3',inner=False)+''.join(p('kl',f'M{48-30*math.cos(math.pi*k/20):.1f} {41+8*math.sin(math.pi*k/20):.1f}v15') for k in range(1,20))+el('k2',48,38,30,8)+el('ac nf',48,38,20,5)
-T['puck-screen']=cup(12,84,46,12,84,52,17,17,c='m',s='g2',inner=False)+el('in',48,46,36,17)+perf(48,46,35,16,3,6.4,1.2)
+T['puck-screen']=cup(12,84,46,12,84,48.500,17,17,c='m',s='g2',inner=False)+el('in',48,46,36,17)+perf(48,46,35,16,3,6.4,1.2)
 T['metal-filter']=cup(16,80,48,16,80,49.6,15,15,c='m',s='m',inner=False)+el('in',48,48,32,15)+el('l',48,48,27,12.4)+perf(48,48,27,12,4,3.7,.75)
 T['dosing-ring']=p('k','M12 44C14.500 50 15.500 54 14.500 59.500A33.500 14 0 0 0 81.500 59.500C80.500 54 81.500 50 84 44A38 15.500 0 0 1 12 44Z')+p('k3 ns','M12 44C14.500 50 15.500 54 14.500 59.500C15 64.500 21 69 30 71.300L30 53.700C20 51 14 48 12 44Z')+p('ol nf','M12 44C14.500 50 15.500 54 14.500 59.500A33.500 14 0 0 0 81.500 59.500C80.500 54 81.500 50 84 44')+p('k','M10 38A38 15.500 0 0 0 86 38V41.500A38 15.500 0 0 1 10 41.500Z')+''.join(p('kl',f'M{48-38*math.cos(math.pi*k/30):.1f} {38+15.5*math.sin(math.pi*k/30):.1f}v3.500') for k in range(2,29))+p('k3x','M22.800 47.800A35 13.500 0 1 1 73.200 47.800A27 10 0 0 0 22.800 47.800Z')+p('k2','M10 38A38 15.500 0 0 1 86 38A38 15.500 0 0 1 10 38ZM13 38A35 13.500 0 0 0 83 38A35 13.500 0 0 0 13 38Z')+p('kl','M22.800 47.800A27 10 0 0 1 73.200 47.800')
 T['dosing-cup']=cup(24,72,24,28,68,76,6,5,shade=.3)+p('ac','M29 34A21 5 0 0 0 67.500 34')
@@ -203,6 +203,32 @@ K['gooseneck-electric']=p('k','M18 84H82V89a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2Z')+p(
 K['buono']=p('g','M32 72C14 74 22 40 10 28L15 25C32 38 24 60 34 62Z')+p('hd th2 bt','M66 40C88 36 88 66 72 70')+''.join(cup(34-i*2.200,66+i*2.200,34+i*11,31-i*2.200,69+i*2.200,45+i*11,4.200,4.200,inner=False) for i in range(3,-1,-1))+p('m','M34 34C34 28 41 26 50 26S66 28 66 34C66 36.500 59 38 50 38S34 36.500 34 34Z')+c('k',50,22,3.600)
 K['kettle-electric']=p('k','M26 85H74V89a2 2 0 0 1-2 2H28a2 2 0 0 1-2-2Z')+p('hd th2 bt','M66 24H78C82 24 82 28 82 32V66C82 70 78 71 74 70')+p('g','M32 26L20 22 31 38Z')+cup(32,68,24,26,74,82,4.600,4.600,inner=False)+p('k','M32 24C32 18 40 16 50 16S68 18 68 24C68 27 60 28.600 50 28.600S32 27 32 24Z')+rr('wt',57,44,6,26,3)+rr('ol nf',57,44,6,26,3)+p('ac','M58 52H62M58 60H62')
 K['kettle-stove']=p('g','M26 66L8 46 14 42 32 54Z')+p('hd th2 bt','M28 46C28 14 72 14 72 46')+p('g','M50 36C70 36 80 50 80 66 80 82 74 85 50 85S20 82 20 66C20 50 30 36 50 36Z')+p('g2 ns','M50 36C40 40 34 50 34 66 34 80 38 84 42 84.900 24 84 20 80 20 66 20 50 30 36 50 36Z')+p('ol','M50 36C70 36 80 50 80 66 80 82 74 85 50 85S20 82 20 66C20 50 30 36 50 36Z')+el('m',50,38,13,3.400)+c('a',50,32.500,3.600)
+
+# --- true proportions
+# Wider or narrower around the middle. Circles and corners stay round.
+def wide(s, k, cx=48):
+    X = lambda v: f'{cx+(float(v)-cx)*k:.2f}'.rstrip('0').rstrip('.')
+    W = lambda v: f'{float(v)*k:.2f}'.rstrip('0').rstrip('.')
+    n = {'M':2,'L':2,'T':2,'C':6,'S':4,'Q':4,'H':1,'V':1,'A':7,'Z':0}
+    def path(m):
+        out = ''
+        for c, a in re.findall(r'([A-Za-z])([^A-Za-z]*)', m[1]):
+            v = re.findall(r'-?(?:\d+\.?\d*|\.\d+)', a); u = c.upper(); F = X if c.isupper() else W
+            assert u == 'Z' or len(v) % n[u] == 0, (c, a)
+            for i, x in enumerate(v):
+                j = i % n[u]
+                if u == 'A': v[i] = W(x) if j == 0 else F(x) if j == 5 else x
+                elif u == 'H' or (u != 'V' and j % 2 == 0): v[i] = F(x)
+            out += c + ' '.join(v)
+        return f' d="{out}"'
+    s = re.sub(r' d="([^"]*)"', path, s)
+    s = re.sub(r' cx="([^"]*)"', lambda m: f' cx="{X(m[1])}"', s)
+    s = re.sub(r'(<ellipse[^>]*) rx="([^"]*)"', lambda m: f'{m[1]} rx="{W(m[2])}"', s)
+    return re.sub(r'(<rect[^>]*) x="([^"]*)"([^>]*) width="([^"]*)"', lambda m: f'{m[1]} x="{X(m[2])}"{m[3]} width="{W(m[4])}"', s)
+# From the makers' width and height, seen from the side the drawing shows.
+for d, key, k in ((G,'eureka',.76),(G,'niche',.76),(G,'encore',.72),(G,'ek43',.74),(G,'grinder',.86),(G,'aergrind',.8),(G,'comandante',.88),(G,'hand-grinder',.84),
+                  (M,'linea-micra',1.13),(M,'e61',.84),(M,'barista-express',.86),(M,'gaggia-classic',.9)):
+    d[key] = wide(d[key], k)
 
 ALL = {**A, **M, **T, **G, **K}
 
