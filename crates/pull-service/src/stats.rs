@@ -59,6 +59,79 @@ pub struct BeanStats {
     pub days: Vec<Day>,
     /// The previous bag of the same coffee (same name and roaster) and its summaries.
     pub previous: Option<(Bean, Summary, FlowSummary)>,
+    /// Grind against time, one per grinder; see [`Setup`].
+    pub dial_in: Vec<Setup>,
+    /// The same for filter brews, one per brewer, recipe and grinder.
+    pub dial_in_filter: Vec<Setup>,
+}
+
+/// What a dial-in compares within: a grinder for shots; a brewer, recipe and
+/// grinder for filter brews. Times on another dripper say nothing about the
+/// grind on this one. Only brews with a numeric grind; the setup used last
+/// comes first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setup {
+    /// What tells it from the bag's other setups ("Orea Z1 MK2"); all of it
+    /// when it's the only one.
+    pub label: String,
+    /// What every setup here shares ("5 × 50 g, every 30 s · Timemore").
+    pub shared: String,
+    /// The one to open on: the last used with two brews or more (one dot
+    /// compares with nothing), else the last used.
+    pub selected: bool,
+    /// Newest first.
+    pub points: Vec<DialPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DialPoint {
+    pub id: String,
+    pub at: i64,
+    pub grind: f64,
+    /// As typed.
+    pub grind_text: String,
+    pub duration_ds: i64,
+    pub rating: Option<i64>,
+    /// Filter brews with a curve.
+    pub drawdown_ds: Option<i64>,
+}
+
+/// A part of a setup: its id, its name, and what to say without one.
+type Part = (Option<String>, Option<String>, &'static str);
+
+/// Label and shared text for each setup, from its parts.
+fn setup_names(setups: &[Vec<Part>]) -> Vec<(String, String)> {
+    let join = |v: Vec<String>| v.join(" · ");
+    let Some(first) = setups.first() else { return Vec::new() };
+    if setups.len() == 1 {
+        return vec![(join(first.iter().filter_map(|p| p.1.clone()).collect()), String::new())];
+    }
+    let differs: Vec<bool> = (0..first.len()).map(|i| setups.iter().any(|s| s[i].0 != first[i].0)).collect();
+    let shared = join(first.iter().zip(&differs).filter(|(_, d)| !**d).filter_map(|(p, _)| p.1.clone()).collect());
+    setups
+        .iter()
+        .map(|s| (join(s.iter().zip(&differs).filter(|(_, d)| **d).map(|(p, _)| p.1.clone().unwrap_or_else(|| p.2.to_owned())).collect()), shared.clone()))
+        .collect()
+}
+
+/// `brews` newest first. Empty with fewer than two brews to show.
+fn setups(brews: &[Brew], parts: impl Fn(&Brew) -> Vec<Part>) -> Vec<Setup> {
+    let mut groups: Vec<(Vec<Part>, Vec<DialPoint>)> = Vec::new();
+    for b in brews {
+        let Some(grind) = grind_number(&b.grind) else { continue };
+        let point = DialPoint { id: b.id.clone(), at: b.when(), grind, grind_text: b.grind.trim().to_owned(), duration_ds: b.duration_ds, rating: b.rating, drawdown_ds: None };
+        let key = parts(b);
+        match groups.iter_mut().find(|g| g.0.iter().map(|p| &p.0).eq(key.iter().map(|p| &p.0))) {
+            Some(g) => g.1.push(point),
+            None => groups.push((key, vec![point])),
+        }
+    }
+    if groups.iter().map(|g| g.1.len()).sum::<usize>() < 2 {
+        return Vec::new();
+    }
+    let names = setup_names(&groups.iter().map(|g| g.0.clone()).collect::<Vec<_>>());
+    let open_on = groups.iter().position(|g| g.1.len() >= 2).unwrap_or(0);
+    groups.into_iter().zip(names).enumerate().map(|(i, ((_, points), (label, shared)))| Setup { label, shared, selected: i == open_on, points }).collect()
 }
 
 impl Pull {
@@ -82,7 +155,24 @@ impl Pull {
             }
             None => None,
         };
-        Ok(BeanStats { summary: summarize(&shots), flow: flow_summary(&shots, &facts), shots, days, previous })
+        let dial_in = setups(&shots, |s| vec![(s.grinder_id.clone(), s.grinder_name.clone(), "No grinder")]);
+        let mut dial_in_filter = Vec::new();
+        if bean.brews > 0 {
+            let brews = self.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, bean_id: Some(bean.row.id.clone()), limit: 500, ..Default::default() }).await?;
+            dial_in_filter = setups(&brews, |s| {
+                vec![
+                    (s.brewer_id.clone(), s.brewer_name.clone(), "No brewer"),
+                    (s.recipe_id.clone(), s.recipe_name.clone(), "No recipe"),
+                    (s.grinder_id.clone(), s.grinder_name.clone(), "No grinder"),
+                ]
+            });
+            for p in dial_in_filter.iter_mut().flat_map(|s| s.points.iter_mut()) {
+                if let Some(c) = self.curve(&p.id).await? {
+                    p.drawdown_ds = pull_domain::brew::facts(&c.points(), p.duration_ds).drawdown_ds;
+                }
+            }
+        }
+        Ok(BeanStats { summary: summarize(&shots), flow: flow_summary(&shots, &facts), shots, days, previous, dial_in, dial_in_filter })
     }
 }
 
@@ -341,6 +431,16 @@ impl Pull {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_setup_is_named_by_what_differs() {
+        let part = |id: &str, none: &'static str| -> Part { ((!id.is_empty()).then(|| id.to_owned()), (!id.is_empty()).then(|| id.to_uppercase()), none) };
+        let setup = |b: &str, r: &str| vec![part(b, "No brewer"), part(r, "No recipe"), part("timemore", "No grinder")];
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(setup_names(&[setup("orea", "")]), [pair("OREA · TIMEMORE", "")]);
+        assert_eq!(setup_names(&[setup("orea", "5x50"), setup("origami", "5x50")]), [pair("OREA", "5X50 · TIMEMORE"), pair("ORIGAMI", "5X50 · TIMEMORE")]);
+        assert_eq!(setup_names(&[setup("orea", ""), setup("origami", "5x50")]), [pair("OREA · No recipe", "TIMEMORE"), pair("ORIGAMI · 5X50", "TIMEMORE")]);
+    }
 
     #[test]
     fn weeks_start_on_monday() {

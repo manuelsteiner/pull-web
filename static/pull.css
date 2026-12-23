@@ -1396,5 +1396,16 @@ input.num-short { width: 64px; flex: none; padding: 0 6px; text-align: center; }
 @media (min-width: 1000px) { .sgroup.phone-only { display: none !important; } }
 
 /* A section inside a card (the bean page's Dial-in under Espresso / Filter). */
-.card-sub { margin: 28px 0 10px; }
+.card-sub { margin: 28px 0 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; }
 .card-sub h3 { font-size: 0.9375rem; font-weight: 600; }
+/* The setup a dial-in shows: a chip as wide as its text, right of the
+   heading; on its own line under it where both don't fit. */
+.chip-pick + .pick-btn { width: auto; max-width: 100%; height: 32px; gap: 6px; padding: 0 9px 0 13px; border-radius: 999px; font-size: var(--fs-secondary); }
+.chip-pick + .pick-btn .s { display: none; }
+.chip-pick + .pick-btn .icon { width: 16px; height: 16px; }
+.setup-name { margin: 0 0 6px; font-size: var(--fs-secondary); }
+.js-setups .setup-name, .js-setups .setup:not(.on) { display: none; }
+@media (max-width: 599px) {
+  .card-sub:has(.chip-pick) h3 { width: 100%; }
+  .chip-pick + .pick-btn { height: 40px; }
+}

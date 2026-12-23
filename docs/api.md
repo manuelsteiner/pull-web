@@ -1001,7 +1001,7 @@ POST   /machines                  {name, model, serial, ble_token} → 201; PATC
 GET    /machines/{id}/ble-token   phone only: {id, ble_token, token_set_at}, Cache-Control: no-store; the app fetches it after sign-in
 GET    /shots/{id}/curve          {samples, samples_received, samples_total, algo, first_drops_ds, mean_flow, peak_flow, end_flow (g/s), flow: [[t_ds, g/s]…] smoothed, from: owner|hub}; 404 without a curve
 GET    /stats?days=90             every bag: summary, coffee_g, shots per week (month past 26 weeks), shots by hour, rating and flow by days off roast, flow over the weight curves, per-bag lines; no days = all
-GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot)
+GET    /stats/beans/{id}          summary, days off roast, previous bag, points (time, grind, rating per shot); dial_in {espresso, filter}: setups to compare within, last used first, each {label, shared, selected (open on this one), points: [{id, at, grind, grind_text, duration_ds, rating, drawdown_ds}]}
 ```
 
 Shot deletes use `POST …/delete` rather than `DELETE /shots/{id}` so a

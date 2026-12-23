@@ -62,6 +62,12 @@ looking at it. It replaces the PocketBase admin UI.
 - **Big numbers** at the top of a bean, a shot and a filter brew: the same
   `.figures` row, three equal columns set apart by space, no vertical
   lines; one size; a dim line under a value only on shots and brews.
+- **Dial-in** on a bean compares within one setup: a grinder for shots; a
+  brewer, recipe and grinder for filter brews. With more than one, a chip
+  right of the heading (under it on the phone) names what differs and picks
+  the chart; it opens on the setup last used that has two brews or more. The
+  server groups, names and picks them (`bean_stats`), so the app shows the
+  same.
 - **Compare** (built 29 Nov): this shot against another, weight and flow
   overlaid, then a table of the numbers (This, Other, Difference) and a
   Setup list for the words (puck prep, grinder, grind, pre-brew, bean).

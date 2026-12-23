@@ -150,30 +150,67 @@ async fn time_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, filter: 
     })
 }
 
-/// Grind against shot time, one dot per shot with a numeric grind. One
-/// series: no legend; the day table and the shot list are the table view.
-/// Filter: total brew time (in minutes) against grind, for brews of one
-/// brewer, recipe and grinder; `drawdowns` (id, 0.1 s) go in the tips.
+/// The Dial-in heading and its chart. With more than one setup (see
+/// `pull_service::Setup`), a chip next to the heading picks which one is
+/// shown, starting on the `selected` one; without JS all of them are.
 #[topcoat::view::component]
-async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder: Option<String>, filter: bool, drawdowns: Vec<(String, i64)>) -> Result<impl View> {
+async fn dial_in(cx: &Cx, setups: Vec<pull_service::Setup>, tz: pull_domain::tz::Tz, filter: bool) -> Result<impl View> {
+    let id = if filter { "dial-in-filter" } else { "dial-in-espresso" };
+    let many = setups.len() > 1;
+    let options: Vec<(usize, String, String, bool)> = setups
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let n = s.points.len();
+            let what = match (filter, n) {
+                (true, 1) => "brew",
+                (true, _) => "brews",
+                (false, 1) => "shot",
+                (false, _) => "shots",
+            };
+            (i, s.label.clone(), format!("{n} {what}"), s.selected)
+        })
+        .collect();
+    Ok(view! {
+        <div class="card-sub">
+            <h3>"Dial-in"</h3>
+            if many {
+                <label class="visually-hidden" for=(id)>if filter { "Brewer, recipe and grinder" } else { "Grinder" }</label>
+                <select class="pick chip-pick" id=(id) autocomplete="off" data-shows=(format!("{id}-charts"))>
+                    for (i, label, count, on) in &options { <option value=(*i) data-secondary=(count) selected=(*on)>(label)</option> }
+                </select>
+            }
+        </div>
+        <div id=(format!("{id}-charts"))>
+            for s in &setups {
+                <div class="setup">
+                    if many { <p class="setup-name">(&s.label)</p> }
+                    grind_chart(points: s.points.clone(), tz: tz.clone(), setup: if many { s.shared.clone() } else { s.label.clone() }, filter: filter)
+                </div>
+            }
+        </div>
+    })
+}
+
+/// Grind against time, one dot per shot or brew with a numeric grind. One
+/// series: no legend; the day table and the shot list are the table view.
+/// Filter: total brew time (in minutes); the drawdown goes in the tips.
+#[topcoat::view::component]
+async fn grind_chart(cx: &Cx, points: Vec<pull_service::DialPoint>, tz: pull_domain::tz::Tz, setup: String, filter: bool) -> Result<impl View> {
     let clock = |secs: f64| pull_domain::brew::clock((secs * 10.0).round() as i64);
-    let pts: Vec<(f64, f64, String)> = {
-        shots
-            .iter()
-            .filter_map(|s| {
-                let g = pull_service::grind_number(&s.grind)?;
-                let t = s.duration_ds as f64 / 10.0;
-                let day = crate::dates::Dated::on(&tz, s.when()).text;
-                let tip = if filter {
-                    let dd = drawdowns.iter().find(|d| d.0 == s.id).map(|d| format!(", drawdown {}", pull_domain::brew::clock(d.1))).unwrap_or_default();
-                    format!("Grind {}: {}{dd}, {day}", s.grind.trim(), pull_domain::brew::clock(s.duration_ds))
-                } else {
-                    format!("Grind {}: {} s, {day}", s.grind.trim(), tenths(s.duration_ds))
-                };
-                Some((g, t, tip))
-            })
-            .collect()
-    };
+    let pts: Vec<(f64, f64, String)> = points
+        .iter()
+        .map(|p| {
+            let day = crate::dates::Dated::on(&tz, p.at).text;
+            let tip = if filter {
+                let dd = p.drawdown_ds.map(|d| format!(", drawdown {}", pull_domain::brew::clock(d))).unwrap_or_default();
+                format!("Grind {}: {}{dd}, {day}", p.grind_text, pull_domain::brew::clock(p.duration_ds))
+            } else {
+                format!("Grind {}: {} s, {day}", p.grind_text, tenths(p.duration_ds))
+            };
+            (p.grind, p.duration_ds as f64 / 10.0, tip)
+        })
+        .collect();
     let (glo, ghi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
     let pad = ((ghi - glo) * 0.1).max(0.5);
     let (glo, ghi) = (glo - pad, ghi + pad);
@@ -207,7 +244,7 @@ async fn grind_chart(cx: &Cx, shots: Vec<Brew>, tz: pull_domain::tz::Tz, grinder
     };
     Ok(view! {
         <figure class="chart scatter" role="img" aria-label=(aria)>
-            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">(sub) if let Some(g) = &grinder { " · " (g) }</span></figcaption>
+            <figcaption><span class="chart-title">"Grind and time"</span>" " <span class="dim">(sub) if !setup.is_empty() { " · " (&setup) }</span></figcaption>
             <div class="plot">
                 <div class="yaxis" aria-hidden="true">
                     for (ty, tl) in &yticks { <span style=(format!("top:{ty:.2}%"))>(tl)</span> }
@@ -278,15 +315,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     let cutout: Option<pull_store::Image> = images.iter().find(|i| i.role == "cutout").cloned();
     let stats = p.bean_stats(&b, &tz).await?;
     let shots: Vec<Brew> = stats.shots.iter().take(30).cloned().collect();
-    // One grind chart per grinder: settings only compare on the same grinder.
-    let mut grind_groups: Vec<(Option<String>, Option<String>, Vec<Brew>)> = Vec::new();
-    for s in stats.shots.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()) {
-        match grind_groups.iter_mut().find(|g| g.0 == s.grinder_id) {
-            Some(g) => g.2.push(s.clone()),
-            None => grind_groups.push((s.grinder_id.clone(), s.grinder_name.clone(), vec![s.clone()])),
-        }
-    }
-    grind_groups.retain(|g| g.2.len() >= 2);
     let summary = stats.summary.clone();
     let days = stats.days.clone();
     let previous = stats.previous.clone();
@@ -336,7 +364,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     let recent: Vec<Brew> = shots.iter().take(8).cloned().collect();
     // Filter brews of this bag, when there are any (Brew mode): the latest
-    // in the list, the last 30 in the time chart, all in the dial-in.
+    // in the list, the last 30 in the time chart, all in the dial-in (`bean_stats`).
     let all_brews: Vec<Brew> = if b.brews > 0 {
         p.brews(&pull_store::BrewQuery { mode: pull_store::BrewMode::Filter, bean_id: Some(id.clone()), limit: 500, ..Default::default() }).await?
     } else {
@@ -344,29 +372,6 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
     };
     let filter_brews: Vec<Brew> = all_brews.iter().take(8).cloned().collect();
     let brew_times: Vec<Brew> = all_brews.iter().take(30).cloned().collect();
-    // Dial-in: one chart per brewer, recipe and grinder (what a brew is
-    // compared with), each with 2 brews or more with a numeric grind.
-    let mut brew_groups: Vec<((Option<String>, Option<String>, Option<String>), String, Vec<Brew>)> = Vec::new();
-    for s in all_brews.iter().filter(|s| pull_service::grind_number(&s.grind).is_some()) {
-        let key = (s.brewer_id.clone(), s.recipe_id.clone(), s.grinder_id.clone());
-        match brew_groups.iter_mut().find(|g| g.0 == key) {
-            Some(g) => g.2.push(s.clone()),
-            None => {
-                let name = [s.brewer_name.clone(), s.recipe_name.clone(), s.grinder_name.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                brew_groups.push((key, name, vec![s.clone()]));
-            }
-        }
-    }
-    brew_groups.retain(|g| g.2.len() >= 2);
-    // Each charted brew's drawdown, from its curve, for the tips.
-    let mut drawdowns: Vec<(String, i64)> = Vec::new();
-    for s in brew_groups.iter().flat_map(|g| g.2.iter()) {
-        if let Some(c) = p.curve(&s.id).await?
-            && let Some(d) = pull_domain::brew::facts(&c.points(), s.duration_ds).drawdown_ds
-        {
-            drawdowns.push((s.id.clone(), d));
-        }
-    }
     // A new bag: roasted today unless picked otherwise.
     let (ty, tm, td) = pull_domain::rules::civil_from_days(today);
     let today_iso = format!("{ty:04}-{tm:02}-{td:02}");
@@ -585,10 +590,7 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                         </table>
                     }
                     if summary.shots >= 2 {
-                        <div class="card-sub"><h3>"Dial-in"</h3></div>
-                        for (_, name, shots) in &grind_groups {
-                            grind_chart(shots: shots.clone(), tz: tz.clone(), grinder: name.clone(), filter: false, drawdowns: Vec::new())
-                        }
+                        dial_in(setups: stats.dial_in.clone(), tz: tz.clone(), filter: false)
                     if days.len() >= 2 {
                         <div class="table-scroll"><table class="stat-table">
                             <caption>"By days off roast"</caption>
@@ -658,11 +660,8 @@ pub async fn page(cx: &Cx) -> Result<impl View> {
                                 }
                             </tbody>
                         </table>
-                        if !brew_groups.is_empty() {
-                            <div class="card-sub"><h3>"Dial-in"</h3></div>
-                            for (_, name, brews) in &brew_groups {
-                                grind_chart(shots: brews.clone(), tz: tz.clone(), grinder: Some(name.clone()).filter(|n| !n.is_empty()), filter: true, drawdowns: drawdowns.clone())
-                            }
+                        if !stats.dial_in_filter.is_empty() {
+                            dial_in(setups: stats.dial_in_filter.clone(), tz: tz.clone(), filter: true)
                         }
                     </section>
                 }

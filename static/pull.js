@@ -197,8 +197,11 @@
       if (!phone.matches) {
         var below = window.innerHeight - r.bottom - 16, above = r.top - 16;
         var h = Math.min(360, Math.max(below, above));
-        pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 260) - 8)) + "px";
-        pop.style.width = Math.max(r.width, 260) + "px";
+        // A chip at the right edge: the list ends where the chip does, and
+        // is wide enough for a long name with its count.
+        var chip = sel.classList.contains("chip-pick"), w = Math.max(r.width, chip ? 360 : 260);
+        pop.style.left = Math.max(8, Math.min(chip ? r.right - w : r.left, window.innerWidth - w - 8)) + "px";
+        pop.style.width = w + "px";
         pop.style.maxHeight = h + "px";
         if (below >= Math.min(260, above)) pop.style.top = r.bottom + 6 + "px";
         else pop.style.top = r.top - 6 - Math.min(h, pop.offsetHeight) + "px";
@@ -245,6 +248,18 @@
   }
   document.querySelectorAll("select.pick").forEach(function (sel) {
     if (!sel.closest(".prep-step")) enhancePick(sel);
+  });
+
+  // ---- Dial-in: the chip picks which setup's chart is shown ----
+  document.querySelectorAll("select[data-shows]").forEach(function (sel) {
+    var box = document.getElementById(sel.dataset.shows);
+    if (!box) return;
+    function sync() {
+      Array.prototype.forEach.call(box.children, function (el, i) { el.classList.toggle("on", i === sel.selectedIndex); });
+    }
+    sync();
+    box.classList.add("js-setups");
+    sel.addEventListener("change", sync);
   });
 
   // ---- Password fields: show/hide ----

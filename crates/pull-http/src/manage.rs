@@ -897,11 +897,25 @@ async fn bean_stats(State(pull): State<Pull>, _: ClientAuth, Path(id): Path<Stri
     let b = pull.bean(&id).await?;
     let tz = pull.local_tz().await;
     let s = pull.bean_stats(&b, &tz).await?;
+    let dial_in = |setups: &[pull_service::Setup]| -> Vec<Value> {
+        setups
+            .iter()
+            .map(|x| {
+                let points: Vec<Value> = x
+                    .points
+                    .iter()
+                    .map(|p| json!({ "id": p.id, "at": p.at, "grind": p.grind, "grind_text": p.grind_text, "duration_ds": p.duration_ds, "rating": p.rating, "drawdown_ds": p.drawdown_ds }))
+                    .collect();
+                json!({ "label": x.label, "shared": x.shared, "selected": x.selected, "points": points })
+            })
+            .collect()
+    };
     Ok(Json(json!({
         "summary": summary_json(&s.summary),
         "flow": flow_json(&s.flow),
         "days": s.days.iter().map(|d| json!({ "days_off_roast": d.days_off_roast, "summary": summary_json(&d.summary), "flow": flow_json(&d.flow) })).collect::<Vec<_>>(),
         "previous": s.previous.as_ref().map(|(pb, ps, pf)| json!({ "bean_id": pb.row.id, "roast_date": pb.row.roast_date, "summary": summary_json(ps), "flow": flow_json(pf) })),
         "points": s.shots.iter().map(|x| json!({ "id": x.id, "at": x.when(), "time_s": x.duration_ds as f64 / 10.0, "grind": x.grind, "rating": x.rating })).collect::<Vec<_>>(),
+        "dial_in": { "espresso": dial_in(&s.dial_in), "filter": dial_in(&s.dial_in_filter) },
     })))
 }
